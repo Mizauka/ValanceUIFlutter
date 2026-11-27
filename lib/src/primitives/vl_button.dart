@@ -1,0 +1,281 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import '../icons/vl_icon.dart';
+import '../theme/motion.dart';
+import '../theme/valance_theme.dart';
+
+enum VlButtonVariant { primary, secondary, neutral, outline, ghost, danger }
+
+enum VlButtonShape { morph, rect, pill, circle }
+
+enum VlButtonSize { xs, sm, md, lg }
+
+/// Flat-geometric Valance button built cleanly atop core pointer/focus semantics.
+/// Supports `morph` (0px -> pill radius on hover/press/active), `rect`, `pill`, and `circle`.
+class VlButton extends StatefulWidget {
+  const VlButton({
+    super.key,
+    this.variant = VlButtonVariant.neutral,
+    this.shape = VlButtonShape.morph,
+    this.size = VlButtonSize.md,
+    this.icon,
+    this.iconRight,
+    this.loading = false,
+    this.disabled = false,
+    this.block = false,
+    this.active = false,
+    this.tooltip,
+    this.onPressed,
+    this.onPressedWithOrigin,
+    this.child,
+  });
+
+  final VlButtonVariant variant;
+  final VlButtonShape shape;
+  final VlButtonSize size;
+  final String? icon;
+  final String? iconRight;
+  final bool loading;
+  final bool disabled;
+  final bool block;
+  final bool active;
+  final String? tooltip;
+  final VoidCallback? onPressed;
+  final void Function(Offset globalPosition)? onPressedWithOrigin;
+  final Widget? child;
+
+  @override
+  State<VlButton> createState() => _VlButtonState();
+}
+
+class _VlButtonState extends State<VlButton> {
+  bool _hovering = false;
+  bool _pressing = false;
+  bool _focused = false;
+
+  bool get _isDisabled =>
+      widget.disabled ||
+      widget.loading ||
+      (widget.onPressed == null && widget.onPressedWithOrigin == null);
+
+  double _height(VlScaleMetrics scale) => switch (widget.size) {
+        VlButtonSize.xs => 22.0,
+        VlButtonSize.sm => 26.0,
+        VlButtonSize.md => scale.rowHeight,
+        VlButtonSize.lg => 38.0,
+      };
+
+  double _hPad() => switch (widget.size) {
+        VlButtonSize.xs => 9.0,
+        VlButtonSize.sm => 11.0,
+        VlButtonSize.md => 14.0,
+        VlButtonSize.lg => 18.0,
+      };
+
+  double _gap() => switch (widget.size) {
+        VlButtonSize.xs => 4.0,
+        VlButtonSize.sm => 5.0,
+        VlButtonSize.md => 6.0,
+        VlButtonSize.lg => 7.0,
+      };
+
+  double _iconSize() => switch (widget.size) {
+        VlButtonSize.xs => 11.0,
+        VlButtonSize.sm => 12.0,
+        VlButtonSize.md => 14.0,
+        VlButtonSize.lg => 15.0,
+      };
+
+  double _fontSize(VlScaleMetrics scale) => switch (widget.size) {
+        VlButtonSize.xs => scale.fontXs,
+        VlButtonSize.sm => scale.fontSm,
+        VlButtonSize.md => scale.fontMd,
+        VlButtonSize.lg => scale.fontBase,
+      };
+
+  ({Color bg, Color fg, Color? border}) _colors(VlThemeTokens t) {
+    final hovered = !_isDisabled && _hovering;
+    final active = widget.active;
+
+    switch (widget.variant) {
+      case VlButtonVariant.primary:
+        return (
+          bg: hovered ? t.primary.hover : t.primary.base,
+          fg: t.primary.ink,
+          border: null,
+        );
+      case VlButtonVariant.secondary:
+        if (active || hovered) {
+          return (bg: t.secondary.base, fg: t.secondary.ink, border: null);
+        }
+        return (bg: t.secondary.soft, fg: t.secondary.text, border: null);
+      case VlButtonVariant.neutral:
+        if (active) {
+          return (bg: t.primary.base, fg: t.primary.ink, border: null);
+        }
+        return (
+          bg: hovered ? t.bgHover : t.bgChip,
+          fg: t.textPrimary,
+          border: null,
+        );
+      case VlButtonVariant.outline:
+        if (active) {
+          return (bg: t.primary.soft, fg: t.primary.text, border: t.primary.base);
+        }
+        if (hovered) {
+          return (bg: t.bgHover, fg: t.primary.text, border: t.primary.base);
+        }
+        return (
+          bg: const Color(0x00000000),
+          fg: t.textPrimary,
+          border: t.dividerStrong,
+        );
+      case VlButtonVariant.ghost:
+        if (active) {
+          return (bg: t.primary.soft, fg: t.primary.text, border: null);
+        }
+        if (hovered) {
+          return (bg: t.bgHover, fg: t.textPrimary, border: null);
+        }
+        return (
+          bg: const Color(0x00000000),
+          fg: t.textSecondary,
+          border: null,
+        );
+      case VlButtonVariant.danger:
+        if (active || hovered) {
+          return (bg: t.danger.base, fg: t.danger.ink, border: null);
+        }
+        return (bg: t.danger.soft, fg: t.danger.text, border: null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.vl;
+    final scale = context.vlScale;
+    final h = _height(scale);
+    final colors = _colors(t);
+
+    final bool round = switch (widget.shape) {
+      VlButtonShape.rect => false,
+      VlButtonShape.pill => true,
+      VlButtonShape.circle => true,
+      VlButtonShape.morph =>
+        !_isDisabled && (_hovering || _pressing || widget.active),
+    };
+    final radius = round ? h / 2.0 : 0.0;
+
+    final row = Row(
+      mainAxisSize: widget.block ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (widget.loading) ...[
+          VlIcon('refresh', size: _iconSize(), color: colors.fg, spin: true),
+          if (widget.child != null) SizedBox(width: _gap()),
+        ] else if (widget.icon != null) ...[
+          VlIcon(widget.icon!, size: _iconSize(), color: colors.fg),
+          if (widget.child != null) SizedBox(width: _gap()),
+        ],
+        if (widget.child != null)
+          Flexible(
+            fit: FlexFit.loose,
+            child: DefaultTextStyle.merge(
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.fg,
+                fontSize: _fontSize(scale),
+                fontWeight: FontWeight.w700,
+                height: 1.15,
+              ),
+              child: widget.child!,
+            ),
+          ),
+        if (widget.iconRight != null && !widget.loading) ...[
+          if (widget.child != null) SizedBox(width: _gap()),
+          VlIcon(widget.iconRight!, size: _iconSize(), color: colors.fg),
+        ],
+      ],
+    );
+
+    Widget btn = AnimatedContainer(
+      duration: VlMotion.morph,
+      curve: VlMotion.standard,
+      height: h,
+      width: widget.shape == VlButtonShape.circle
+          ? h
+          : (widget.block ? double.infinity : null),
+      padding: widget.shape == VlButtonShape.circle
+          ? EdgeInsets.zero
+          : EdgeInsets.symmetric(horizontal: _hPad()),
+      decoration: BoxDecoration(
+        color: colors.bg,
+        borderRadius: BorderRadius.circular(radius),
+        border: _focused && !_isDisabled
+            ? Border.all(
+                color: widget.variant == VlButtonVariant.primary
+                    ? t.primary.ink
+                    : t.primary.base,
+                width: 2,
+              )
+            : colors.border != null
+            ? Border.all(color: colors.border!, width: 1)
+            : null,
+      ),
+      child: Center(widthFactor: widget.block ? null : 1.0, child: row),
+    );
+
+    if (_isDisabled) {
+      btn = Opacity(opacity: 0.42, child: btn);
+    }
+
+    btn = MouseRegion(
+      cursor:
+          _isDisabled ? SystemMouseCursors.forbidden : SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovering = true),
+      onExit: (_) => setState(() {
+        _hovering = false;
+        _pressing = false;
+      }),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: _isDisabled ? null : (_) => setState(() => _pressing = true),
+        onTapCancel: () => setState(() => _pressing = false),
+        onTapUp: _isDisabled
+            ? null
+            : (details) {
+                setState(() => _pressing = false);
+                widget.onPressedWithOrigin?.call(details.globalPosition);
+                widget.onPressed?.call();
+              },
+        child: Semantics(
+          button: true,
+          enabled: !_isDisabled,
+          label: widget.tooltip,
+          child: btn,
+        ),
+      ),
+    );
+
+    return FocusableActionDetector(
+      enabled: !_isDisabled,
+      onShowFocusHighlight: (value) {
+        if (_focused != value) setState(() => _focused = value);
+      },
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      },
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            if (!_isDisabled) widget.onPressed?.call();
+            return null;
+          },
+        ),
+      },
+      child: btn,
+    );
+  }
+}
