@@ -293,7 +293,7 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                             ],
                           ],
                         );
-                        if (constraints.maxWidth < 240) {
+                        if (constraints.maxWidth < 280) {
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
