@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
 import '../forms/vl_input_and_textarea.dart';
@@ -44,25 +45,40 @@ Future<T?> showVlDialog<T>({
         ),
       );
     },
-    pageBuilder: (ctx, _, _) => Center(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Material(
-          color: Colors.transparent,
-          child: RepaintBoundary(
-            child: VlDialogCard(
-              title: title,
-              description: description,
-              tone: tone,
-              maxWidth: maxWidth,
-              onClose: () => Navigator.of(ctx).pop(),
-              footer: footerBuilder?.call(ctx),
-              child: builder(ctx),
+    pageBuilder: (ctx, _, _) {
+      final viewInsets = MediaQuery.viewInsetsOf(ctx);
+      return PopScope(
+        canPop: viewInsets.bottom <= 0,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          if (MediaQuery.viewInsetsOf(ctx).bottom > 0) {
+            FocusManager.instance.primaryFocus?.unfocus();
+            unawaited(
+              SystemChannels.textInput.invokeMethod<void>('TextInput.hide'),
+            );
+          }
+        },
+        child: Center(
+          child: Padding(
+            padding: viewInsets + const EdgeInsets.all(16),
+            child: Material(
+              color: Colors.transparent,
+              child: RepaintBoundary(
+                child: VlDialogCard(
+                  title: title,
+                  description: description,
+                  tone: tone,
+                  maxWidth: maxWidth,
+                  onClose: () => Navigator.of(ctx).pop(),
+                  footer: footerBuilder?.call(ctx),
+                  child: builder(ctx),
+                ),
+              ),
             ),
           ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 
@@ -94,10 +110,11 @@ class VlDialogCard extends StatelessWidget {
       VlDialogTone.danger => t.danger.base,
     };
     final viewH = MediaQuery.sizeOf(context).height;
+    final viewInsets = MediaQuery.viewInsetsOf(context);
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: maxWidth,
-        maxHeight: (viewH - 40).clamp(240, 860),
+        maxHeight: (viewH - viewInsets.vertical - 40).clamp(180, 860),
       ),
       child: Container(
         decoration: BoxDecoration(
@@ -149,7 +166,15 @@ class VlDialogCard extends StatelessWidget {
                     icon: 'close',
                     size: VlIconButtonSize.sm,
                     morphOnHover: true,
-                    onPressed: onClose,
+                    onPressed: () {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      unawaited(
+                        SystemChannels.textInput.invokeMethod<void>(
+                          'TextInput.hide',
+                        ),
+                      );
+                      onClose();
+                    },
                   ),
                 ],
               ),
@@ -1112,6 +1137,11 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
     }
   }
 
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.hide'));
+  }
+
   void _settleY(
     double targetY, {
     required _SheetPosTarget targetState,
@@ -1218,6 +1248,7 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
       }
     } else if (oldWidget.open && !widget.open) {
       _dragging = false;
+      _dismissKeyboard();
       _settleY(
         _lastFullH,
         targetState: _SheetPosTarget.closed,
@@ -1242,16 +1273,34 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
     }
     final t = context.vl;
     final scale = context.vlScale;
+    final media = MediaQuery.of(context);
+    final imeBottom = media.viewInsets.bottom;
+    final safeTop = media.viewPadding.top;
+    final safeBottom = math.max(
+      media.padding.bottom,
+      math.min(media.viewPadding.bottom, media.padding.bottom + imeBottom),
+    );
 
     return Positioned.fill(
       child: LayoutBuilder(
         builder: (context, constraints) {
           final h = constraints.maxHeight;
-          final halfH = (h * widget.halfRatio).roundToDouble();
-          final fullH = math.max(
-            halfH + 80.0,
-            (h * widget.fullRatio).roundToDouble(),
+          final maxSheetH = math.max(240.0, h - safeTop - 12.0);
+          final baseHalfH = (h * widget.halfRatio).roundToDouble();
+          final baseFullH = math
+              .max(baseHalfH + 80.0, (h * widget.fullRatio).roundToDouble())
+              .clamp(baseHalfH, maxSheetH)
+              .toDouble();
+          final fullH = imeBottom > 0
+              ? math.max(baseFullH, maxSheetH)
+              : baseFullH;
+          final halfCap = math.min(
+            fullH,
+            math.max(baseHalfH, maxSheetH - 36.0),
           );
+          final halfH = imeBottom > 0
+              ? (baseHalfH + imeBottom).clamp(baseHalfH, halfCap).toDouble()
+              : baseHalfH;
           final halfOffY = math.max(0.0, fullH - halfH);
           _lastFullH = fullH;
           _lastHalfH = halfH;
@@ -1274,6 +1323,21 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
               });
             } else {
               _y.value = fullH;
+            }
+          } else if (widget.open && !_closing && !_dragging) {
+            final rest = _restingTarget(widget.expandable && widget.full);
+            final targetY = _resolveTargetY(rest, fullH, halfH, _y.value);
+            if (_spring == null) {
+              if ((_y.value - targetY).abs() > 0.5) {
+                _y.value = targetY;
+              }
+            } else if ((_spring!.to - targetY).abs() > 0.5) {
+              _settleY(
+                targetY,
+                targetState: rest,
+                closing: false,
+                overshoots: false,
+              );
             }
           }
 
@@ -1330,6 +1394,7 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
                               closing: true,
                               overshoots: false,
                             );
+                            _dismissKeyboard();
                             widget.onClose();
                             return;
                           }
@@ -1365,6 +1430,7 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
                               closing: true,
                               overshoots: false,
                             );
+                            _dismissKeyboard();
                             widget.onClose();
                           } else {
                             _settleY(
@@ -1461,7 +1527,10 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
                                   icon: 'close',
                                   size: VlIconButtonSize.sm,
                                   morphOnHover: true,
-                                  onPressed: widget.onClose,
+                                  onPressed: () {
+                                    _dismissKeyboard();
+                                    widget.onClose();
+                                  },
                                 ),
                               ],
                             ),
@@ -1471,7 +1540,18 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
                     ),
                   ),
                   Expanded(
-                    child: _cachedChild,
+                    child: ExcludeFocus(
+                      excluding: !widget.open,
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          bottom: math.min(
+                            math.max(safeBottom, imeBottom),
+                            math.max(0.0, fullH - 120.0),
+                          ),
+                        ),
+                        child: _cachedChild,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -1513,7 +1593,10 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
                   return Stack(
                     children: [
                       GestureDetector(
-                        onTap: widget.onClose,
+                        onTap: () {
+                          _dismissKeyboard();
+                          widget.onClose();
+                        },
                         child: Container(
                           color: Colors.black.withValues(alpha: backdropAlpha),
                         ),

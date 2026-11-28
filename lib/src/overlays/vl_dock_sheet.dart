@@ -1,5 +1,7 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:material_ui/material_ui.dart';
 import '../icons/vl_icon.dart';
 import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
@@ -186,6 +188,11 @@ class _VlDockSheetState extends State<VlDockSheet>
     }
   }
 
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.hide'));
+  }
+
   void _onTick(Duration elapsed) {
     final spring = _spring;
     if (spring == null) {
@@ -209,6 +216,10 @@ class _VlDockSheetState extends State<VlDockSheet>
   @override
   void didUpdateWidget(covariant VlDockSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.detent != VlDockDetent.docked &&
+        widget.detent == VlDockDetent.docked) {
+      _dismissKeyboard();
+    }
     if (oldWidget.detent != widget.detent && _hasHeightInit && !_isDragging) {
       final nextTarget = _targetForDetent(
         widget.detent,
@@ -221,6 +232,9 @@ class _VlDockSheetState extends State<VlDockSheet>
   }
 
   void _toggleHeaderDetent() {
+    if (widget.detent != VlDockDetent.docked) {
+      _dismissKeyboard();
+    }
     widget.onDetentChanged(
       widget.detent == VlDockDetent.docked
           ? VlDockDetent.half
@@ -235,6 +249,7 @@ class _VlDockSheetState extends State<VlDockSheet>
       case VlDockDetent.half:
         widget.onDetentChanged(VlDockDetent.full);
       case VlDockDetent.full:
+        _dismissKeyboard();
         widget.onDetentChanged(VlDockDetent.docked);
     }
   }
@@ -287,7 +302,12 @@ class _VlDockSheetState extends State<VlDockSheet>
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
-    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final media = MediaQuery.of(context);
+    final imeBottom = media.viewInsets.bottom;
+    final safeBottom = math.max(
+      media.padding.bottom,
+      math.min(media.viewPadding.bottom, media.padding.bottom + imeBottom),
+    );
     final cachedBody = RepaintBoundary(
       child: Container(color: t.bgBase, child: widget.child),
     );
@@ -304,18 +324,34 @@ class _VlDockSheetState extends State<VlDockSheet>
 
         final dockedH =
             headerH + (hasNav ? navH + navFramePad : 0.0) + outerBorderW * 2;
-        final maxAllowedH = math.max(dockedH + 100.0, hostH);
-        final halfH = math
+        final maxAllowedH = math.max(dockedH, hostH - safeBottom);
+        final baseHalfH = math
             .max(dockedH + 120.0, (hostH * widget.halfRatio).roundToDouble())
             .clamp(dockedH, maxAllowedH)
             .toDouble();
-        final fullH = math
+        final baseFullH = math
             .max(
               dockedH + 180.0,
-              math.max(halfH + 80.0, (hostH * widget.fullRatio).roundToDouble()),
+              math.max(
+                baseHalfH + 80.0,
+                (hostH * widget.fullRatio).roundToDouble(),
+              ),
             )
-            .clamp(halfH, maxAllowedH)
+            .clamp(baseHalfH, maxAllowedH)
             .toDouble();
+        final expandedNavBottomH =
+            (hasNav ? navH + navFramePad * 2 : 0.0) + safeBottom + outerBorderW;
+        final expandedBodyIme = math.max(0.0, imeBottom - expandedNavBottomH);
+        final fullH = imeBottom > 0
+            ? math.max(baseFullH, maxAllowedH)
+            : baseFullH;
+        final halfCap = math.min(
+          fullH,
+          math.max(baseHalfH, maxAllowedH - 40.0),
+        );
+        final halfH = imeBottom > 0
+            ? (baseHalfH + expandedBodyIme).clamp(baseHalfH, halfCap).toDouble()
+            : baseHalfH;
 
         _dockedH = dockedH;
         _halfH = halfH;
@@ -326,10 +362,14 @@ class _VlDockSheetState extends State<VlDockSheet>
         if (!_hasHeightInit) {
           _hasHeightInit = true;
           _height.value = detentTarget;
-        } else if (!_isDragging &&
-            _spring == null &&
-            (_height.value - detentTarget).abs() > 0.5) {
-          _height.value = detentTarget;
+        } else if (!_isDragging) {
+          if (_spring == null) {
+            if ((_height.value - detentTarget).abs() > 0.5) {
+              _height.value = detentTarget;
+            }
+          } else if ((_spring!.to - detentTarget).abs() > 0.5) {
+            _settleTo(detentTarget, overshoots: false);
+          }
         }
 
         final dockRadius =
@@ -371,6 +411,12 @@ class _VlDockSheetState extends State<VlDockSheet>
             final navTopPad = hasNav
                 ? math.min(math.max(0.0, boxH - dockedH), navFramePad * morphFactor)
                 : 0.0;
+            final navBottomH =
+                bottomOffset +
+                safePadBottom +
+                (hasNav ? navH + navTopPad + navFramePad : 0.0) +
+                outerBorderW;
+            final bodyKeyboardInset = math.max(0.0, imeBottom - navBottomH);
 
             final handleActive = _isDragging || _handleHover.value;
             final applyNavFollow = hasNav && !isExpanded && !_isDragging;
@@ -472,6 +518,10 @@ class _VlDockSheetState extends State<VlDockSheet>
                                 velocity: velH,
                                 overshoots: false,
                               );
+                              if (next == VlDockDetent.docked &&
+                                  widget.detent != VlDockDetent.docked) {
+                                _dismissKeyboard();
+                              }
                               if (next != widget.detent) {
                                 widget.onDetentChanged(next);
                               } else {
@@ -670,13 +720,52 @@ class _VlDockSheetState extends State<VlDockSheet>
                           ),
                           Expanded(
                             child: ClipRect(
-                              child: IgnorePointer(
-                                ignoring: morphFactor < 0.05,
-                                child: Opacity(
-                                  opacity: morphFactor,
-                                  child: TickerMode(
-                                    enabled: morphFactor > 0.02,
-                                    child: bodyChild!,
+                              child: ExcludeFocus(
+                                excluding: morphFactor < 0.05,
+                                child: IgnorePointer(
+                                  ignoring: morphFactor < 0.05,
+                                  child: Opacity(
+                                    opacity: morphFactor,
+                                    child: TickerMode(
+                                      enabled: morphFactor > 0.02,
+                                      child: ColoredBox(
+                                        color: t.bgBase,
+                                        child: LayoutBuilder(
+                                          builder: (context, bodyConstraints) {
+                                            final availH =
+                                                bodyConstraints.maxHeight;
+                                            final padB = availH < 120.0
+                                                ? 0.0
+                                                : math.min(
+                                                    bodyKeyboardInset,
+                                                    math.max(
+                                                      0.0,
+                                                      availH - 80.0,
+                                                    ),
+                                                  );
+                                            final targetH = math.max(
+                                              120.0,
+                                              availH - padB,
+                                            );
+                                            return Padding(
+                                              padding: EdgeInsets.only(
+                                                bottom: padB,
+                                              ),
+                                              child: OverflowBox(
+                                                alignment: Alignment.topCenter,
+                                                minWidth:
+                                                    bodyConstraints.maxWidth,
+                                                maxWidth:
+                                                    bodyConstraints.maxWidth,
+                                                minHeight: targetH,
+                                                maxHeight: targetH,
+                                                child: bodyChild!,
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -745,7 +834,10 @@ class _VlDockSheetState extends State<VlDockSheet>
                   child: IgnorePointer(
                     ignoring: expandRatio <= 0.02 && !_isDragging,
                     child: GestureDetector(
-                      onTap: () => widget.onDetentChanged(VlDockDetent.docked),
+                      onTap: () {
+                        _dismissKeyboard();
+                        widget.onDetentChanged(VlDockDetent.docked);
+                      },
                       child: Opacity(
                         opacity: (expandRatio * 0.36).clamp(0.0, 1.0),
                         child: Container(color: Colors.black),

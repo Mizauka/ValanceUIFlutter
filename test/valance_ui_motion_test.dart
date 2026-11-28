@@ -731,4 +731,167 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'VlDockSheet keeps bottom dock fixed under keyboard, raises sheet height, and unfocuses on collapse',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+
+      final ctrl = VlThemeController(defaultTheme: VlThemePreference.light);
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+      var detent = VlDockDetent.half;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) => MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: ctrl.materialTheme,
+            home: VlScaleScope(
+              scale: VlScaleMetrics.fromWidth(390),
+              child: Scaffold(
+                resizeToAvoidBottomInset: false,
+                body: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const Center(child: Text('Stage')),
+                    VlDockSheet(
+                      detent: detent,
+                      onDetentChanged: (d) => setState(() => detent = d),
+                      title: 'Log Dose',
+                      badge: 'DOSE',
+                      navBar: VlBottomDock(
+                        embedded: true,
+                        activeId: 'curve',
+                        items: const [
+                          VlDockItem(
+                            id: 'curve',
+                            icon: 'curve',
+                            label: 'Curve',
+                          ),
+                          VlDockItem(
+                            id: 'logs',
+                            icon: 'clock',
+                            label: 'Logs',
+                          ),
+                        ],
+                        onSelect: (_) {},
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: VlInput(
+                          focusNode: focusNode,
+                          placeholder: 'Dose mg',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(focusNode.hasFocus, isTrue);
+
+      final dockRectBefore = tester.getRect(find.byType(VlBottomDock));
+      final headerTopBefore = tester.getTopLeft(find.text('Log Dose')).dy;
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VlBottomDock), findsOneWidget);
+      final dockRectAfter = tester.getRect(find.byType(VlBottomDock));
+      final headerTopAfter = tester.getTopLeft(find.text('Log Dose')).dy;
+
+      expect(dockRectAfter.bottom, closeTo(dockRectBefore.bottom, 0.5));
+      expect(headerTopAfter, lessThan(headerTopBefore - 80));
+
+      // Cycle half -> full -> docked via pill button; collapse dismisses focus.
+      await tester.tap(find.text('全屏'));
+      await tester.pumpAndSettle();
+      expect(detent, VlDockDetent.full);
+      expect(focusNode.hasFocus, isTrue);
+
+      await tester.tap(find.text('收起'));
+      await tester.pumpAndSettle();
+      expect(detent, VlDockDetent.docked);
+      expect(focusNode.hasFocus, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'VlSheet raises height under keyboard and unfocuses when close button is tapped',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+
+      final ctrl = VlThemeController(defaultTheme: VlThemePreference.light);
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+      var open = true;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) => MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: ctrl.materialTheme,
+            home: VlScaleScope(
+              scale: VlScaleMetrics.fromWidth(390),
+              child: Scaffold(
+                resizeToAvoidBottomInset: false,
+                body: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const Center(child: Text('Stage')),
+                    VlSheet(
+                      open: open,
+                      title: 'Edit Lab',
+                      expandable: true,
+                      full: false,
+                      onClose: () => setState(() => open = false),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: VlInput(
+                          focusNode: focusNode,
+                          placeholder: 'Lab value',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(focusNode.hasFocus, isTrue);
+
+      final titleTopBefore = tester.getTopLeft(find.text('Edit Lab')).dy;
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+
+      final titleTopAfter = tester.getTopLeft(find.text('Edit Lab')).dy;
+      expect(titleTopAfter, lessThan(titleTopBefore - 80));
+
+      await tester.tap(find.byType(VlIconButton));
+      await tester.pumpAndSettle();
+      expect(open, isFalse);
+      expect(focusNode.hasFocus, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
