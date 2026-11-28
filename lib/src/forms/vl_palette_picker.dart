@@ -150,16 +150,12 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
       listenable: widget.themeController,
       builder: (context, _) {
         final ctrl = widget.themeController;
-        final monetPreview = generateMonetPalette(
-          ctrl.monetSeed,
-          ctrl.monetHarmony,
-        );
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            _SectionHeader(title: msgs.standardTitle, meta: msgs.standardMeta),
+            _SectionHeader(title: msgs.standardTitle),
             const SizedBox(height: 8),
             _buildPaletteGrid(
               palettes: kStandardPalettes,
@@ -288,8 +284,8 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                                       color: ctrl.monetSeed == _monetSwatches[i]
                                           ? t.textPrimary
                                           : (hover
-                                              ? t.dividerStrong
-                                              : Colors.transparent),
+                                                ? t.dividerStrong
+                                                : Colors.transparent),
                                     ),
                                   ),
                                 ),
@@ -378,8 +374,8 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                                           color: selected
                                               ? t.secondary.base
                                               : (hover
-                                                  ? t.bgHover
-                                                  : Colors.transparent),
+                                                    ? t.bgHover
+                                                    : Colors.transparent),
                                           child: Text(
                                             msgs
                                                     .harmonies[kMonetHarmonyOptions[i]
@@ -392,8 +388,8 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                                               color: selected
                                                   ? t.secondary.ink
                                                   : (hover
-                                                      ? t.textPrimary
-                                                      : t.textSecondary),
+                                                        ? t.textPrimary
+                                                        : t.textSecondary),
                                               fontSize: scale.fontXs,
                                               fontWeight: FontWeight.w700,
                                             ),
@@ -409,39 +405,13 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        _PreviewPill(
-                          color: hexToColor(monetPreview.light.primary.base),
-                          label:
-                              '${msgs.primaryLabel} ${monetPreview.light.primary.base}',
-                        ),
-                        _PreviewPill(
-                          color: hexToColor(monetPreview.light.secondary.base),
-                          label:
-                              '${msgs.secondaryLabel} ${monetPreview.light.secondary.base}',
-                        ),
-                        _PreviewPill(
-                          color: hexToColor(monetPreview.light.surfaces.base),
-                          label:
-                              '${msgs.surfaceLabel} ${monetPreview.light.surfaces.base}',
-                          outline: true,
-                        ),
-                      ],
-                    ),
                   ],
                 ),
               ),
             ],
             if (widget.showPride) ...[
               const SizedBox(height: 14),
-              _SectionHeader(
-                title: msgs.prideTitle,
-                meta: '${kPridePalettes.length} 组',
-              ),
+              _SectionHeader(title: msgs.prideTitle),
               const SizedBox(height: 8),
               _buildPaletteGrid(
                 palettes: kPridePalettes,
@@ -484,8 +454,8 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                   curve: VlMotion.decel,
                   width: w,
                   height: isPride
-                      ? (widget.compact ? 44 : 50)
-                      : (widget.compact ? 40 : 48),
+                      ? (widget.compact ? 44 : 46)
+                      : (widget.compact ? 40 : 44),
                   padding: EdgeInsets.symmetric(
                     horizontal: widget.compact ? 8 : 10,
                     vertical: widget.compact ? 4 : 6,
@@ -523,46 +493,19 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                         SizedBox(width: widget.compact ? 5 : 7),
                       ],
                       Expanded(
-                        child: widget.compact
-                            ? Align(
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  msgs.palettes[pal.id]?.name ?? pal.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: t.textPrimary,
-                                    fontSize: scale.fontSm,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              )
-                            : Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    msgs.palettes[pal.id]?.name ?? pal.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: t.textPrimary,
-                                      fontSize: scale.fontSm,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  Text(
-                                    msgs.palettes[pal.id]?.subtitle ??
-                                        pal.subtitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: t.textMuted,
-                                      fontSize: scale.fontXs,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            msgs.palettes[pal.id]?.name ?? pal.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: t.textPrimary,
+                              fontSize: scale.fontSm,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       ),
                       if (activeId == pal.id) ...[
                         const SizedBox(width: 4),
@@ -580,37 +523,20 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
 }
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, required this.meta});
+  const _SectionHeader({required this.title});
   final String title;
-  final String meta;
 
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Flexible(
-          child: Text(
-            title,
-            style: TextStyle(
-              color: t.textPrimary,
-              fontSize: scale.fontSm,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Text(
-            meta,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: t.textMuted, fontSize: scale.fontXs),
-          ),
-        ),
-      ],
+    return Text(
+      title,
+      style: TextStyle(
+        color: t.textPrimary,
+        fontSize: scale.fontSm,
+        fontWeight: FontWeight.w800,
+      ),
     );
   }
 }
@@ -654,60 +580,8 @@ class _FlagStrip extends StatelessWidget {
   }
 }
 
-class _PreviewPill extends StatelessWidget {
-  const _PreviewPill({
-    required this.color,
-    required this.label,
-    this.outline = false,
-  });
-  final Color color;
-  final String label;
-  final bool outline;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.vl;
-    final scale = context.vlScale;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: ShapeDecoration(
-        color: t.bgSurface,
-        shape: const StadiumBorder(),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-              border: outline
-                  ? Border.all(color: t.dividerStrong, width: 0.8)
-                  : null,
-            ),
-          ),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              color: t.textSecondary,
-              fontSize: scale.fontXs,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _HoverTapTarget extends StatefulWidget {
-  const _HoverTapTarget({
-    required this.onTapUp,
-    required this.builder,
-  });
+  const _HoverTapTarget({required this.onTapUp, required this.builder});
 
   final void Function(TapUpDetails details) onTapUp;
   final Widget Function(bool hovering) builder;
