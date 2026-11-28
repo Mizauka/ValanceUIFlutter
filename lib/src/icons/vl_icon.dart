@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
+
 import 'svg_path_parser.dart';
 
 class VlIconNode {
@@ -34,14 +36,14 @@ class VlIconNode {
     double fillOpacity = 1.0,
     List<double>? dashArray,
   }) : this._(
-          kind: VlIconNodeKind.path,
-          d: d,
-          strokeWidth: strokeWidth,
-          stroke: stroke,
-          fill: fill,
-          fillOpacity: fillOpacity,
-          dashArray: dashArray,
-        );
+         kind: VlIconNodeKind.path,
+         d: d,
+         strokeWidth: strokeWidth,
+         stroke: stroke,
+         fill: fill,
+         fillOpacity: fillOpacity,
+         dashArray: dashArray,
+       );
 
   const VlIconNode.circle(
     double cx,
@@ -53,16 +55,16 @@ class VlIconNode {
     double fillOpacity = 1.0,
     List<double>? dashArray,
   }) : this._(
-          kind: VlIconNodeKind.circle,
-          cx: cx,
-          cy: cy,
-          r: r,
-          strokeWidth: strokeWidth,
-          stroke: stroke,
-          fill: fill,
-          fillOpacity: fillOpacity,
-          dashArray: dashArray,
-        );
+         kind: VlIconNodeKind.circle,
+         cx: cx,
+         cy: cy,
+         r: r,
+         strokeWidth: strokeWidth,
+         stroke: stroke,
+         fill: fill,
+         fillOpacity: fillOpacity,
+         dashArray: dashArray,
+       );
 
   const VlIconNode.rect(
     double x,
@@ -75,17 +77,17 @@ class VlIconNode {
     bool fill = false,
     double fillOpacity = 1.0,
   }) : this._(
-          kind: VlIconNodeKind.rect,
-          x: x,
-          y: y,
-          width: width,
-          height: height,
-          rx: rx,
-          strokeWidth: strokeWidth,
-          stroke: stroke,
-          fill: fill,
-          fillOpacity: fillOpacity,
-        );
+         kind: VlIconNodeKind.rect,
+         x: x,
+         y: y,
+         width: width,
+         height: height,
+         rx: rx,
+         strokeWidth: strokeWidth,
+         stroke: stroke,
+         fill: fill,
+         fillOpacity: fillOpacity,
+       );
 
   const VlIconNode.line(
     double x1,
@@ -94,13 +96,13 @@ class VlIconNode {
     double y2, {
     double strokeWidth = 1.45,
   }) : this._(
-          kind: VlIconNodeKind.line,
-          x1: x1,
-          y1: y1,
-          x2: x2,
-          y2: y2,
-          strokeWidth: strokeWidth,
-        );
+         kind: VlIconNodeKind.line,
+         x1: x1,
+         y1: y1,
+         x2: x2,
+         y2: y2,
+         strokeWidth: strokeWidth,
+       );
 
   const VlIconNode.polygon(
     List<Offset> points, {
@@ -109,13 +111,13 @@ class VlIconNode {
     bool fill = false,
     double fillOpacity = 1.0,
   }) : this._(
-          kind: VlIconNodeKind.polygon,
-          points: points,
-          strokeWidth: strokeWidth,
-          stroke: stroke,
-          fill: fill,
-          fillOpacity: fillOpacity,
-        );
+         kind: VlIconNodeKind.polygon,
+         points: points,
+         strokeWidth: strokeWidth,
+         stroke: stroke,
+         fill: fill,
+         fillOpacity: fillOpacity,
+       );
 
   final VlIconNodeKind kind;
   final String? d;
@@ -144,14 +146,11 @@ class VlIconNode {
         return parseSvgPathData(d ?? '');
       case VlIconNodeKind.circle:
         return Path()
-          ..addOval(
-            Rect.fromCircle(center: Offset(cx!, cy!), radius: r!),
-          );
+          ..addOval(Rect.fromCircle(center: Offset(cx!, cy!), radius: r!));
       case VlIconNodeKind.rect:
         final rect = Rect.fromLTWH(x!, y!, width!, height!);
         if ((rx ?? 0) > 0) {
-          return Path()
-            ..addRRect(RRect.fromRectXY(rect, rx!, rx!));
+          return Path()..addRRect(RRect.fromRectXY(rect, rx!, rx!));
         }
         return Path()..addRect(rect);
       case VlIconNodeKind.line:
@@ -200,7 +199,10 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
     VlIconNode.path('M1.5 3H6.2L7.7 4.8H14.5V13H1.5V3Z', strokeWidth: 1.35),
   ],
   'folder-open': const [
-    VlIconNode.path('M1.5 3H6.2L7.7 4.8H13.5V7H3.2L1.5 13V3Z', strokeWidth: 1.35),
+    VlIconNode.path(
+      'M1.5 3H6.2L7.7 4.8H13.5V7H3.2L1.5 13V3Z',
+      strokeWidth: 1.35,
+    ),
     VlIconNode.path('M1.5 13L3.2 7H14.8L13.1 13H1.5Z', strokeWidth: 1.35),
   ],
   'doc': const [
@@ -246,12 +248,28 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
   'panel-left': const [
     VlIconNode.rect(1.5, 2.5, 13, 11),
     VlIconNode.line(5.8, 2.5, 5.8, 13.5, strokeWidth: 1.35),
-    VlIconNode.rect(2.2, 3.2, 3, 9.6, stroke: false, fill: true, fillOpacity: 0.4),
+    VlIconNode.rect(
+      2.2,
+      3.2,
+      3,
+      9.6,
+      stroke: false,
+      fill: true,
+      fillOpacity: 0.4,
+    ),
   ],
   'panel-right': const [
     VlIconNode.rect(1.5, 2.5, 13, 11),
     VlIconNode.line(10.2, 2.5, 10.2, 13.5, strokeWidth: 1.35),
-    VlIconNode.rect(10.8, 3.2, 3, 9.6, stroke: false, fill: true, fillOpacity: 0.4),
+    VlIconNode.rect(
+      10.8,
+      3.2,
+      3,
+      9.6,
+      stroke: false,
+      fill: true,
+      fillOpacity: 0.4,
+    ),
   ],
   'sun': const [
     VlIconNode.circle(8, 8, 3, strokeWidth: 1.45),
@@ -265,7 +283,10 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
     VlIconNode.line(4.5, 11.5, 3.2, 12.8),
   ],
   'moon': const [
-    VlIconNode.path('M12.6 9.8A5.2 5.2 0 0 1 6.2 3.4A5.5 5.5 0 1 0 12.6 9.8Z', strokeWidth: 1.45),
+    VlIconNode.path(
+      'M12.6 9.8A5.2 5.2 0 0 1 6.2 3.4A5.5 5.5 0 1 0 12.6 9.8Z',
+      strokeWidth: 1.45,
+    ),
   ],
   'comment': const [
     VlIconNode.path('M2 2.5H14V11H6.5L3 14V11H2V2.5Z', strokeWidth: 1.35),
@@ -311,7 +332,10 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
   'curve': const [
     VlIconNode.path('M2 13.5H14', strokeWidth: 1.35),
     VlIconNode.path('M2 13.5V2.5', strokeWidth: 1.35),
-    VlIconNode.path('M2.5 12C4.2 12 5.2 4 7.2 4C9.2 4 10.6 9.8 14 10.8', strokeWidth: 1.5),
+    VlIconNode.path(
+      'M2.5 12C4.2 12 5.2 4 7.2 4C9.2 4 10.6 9.8 14 10.8',
+      strokeWidth: 1.5,
+    ),
     VlIconNode.circle(7.2, 4, 1.4, stroke: false, fill: true),
   ],
   'clock': const [
@@ -348,15 +372,22 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
     VlIconNode.line(8, 3, 8, 13, strokeWidth: 1.6),
     VlIconNode.line(3, 8, 13, 8, strokeWidth: 1.6),
   ],
-  'minus': const [
-    VlIconNode.line(3, 8, 13, 8, strokeWidth: 1.6),
+  'minus': const [VlIconNode.line(3, 8, 13, 8, strokeWidth: 1.6)],
+  'window-minimize': const [VlIconNode.line(3, 8, 13, 8, strokeWidth: 1.35)],
+  'window-maximize': const [VlIconNode.rect(3, 3, 10, 10, strokeWidth: 1.35)],
+  'window-restore': const [
+    VlIconNode.rect(5, 3, 8, 8, strokeWidth: 1.35),
+    VlIconNode.rect(3, 5, 8, 8, strokeWidth: 1.35),
   ],
   'pill': const [
     VlIconNode.rect(2.2, 5, 11.6, 6, rx: 3),
     VlIconNode.line(8, 5, 8, 11, strokeWidth: 1.35),
   ],
   'edit': const [
-    VlIconNode.path('M2.5 13.5H5.5L13 6L10 3L2.5 10.5V13.5Z', strokeWidth: 1.35),
+    VlIconNode.path(
+      'M2.5 13.5H5.5L13 6L10 3L2.5 10.5V13.5Z',
+      strokeWidth: 1.35,
+    ),
   ],
   'trash': const [
     VlIconNode.line(2.5, 4.2, 13.5, 4.2, strokeWidth: 1.35),
@@ -364,11 +395,14 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
     VlIconNode.path('M4.2 4.2L4.8 13.5H11.2L11.8 4.2', strokeWidth: 1.35),
   ],
   'play': const [
-    VlIconNode.path('M4.5 3L13 8L4.5 13V3Z', strokeWidth: 1.35, fill: true, fillOpacity: 0.2),
+    VlIconNode.path(
+      'M4.5 3L13 8L4.5 13V3Z',
+      strokeWidth: 1.35,
+      fill: true,
+      fillOpacity: 0.2,
+    ),
   ],
-  'check': const [
-    VlIconNode.path('M3 8.2L6.5 11.7L13 4.5', strokeWidth: 1.6),
-  ],
+  'check': const [VlIconNode.path('M3 8.2L6.5 11.7L13 4.5', strokeWidth: 1.6)],
   'download': const [
     VlIconNode.line(8, 2.5, 8, 10.5),
     VlIconNode.path('M4.8 7.5L8 10.7L11.2 7.5', strokeWidth: 1.45),
@@ -380,11 +414,17 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
     VlIconNode.line(2.5, 13.5, 13.5, 13.5),
   ],
   'bell': const [
-    VlIconNode.path('M4.2 10.5V7.2A3.8 3.8 0 0 1 11.8 7.2V10.5L13.2 12H2.8L4.2 10.5Z', strokeWidth: 1.35),
+    VlIconNode.path(
+      'M4.2 10.5V7.2A3.8 3.8 0 0 1 11.8 7.2V10.5L13.2 12H2.8L4.2 10.5Z',
+      strokeWidth: 1.35,
+    ),
     VlIconNode.path('M6.5 13.5A1.5 1.5 0 0 0 9.5 13.5', strokeWidth: 1.35),
   ],
   'home': const [
-    VlIconNode.path('M2.2 7.6L8 2.5L13.8 7.6V13.8H10V9.6H6V13.8H2.2V7.6Z', strokeWidth: 1.35),
+    VlIconNode.path(
+      'M2.2 7.6L8 2.5L13.8 7.6V13.8H10V9.6H6V13.8H2.2V7.6Z',
+      strokeWidth: 1.35,
+    ),
   ],
   'menu': const [
     VlIconNode.line(2.2, 4.2, 13.8, 4.2),
@@ -398,13 +438,22 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
   ],
   'link': const [
     VlIconNode.path('M6.8 9.2L9.2 6.8', strokeWidth: 1.4),
-    VlIconNode.path('M5.5 10.5L4.2 11.8A2.4 2.4 0 0 1 4.2 8.4L6.2 6.4A2.4 2.4 0 0 1 9.6 6.4'),
-    VlIconNode.path('M10.5 5.5L11.8 4.2A2.4 2.4 0 0 1 11.8 7.6L9.8 9.6A2.4 2.4 0 0 1 6.4 9.6'),
+    VlIconNode.path(
+      'M5.5 10.5L4.2 11.8A2.4 2.4 0 0 1 4.2 8.4L6.2 6.4A2.4 2.4 0 0 1 9.6 6.4',
+    ),
+    VlIconNode.path(
+      'M10.5 5.5L11.8 4.2A2.4 2.4 0 0 1 11.8 7.6L9.8 9.6A2.4 2.4 0 0 1 6.4 9.6',
+    ),
   ],
   'compass': const [
     VlIconNode.circle(8, 8, 6),
     VlIconNode.polygon(
-      [Offset(10.6, 5.4), Offset(6.6, 6.8), Offset(5.4, 10.6), Offset(9.4, 9.2)],
+      [
+        Offset(10.6, 5.4),
+        Offset(6.6, 6.8),
+        Offset(5.4, 10.6),
+        Offset(9.4, 9.2),
+      ],
       strokeWidth: 1.25,
       fill: true,
       fillOpacity: 0.2,
@@ -422,7 +471,10 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
     VlIconNode.line(5.5, 8.9, 10.5, 11.7, strokeWidth: 1.3),
   ],
   'filter': const [
-    VlIconNode.path('M2 3H14L9.4 8.5V13.2L6.6 11.8V8.5L2 3Z', strokeWidth: 1.35),
+    VlIconNode.path(
+      'M2 3H14L9.4 8.5V13.2L6.6 11.8V8.5L2 3Z',
+      strokeWidth: 1.35,
+    ),
   ],
   'sort': const [
     VlIconNode.line(5, 2.8, 5, 13.2),
@@ -441,11 +493,17 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
     VlIconNode.circle(8, 12.5, 1.2, stroke: false, fill: true),
   ],
   'eye': const [
-    VlIconNode.path('M1.6 8C3.1 5 5.4 3.6 8 3.6C10.6 3.6 12.9 5 14.4 8C12.9 11 10.6 12.4 8 12.4C5.4 12.4 3.1 11 1.6 8Z', strokeWidth: 1.35),
+    VlIconNode.path(
+      'M1.6 8C3.1 5 5.4 3.6 8 3.6C10.6 3.6 12.9 5 14.4 8C12.9 11 10.6 12.4 8 12.4C5.4 12.4 3.1 11 1.6 8Z',
+      strokeWidth: 1.35,
+    ),
     VlIconNode.circle(8, 8, 1.9),
   ],
   'eye-off': const [
-    VlIconNode.path('M1.6 8C3.1 5 5.4 3.6 8 3.6C10.6 3.6 12.9 5 14.4 8C12.9 11 10.6 12.4 8 12.4C5.4 12.4 3.1 11 1.6 8Z', strokeWidth: 1.35),
+    VlIconNode.path(
+      'M1.6 8C3.1 5 5.4 3.6 8 3.6C10.6 3.6 12.9 5 14.4 8C12.9 11 10.6 12.4 8 12.4C5.4 12.4 3.1 11 1.6 8Z',
+      strokeWidth: 1.35,
+    ),
     VlIconNode.line(2.5, 2.5, 13.5, 13.5, strokeWidth: 1.45),
   ],
   'lock': const [
@@ -458,31 +516,34 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
     VlIconNode.path('M5.2 7V4.8A2.8 2.8 0 0 1 10.4 3.6', strokeWidth: 1.35),
   ],
   'pin': const [
-    VlIconNode.path('M5 2.5H11L10.2 7.2L12.5 9.2H3.5L5.8 7.2L5 2.5Z', strokeWidth: 1.35),
+    VlIconNode.path(
+      'M5 2.5H11L10.2 7.2L12.5 9.2H3.5L5.8 7.2L5 2.5Z',
+      strokeWidth: 1.35,
+    ),
     VlIconNode.line(8, 9.2, 8, 14.2),
   ],
   'bookmark': const [
     VlIconNode.path('M3.8 2.2H12.2V14L8 11.2L3.8 14V2.2Z', strokeWidth: 1.35),
   ],
   'heart': const [
-    VlIconNode.path('M8 13.4C8 13.4 2.2 9.6 2.2 5.7A3.1 3.1 0 0 1 8 4.2A3.1 3.1 0 0 1 13.8 5.7C13.8 9.6 8 13.4 8 13.4Z', strokeWidth: 1.35),
+    VlIconNode.path(
+      'M8 13.4C8 13.4 2.2 9.6 2.2 5.7A3.1 3.1 0 0 1 8 4.2A3.1 3.1 0 0 1 13.8 5.7C13.8 9.6 8 13.4 8 13.4Z',
+      strokeWidth: 1.35,
+    ),
   ],
   'star': const [
-    VlIconNode.polygon(
-      [
-        Offset(8, 1.8),
-        Offset(9.9, 5.6),
-        Offset(14.1, 6.2),
-        Offset(11, 9.2),
-        Offset(11.8, 13.4),
-        Offset(8, 11.4),
-        Offset(4.2, 13.4),
-        Offset(5, 9.2),
-        Offset(1.9, 6.2),
-        Offset(6.1, 5.6),
-      ],
-      strokeWidth: 1.3,
-    ),
+    VlIconNode.polygon([
+      Offset(8, 1.8),
+      Offset(9.9, 5.6),
+      Offset(14.1, 6.2),
+      Offset(11, 9.2),
+      Offset(11.8, 13.4),
+      Offset(8, 11.4),
+      Offset(4.2, 13.4),
+      Offset(5, 9.2),
+      Offset(1.9, 6.2),
+      Offset(6.1, 5.6),
+    ], strokeWidth: 1.3),
   ],
   'send': const [
     VlIconNode.path('M2 8L14 2.5L10.5 14L7.8 9.2L2 8Z', strokeWidth: 1.35),
@@ -494,10 +555,11 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
     VlIconNode.circle(8, 4.8, 0.9, stroke: false, fill: true),
   ],
   'warning': const [
-    VlIconNode.polygon(
-      [Offset(8, 2.2), Offset(14.2, 13.2), Offset(1.8, 13.2)],
-      strokeWidth: 1.35,
-    ),
+    VlIconNode.polygon([
+      Offset(8, 2.2),
+      Offset(14.2, 13.2),
+      Offset(1.8, 13.2),
+    ], strokeWidth: 1.35),
     VlIconNode.line(8, 6.2, 8, 9.6, strokeWidth: 1.45),
     VlIconNode.circle(8, 11.4, 0.85, stroke: false, fill: true),
   ],
@@ -512,11 +574,17 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
   ],
   'help-circle': const [
     VlIconNode.circle(8, 8, 5.8),
-    VlIconNode.path('M6.3 6.2A1.8 1.8 0 0 1 9.8 6.8C9.8 8 8 8.3 8 9.5', strokeWidth: 1.35),
+    VlIconNode.path(
+      'M6.3 6.2A1.8 1.8 0 0 1 9.8 6.8C9.8 8 8 8.3 8 9.5',
+      strokeWidth: 1.35,
+    ),
     VlIconNode.circle(8, 11.5, 0.85, stroke: false, fill: true),
   ],
   'sparkles': const [
-    VlIconNode.path('M8 2L9.2 6.8L14 8L9.2 9.2L8 14L6.8 9.2L2 8L6.8 6.8L8 2Z', strokeWidth: 1.25),
+    VlIconNode.path(
+      'M8 2L9.2 6.8L14 8L9.2 9.2L8 14L6.8 9.2L2 8L6.8 6.8L8 2Z',
+      strokeWidth: 1.25,
+    ),
   ],
   'code': const [
     VlIconNode.path('M5.5 4.5L2 8L5.5 11.5'),
@@ -529,7 +597,10 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
     VlIconNode.line(8.5, 10.5, 11.8, 10.5),
   ],
   'tag': const [
-    VlIconNode.path('M2.5 2.5H7.8L13.5 8.2L8.2 13.5L2.5 7.8V2.5Z', strokeWidth: 1.35),
+    VlIconNode.path(
+      'M2.5 2.5H7.8L13.5 8.2L8.2 13.5L2.5 7.8V2.5Z',
+      strokeWidth: 1.35,
+    ),
     VlIconNode.circle(5.5, 5.5, 1.0, stroke: false, fill: true),
   ],
   'hash': const [
@@ -539,10 +610,12 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
     VlIconNode.line(2.2, 10.2, 13.5, 10.2),
   ],
   'layers': const [
-    VlIconNode.polygon(
-      [Offset(8, 2.2), Offset(14, 5.4), Offset(8, 8.6), Offset(2, 5.4)],
-      strokeWidth: 1.3,
-    ),
+    VlIconNode.polygon([
+      Offset(8, 2.2),
+      Offset(14, 5.4),
+      Offset(8, 8.6),
+      Offset(2, 5.4),
+    ], strokeWidth: 1.3),
     VlIconNode.path('M2 8.2L8 11.4L14 8.2', strokeWidth: 1.3),
     VlIconNode.path('M2 10.8L8 14L14 10.8', strokeWidth: 1.3),
   ],
@@ -592,7 +665,10 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
   ],
   'user': const [
     VlIconNode.circle(8, 5.2, 2.6),
-    VlIconNode.path('M3 13.5C3.4 10.7 5.5 9.2 8 9.2C10.5 9.2 12.6 10.7 13 13.5', strokeWidth: 1.4),
+    VlIconNode.path(
+      'M3 13.5C3.4 10.7 5.5 9.2 8 9.2C10.5 9.2 12.6 10.7 13 13.5',
+      strokeWidth: 1.4,
+    ),
   ],
   'archive': const [
     VlIconNode.rect(2, 2.4, 12, 3.2),
@@ -617,7 +693,10 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
   'globe': const [
     VlIconNode.circle(8, 8, 5.8, strokeWidth: 1.35),
     VlIconNode.line(2.2, 8, 13.8, 8, strokeWidth: 1.25),
-    VlIconNode.path('M8 2.2C10.1 4.4 10.1 11.6 8 13.8C5.9 11.6 5.9 4.4 8 2.2', strokeWidth: 1.25),
+    VlIconNode.path(
+      'M8 2.2C10.1 4.4 10.1 11.6 8 13.8C5.9 11.6 5.9 4.4 8 2.2',
+      strokeWidth: 1.25,
+    ),
   ],
   'gesture': const [
     VlIconNode.circle(5, 5, 2.2),
@@ -631,27 +710,75 @@ const List<VlIconCategory> vlIconCategories = [
     id: 'navigation',
     label: '导航与布局',
     icons: [
-      'home', 'menu', 'panel-left', 'panel-right', 'layout', 'compass',
-      'chevron-right', 'chevron-left', 'chevron-down', 'chevron-up',
-      'arrow-right', 'arrow-left', 'arrow-up', 'arrow-down',
-      'expand', 'collapse', 'external-link', 'link',
+      'home',
+      'menu',
+      'panel-left',
+      'panel-right',
+      'layout',
+      'compass',
+      'chevron-right',
+      'chevron-left',
+      'chevron-down',
+      'chevron-up',
+      'arrow-right',
+      'arrow-left',
+      'arrow-up',
+      'arrow-down',
+      'expand',
+      'collapse',
+      'window-minimize',
+      'window-maximize',
+      'window-restore',
+      'external-link',
+      'link',
     ],
   ),
   VlIconCategory(
     id: 'files',
     label: '文档与视图',
     icons: [
-      'files', 'folder', 'folder-open', 'doc', 'book', 'tree', 'tiles',
-      'grid', 'list', 'archive', 'tag', 'hash', 'layers', 'code', 'terminal',
+      'files',
+      'folder',
+      'folder-open',
+      'doc',
+      'book',
+      'tree',
+      'tiles',
+      'grid',
+      'list',
+      'archive',
+      'tag',
+      'hash',
+      'layers',
+      'code',
+      'terminal',
     ],
   ),
   VlIconCategory(
     id: 'actions',
     label: '操作与交互',
     icons: [
-      'search', 'plus', 'minus', 'edit', 'trash', 'copy', 'share', 'play',
-      'check', 'close', 'refresh', 'reset', 'download', 'upload', 'filter',
-      'sort', 'pin', 'bookmark', 'send', 'more-horizontal', 'more-vertical',
+      'search',
+      'plus',
+      'minus',
+      'edit',
+      'trash',
+      'copy',
+      'share',
+      'play',
+      'check',
+      'close',
+      'refresh',
+      'reset',
+      'download',
+      'upload',
+      'filter',
+      'sort',
+      'pin',
+      'bookmark',
+      'send',
+      'more-horizontal',
+      'more-vertical',
       'gesture',
     ],
   ),
@@ -659,17 +786,46 @@ const List<VlIconCategory> vlIconCategories = [
     id: 'status',
     label: '状态与主题',
     icons: [
-      'sun', 'moon', 'palette', 'type', 'settings', 'sliders', 'bell',
-      'comment', 'eye', 'eye-off', 'lock', 'unlock', 'heart', 'star',
-      'info', 'warning', 'alert-circle', 'check-circle', 'help-circle', 'sparkles',
+      'sun',
+      'moon',
+      'palette',
+      'type',
+      'settings',
+      'sliders',
+      'bell',
+      'comment',
+      'eye',
+      'eye-off',
+      'lock',
+      'unlock',
+      'heart',
+      'star',
+      'info',
+      'warning',
+      'alert-circle',
+      'check-circle',
+      'help-circle',
+      'sparkles',
     ],
   ),
   VlIconCategory(
     id: 'domain',
     label: '科学、设备与社交',
     icons: [
-      'curve', 'clock', 'flask', 'calendar', 'biotech', 'pill',
-      'smartphone', 'tablet', 'monitor', 'globe', 'user', 'rss', 'github', 'mail',
+      'curve',
+      'clock',
+      'flask',
+      'calendar',
+      'biotech',
+      'pill',
+      'smartphone',
+      'tablet',
+      'monitor',
+      'globe',
+      'user',
+      'rss',
+      'github',
+      'mail',
     ],
   ),
 ];
@@ -738,7 +894,9 @@ class _VlIconState extends State<VlIcon> with SingleTickerProviderStateMixin {
     final effectiveColor =
         widget.color ?? IconTheme.of(context).color ?? const Color(0xFF575049);
     final nodes =
-        vlIconRegistry[widget.name] ?? vlIconRegistry['help-circle'] ?? const [];
+        vlIconRegistry[widget.name] ??
+        vlIconRegistry['help-circle'] ??
+        const [];
 
     Widget icon = SizedBox(
       width: widget.size,
@@ -791,10 +949,9 @@ class _VlIconPainter extends CustomPainter {
           ..strokeWidth = node.strokeWidth
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round;
-        final drawPath =
-            (node.dashArray != null && node.dashArray!.isNotEmpty)
-                ? createDashedPath(path, node.dashArray!)
-                : path;
+        final drawPath = (node.dashArray != null && node.dashArray!.isNotEmpty)
+            ? createDashedPath(path, node.dashArray!)
+            : path;
         canvas.drawPath(drawPath, strokePaint);
       }
     }

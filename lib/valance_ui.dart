@@ -31,6 +31,7 @@ export 'src/forms/vl_selection_controls.dart';
 export 'src/layout/vl_layout_widgets.dart';
 
 export 'src/navigation/vl_navigation_widgets.dart';
+export 'src/navigation/vl_window_controls.dart';
 
 export 'src/overlays/vl_dock_sheet.dart';
 export 'src/overlays/vl_overlays.dart';
