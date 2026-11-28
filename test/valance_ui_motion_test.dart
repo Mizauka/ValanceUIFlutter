@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:valance_ui/valance_ui.dart';
@@ -34,8 +35,14 @@ class _PagerHostState extends State<_PagerHost> {
           child: VlSnapPager(
             activeId: _active,
             pages: const [
-              VlSnapPage(id: 'a', child: Center(child: Text('Page A'))),
-              VlSnapPage(id: 'b', child: Center(child: Text('Page B'))),
+              VlSnapPage(
+                id: 'a',
+                child: Center(child: Text('Page A')),
+              ),
+              VlSnapPage(
+                id: 'b',
+                child: Center(child: Text('Page B')),
+              ),
             ],
           ),
         ),
@@ -77,8 +84,9 @@ class _DrawerHostState extends State<_DrawerHost> {
 }
 
 void main() {
-  testWidgets('snap pager cross-fades and settles on the new page',
-      (tester) async {
+  testWidgets('snap pager cross-fades and settles on the new page', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(900, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(_host(const _PagerHost()));
@@ -94,8 +102,7 @@ void main() {
     expect(find.text('Page B'), findsOneWidget);
   });
 
-  testWidgets('push drawer animates in and reports open state',
-      (tester) async {
+  testWidgets('push drawer animates in and reports open state', (tester) async {
     await tester.binding.setSurfaceSize(const Size(900, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(_host(const _DrawerHost()));
@@ -108,8 +115,9 @@ void main() {
     expect(find.text('Drawer content'), findsOneWidget);
   });
 
-  testWidgets('theme ripple settles to the new theme without errors',
-      (tester) async {
+  testWidgets('theme ripple settles to the new theme without errors', (
+    tester,
+  ) async {
     final ctrl = VlThemeController(defaultTheme: VlThemePreference.light);
     await tester.pumpWidget(
       MaterialApp(
@@ -130,4 +138,597 @@ void main() {
     expect(ctrl.resolvedTheme, VlResolvedTheme.dark);
     expect(tester.takeException(), isNull);
   });
+
+  test('VlScaleScope only notifies when semantic tier metrics change', () {
+    final w1280 = VlScaleScope(
+      scale: VlScaleMetrics.fromWidth(1280),
+      child: const SizedBox(),
+    );
+    final w1440 = VlScaleScope(
+      scale: VlScaleMetrics.fromWidth(1440),
+      child: const SizedBox(),
+    );
+    final w900 = VlScaleScope(
+      scale: VlScaleMetrics.fromWidth(900),
+      child: const SizedBox(),
+    );
+
+    expect(w1440.updateShouldNotify(w1280), isFalse);
+    expect(w900.updateShouldNotify(w1280), isTrue);
+  });
+
+  testWidgets('VlSplitPane animates collapse and expand smoothly', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    var leftVisible = true;
+    late void Function(VoidCallback) setHostState;
+    await tester.pumpWidget(
+      _host(
+        StatefulBuilder(
+          builder: (context, setState) {
+            setHostState = setState;
+            return VlSplitPane(
+              leftVisible: leftVisible,
+              left: const Center(child: Text('Left Panel')),
+              center: const Center(child: Text('Center Workspace')),
+            );
+          },
+        ),
+      ),
+    );
+    expect(find.text('Left Panel'), findsOneWidget);
+
+    setHostState(() => leftVisible = false);
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    setHostState(() => leftVisible = true);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pumpAndSettle();
+    expect(find.text('Left Panel'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('VlSheet animates open/close and invokes onClosed', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    var open = true;
+    var closedCount = 0;
+    late void Function(VoidCallback) setHostState;
+
+    await tester.pumpWidget(
+      _host(
+        StatefulBuilder(
+          builder: (context, setState) {
+            setHostState = setState;
+            return Stack(
+              children: [
+                const Center(child: Text('Base')),
+                VlSheet(
+                  open: open,
+                  title: 'Test Sheet',
+                  onClose: () => setHostState(() => open = false),
+                  onClosed: () => closedCount++,
+                  child: const Center(child: Text('Body')),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Body'), findsOneWidget);
+
+    setHostState(() => open = false);
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('Body'), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(closedCount, 1);
+    expect(find.text('Body'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'VlSegmentedControl slides pill thumb for intrinsic and fullWidth',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(600, 300));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      for (final fullWidth in [false, true]) {
+        var val = 'a';
+        late void Function(VoidCallback) setHostState;
+        await tester.pumpWidget(
+          _host(
+            StatefulBuilder(
+              builder: (context, setState) {
+                setHostState = setState;
+                return Center(
+                  child: VlSegmentedControl<String>(
+                    value: val,
+                    fullWidth: fullWidth,
+                    options: const [
+                      VlSegmentOption(value: 'a', label: 'Alpha'),
+                      VlSegmentOption(value: 'b', label: 'Beta'),
+                      VlSegmentOption(value: 'c', label: 'Gamma'),
+                    ],
+                    onChanged: (next) => setHostState(() => val = next),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(
+          find.descendant(
+            of: find.byType(VlSegmentedControl<String>),
+            matching: find.byType(Positioned),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text('Beta'));
+        await tester.pumpAndSettle();
+        expect(val, 'b');
+
+        await tester.tap(find.text('Gamma'));
+        await tester.pumpAndSettle();
+        expect(val, 'c');
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets('VlToastOverlay animates in and out cleanly', (tester) async {
+    final toast = VlToastController();
+    addTearDown(toast.dispose);
+
+    await tester.pumpWidget(
+      _host(
+        Stack(
+          children: [
+            const Center(child: Text('Main')),
+            VlToastOverlay(controller: toast),
+          ],
+        ),
+      ),
+    );
+
+    toast.show('Saved', duration: const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Saved'), findsOneWidget);
+
+    toast.dismiss();
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('VlTransitionSwitcher handles fadeThrough and slideFadeV', (
+    tester,
+  ) async {
+    for (final preset in [
+      VlTransitionPreset.fadeThrough,
+      VlTransitionPreset.slideFadeV,
+    ]) {
+      var activeKey = 'a';
+      late void Function(VoidCallback) setHostState;
+      await tester.pumpWidget(
+        _host(
+          StatefulBuilder(
+            builder: (context, setState) {
+              setHostState = setState;
+              return VlTransitionSwitcher(
+                key: ValueKey(preset),
+                activeKey: activeKey,
+                preset: preset,
+                child: Text(activeKey.toUpperCase(), key: ValueKey(activeKey)),
+              );
+            },
+          ),
+        ),
+      );
+      expect(find.text('A'), findsOneWidget);
+
+      setHostState(() => activeKey = 'b');
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpAndSettle();
+      expect(find.text('B'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('VlSelect opens inside viewport, selects, and closes cleanly', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(420, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    var val = 'a';
+    await tester.pumpWidget(
+      _host(
+        StatefulBuilder(
+          builder: (context, setState) => Center(
+            child: SizedBox(
+              width: 240,
+              child: VlSelect<String>(
+                value: val,
+                searchable: true,
+                options: const [
+                  VlSelectOption(value: 'a', label: 'Option Alpha'),
+                  VlSelectOption(value: 'b', label: 'Option Beta'),
+                  VlSelectOption(value: 'c', label: 'Option Gamma'),
+                ],
+                onChanged: (next) => setState(() => val = next),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Option Alpha'));
+    await tester.pumpAndSettle();
+    expect(find.text('Option Beta'), findsOneWidget);
+
+    await tester.tap(find.text('Option Beta'));
+    await tester.pumpAndSettle();
+    expect(val, 'b');
+    expect(find.text('Option Gamma'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('VlBottomDock and VlSegmentedControl scrub commits target tab', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(500, 500));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    var dockId = 'curve';
+    var segId = 'a';
+    await tester.pumpWidget(
+      _host(
+        StatefulBuilder(
+          builder: (context, setState) => Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              VlSegmentedControl<String>(
+                value: segId,
+                options: const [
+                  VlSegmentOption(value: 'a', label: 'Day'),
+                  VlSegmentOption(value: 'b', label: 'Week'),
+                  VlSegmentOption(value: 'c', label: 'Month'),
+                ],
+                onChanged: (next) => setState(() => segId = next),
+              ),
+              const SizedBox(height: 30),
+              VlBottomDock(
+                activeId: dockId,
+                items: const [
+                  VlDockItem(id: 'curve', icon: 'curve', label: 'Curve'),
+                  VlDockItem(id: 'records', icon: 'clock', label: 'Logs'),
+                  VlDockItem(id: 'help', icon: 'help-circle', label: 'Help'),
+                ],
+                onSelect: (next) => setState(() => dockId = next),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final segStart = tester.getCenter(find.text('Day'));
+    final segEnd = tester.getCenter(find.text('Month'));
+    await tester.dragFrom(segStart, segEnd - segStart);
+    await tester.pumpAndSettle();
+    expect(segId, 'c');
+
+    final dockStart = tester.getCenter(find.text('Curve'));
+    final dockEnd = tester.getCenter(find.text('Help'));
+    await tester.dragFrom(dockStart, dockEnd - dockStart);
+    await tester.pumpAndSettle();
+    expect(dockId, 'help');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('button morph taxonomy matches Vue hover vs press rules', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(600, 400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      _host(
+        Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 240,
+                child: VlSegmentedControl<String>(
+                  value: 'a',
+                  variant: VlSegmentVariant.morphGrid,
+                  options: const [
+                    VlSegmentOption(value: 'a', label: 'ActiveOpt'),
+                    VlSegmentOption(value: 'b', label: 'IdleOpt'),
+                  ],
+                  onChanged: (_) {},
+                ),
+              ),
+              const SizedBox(height: 16),
+              VlButton(
+                shape: VlButtonShape.morph,
+                onPressed: () {},
+                child: const Text('MorphBtn'),
+              ),
+              const SizedBox(height: 16),
+              VlIconButton(
+                icon: 'panel-left',
+                morphOnHover: false,
+                onPressed: () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+
+    // 1. morphGrid idle option stays 0px rect on hover
+    await mouse.moveTo(tester.getCenter(find.text('IdleOpt')));
+    await tester.pumpAndSettle();
+    final idleBox = tester.widget<AnimatedContainer>(
+      find
+          .ancestor(
+            of: find.text('IdleOpt'),
+            matching: find.byType(AnimatedContainer),
+          )
+          .first,
+    );
+    expect(
+      (idleBox.decoration! as BoxDecoration).borderRadius,
+      BorderRadius.zero,
+    );
+
+    // 2. VlButton(morph) morphs to pill radius (>0) on hover
+    await mouse.moveTo(tester.getCenter(find.text('MorphBtn')));
+    await tester.pumpAndSettle();
+    final morphBox = tester.widget<AnimatedContainer>(
+      find
+          .ancestor(
+            of: find.text('MorphBtn'),
+            matching: find.byType(AnimatedContainer),
+          )
+          .first,
+    );
+    expect(
+      ((morphBox.decoration! as BoxDecoration).borderRadius! as BorderRadius)
+          .topLeft
+          .x,
+      greaterThan(0),
+    );
+
+    // 3. VlIconButton(morphOnHover: false) stays 0px on hover, morphs on press
+    await mouse.moveTo(tester.getCenter(find.byType(VlIconButton)));
+    await tester.pumpAndSettle();
+    final iconHoverBox = tester.widget<AnimatedContainer>(
+      find.descendant(
+        of: find.byType(VlIconButton),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    expect(
+      (iconHoverBox.decoration! as BoxDecoration).borderRadius,
+      BorderRadius.zero,
+    );
+
+    final press = await tester.startGesture(
+      tester.getCenter(find.byType(VlIconButton)),
+    );
+    await tester.pumpAndSettle();
+    final iconPressBox = tester.widget<AnimatedContainer>(
+      find.descendant(
+        of: find.byType(VlIconButton),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    expect(
+      ((iconPressBox.decoration! as BoxDecoration).borderRadius!
+              as BorderRadius)
+          .topLeft
+          .x,
+      greaterThan(0),
+    );
+    await press.up();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('VlSplitPane sash commits width once on drag end', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    var leftW = 288.0;
+    var commits = 0;
+    await tester.pumpWidget(
+      _host(
+        StatefulBuilder(
+          builder: (context, setState) => VlSplitPane(
+            leftWidth: leftW,
+            left: const Center(child: Text('Left')),
+            center: const Center(child: Text('Center')),
+            onLeftWidthChanged: (next) {
+              commits++;
+              setState(() => leftW = next);
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final sashFinder = find.byWidgetPredicate(
+      (w) => w is MouseRegion && w.cursor == SystemMouseCursors.resizeLeftRight,
+    );
+    final gesture = await tester.startGesture(tester.getCenter(sashFinder));
+    await gesture.moveBy(const Offset(50, 0));
+    await tester.pump();
+    expect(commits, 0);
+    await gesture.moveBy(const Offset(30, 0));
+    await tester.pump();
+    expect(commits, 0);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(commits, 1);
+    expect(leftW, greaterThan(288.0));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('VlDockSheet animates detents and handles downward rubber-band', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    var detent = VlDockDetent.docked;
+    var navId = 'curve';
+    await tester.pumpWidget(
+      _host(
+        StatefulBuilder(
+          builder: (context, setState) => Stack(
+            fit: StackFit.expand,
+            children: [
+              const Center(child: Text('Stage')),
+              VlDockSheet(
+                detent: detent,
+                onDetentChanged: (d) => setState(() => detent = d),
+                title: 'Log Dose',
+                badge: 'DOSE',
+                navBar: VlBottomDock(
+                  embedded: true,
+                  activeId: navId,
+                  items: const [
+                    VlDockItem(id: 'curve', icon: 'curve', label: 'Curve'),
+                    VlDockItem(id: 'logs', icon: 'clock', label: 'Logs'),
+                  ],
+                  onSelect: (id) => setState(() => navId = id),
+                ),
+                child: const SizedBox(
+                  height: 300,
+                  child: Center(child: Text('SheetBody')),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Downward rubber-band past docked floor should not overflow
+    await tester.drag(find.text('Log Dose'), const Offset(0, 80));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // Tap to cycle docked -> half -> full -> docked
+    await tester.tap(find.text('Log Dose'));
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pumpAndSettle();
+    expect(detent, VlDockDetent.half);
+
+    await tester.tap(find.text('全屏'));
+    await tester.pumpAndSettle();
+    expect(detent, VlDockDetent.full);
+
+    await tester.tap(find.text('收起'));
+    await tester.pumpAndSettle();
+    expect(detent, VlDockDetent.docked);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'VlSheet animates expandable full <-> half and theme ripple works',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(500, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final ctrl = VlThemeController(defaultTheme: VlThemePreference.light);
+      var full = false;
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) => MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: ctrl.materialTheme,
+            home: VlScaleScope(
+              scale: VlScaleMetrics.fromWidth(500),
+              child: Scaffold(
+                body: VlThemeRippleHost(
+                  controller: ctrl,
+                  child: Stack(
+                    children: [
+                      Center(
+                        child: VlSegmentedControl<VlThemePreference>(
+                          value: ctrl.themePreference,
+                          variant: VlSegmentVariant.morphGrid,
+                          columns: 2,
+                          options: const [
+                            VlSegmentOption(
+                              value: VlThemePreference.light,
+                              label: 'Light',
+                            ),
+                            VlSegmentOption(
+                              value: VlThemePreference.dark,
+                              label: 'Dark',
+                            ),
+                          ],
+                          onSelectWithOrigin: (pref, origin) =>
+                              ctrl.setThemePreference(pref, origin: origin),
+                          onChanged: (_) {},
+                        ),
+                      ),
+                      VlSheet(
+                        open: true,
+                        title: 'ExpandSheet',
+                        expandable: true,
+                        full: full,
+                        onToggleDetent: () => setState(() => full = !full),
+                        onClose: () {},
+                        child: const Center(child: Text('ExpandBody')),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('全高'));
+      await tester.pumpAndSettle();
+      expect(full, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
