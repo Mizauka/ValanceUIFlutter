@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'color_engine.dart';
 
 enum VlThemePreference { system, light, dark }
@@ -37,13 +38,13 @@ class VlAccentColors {
   final Color ink;
 
   factory VlAccentColors.fromRamp(AccentRamp ramp) => VlAccentColors(
-        base: hexToColor(ramp.base),
-        hover: hexToColor(ramp.hover),
-        text: hexToColor(ramp.text),
-        soft: hexToColor(ramp.soft),
-        mid: hexToColor(ramp.mid),
-        ink: hexToColor(ramp.ink),
-      );
+    base: hexToColor(ramp.base),
+    hover: hexToColor(ramp.hover),
+    text: hexToColor(ramp.text),
+    soft: hexToColor(ramp.soft),
+    mid: hexToColor(ramp.mid),
+    ink: hexToColor(ramp.ink),
+  );
 
   static VlAccentColors lerp(VlAccentColors a, VlAccentColors b, double t) =>
       VlAccentColors(
@@ -227,14 +228,12 @@ class VlThemeTokens extends ThemeExtension<VlThemeTokens> {
       );
 
       if (!isDark) {
-        final primary =
-            accentScheme == VlAccentScheme.swapped
-                ? defaultLightTeal
-                : defaultLightOrange;
-        final secondary =
-            accentScheme == VlAccentScheme.swapped
-                ? defaultLightOrange
-                : defaultLightTeal;
+        final primary = accentScheme == VlAccentScheme.swapped
+            ? defaultLightTeal
+            : defaultLightOrange;
+        final secondary = accentScheme == VlAccentScheme.swapped
+            ? defaultLightOrange
+            : defaultLightTeal;
         return VlThemeTokens(
           resolvedTheme: VlResolvedTheme.light,
           bgBase: const Color(0xFFFDFCF9),
@@ -272,14 +271,12 @@ class VlThemeTokens extends ThemeExtension<VlThemeTokens> {
           sashHandle: const Color(0xFFC1BDB3),
         );
       } else {
-        final primary =
-            accentScheme == VlAccentScheme.swapped
-                ? defaultDarkTeal
-                : defaultDarkOrange;
-        final secondary =
-            accentScheme == VlAccentScheme.swapped
-                ? defaultDarkOrange
-                : defaultDarkTeal;
+        final primary = accentScheme == VlAccentScheme.swapped
+            ? defaultDarkTeal
+            : defaultDarkOrange;
+        final secondary = accentScheme == VlAccentScheme.swapped
+            ? defaultDarkOrange
+            : defaultDarkTeal;
         return VlThemeTokens(
           resolvedTheme: VlResolvedTheme.dark,
           bgBase: const Color(0xFF273033),
@@ -325,10 +322,12 @@ class VlThemeTokens extends ThemeExtension<VlThemeTokens> {
       monetHarmonyOrShift: monetHarmony,
     );
     final mode = isDark ? pal.dark : pal.light;
-    final pRamp =
-        accentScheme == VlAccentScheme.swapped ? mode.secondary : mode.primary;
-    final sRamp =
-        accentScheme == VlAccentScheme.swapped ? mode.primary : mode.secondary;
+    final pRamp = accentScheme == VlAccentScheme.swapped
+        ? mode.secondary
+        : mode.primary;
+    final sRamp = accentScheme == VlAccentScheme.swapped
+        ? mode.primary
+        : mode.secondary;
     final primary = VlAccentColors.fromRamp(pRamp);
     final secondary = VlAccentColors.fromRamp(sRamp);
 
@@ -362,17 +361,15 @@ class VlThemeTokens extends ThemeExtension<VlThemeTokens> {
         secondary.base,
         ...mode.chartPalette.skip(2).take(4).map(hexToColor),
       ],
-      scrollbarThumb:
-          isDark ? const Color(0xFF4D5B61) : const Color(0xFFCFCBC2),
+      scrollbarThumb: isDark
+          ? const Color(0xFF4D5B61)
+          : const Color(0xFFCFCBC2),
       sashHandle: isDark ? const Color(0xFF607178) : const Color(0xFFC1BDB3),
     );
   }
 
   @override
-  VlThemeTokens copyWith({
-    VlResolvedTheme? resolvedTheme,
-    Color? bgBase,
-  }) =>
+  VlThemeTokens copyWith({VlResolvedTheme? resolvedTheme, Color? bgBase}) =>
       this;
 
   @override
@@ -497,7 +494,7 @@ class VlScaleMetrics {
         titlebarBtnSize: _clampVw(vw, 10.6, 40.0, 46.0),
         titlebarPillHeight: _clampVw(vw, 10.0, 38.0, 44.0),
         titlebarIconSize: _clampVw(vw, 4.8, 18.0, 22.0),
-        dockCapsuleHeight: _clampVw(vw, 15.2, 58.0, 68.0),
+        dockCapsuleHeight: _clampVw(vw, 15.2, 58.0, 66.0).roundToDouble(),
         dockFloatingInset: 12.0,
         dockFloatingMaxWidth: 380.0,
         dockIconSize: _clampVw(vw, 5.0, 19.0, 23.0),
@@ -567,16 +564,13 @@ class VlScaleMetrics {
 }
 
 class VlScaleScope extends InheritedWidget {
-  const VlScaleScope({
-    super.key,
-    required this.scale,
-    required super.child,
-  });
+  const VlScaleScope({super.key, required this.scale, required super.child});
 
   final VlScaleMetrics scale;
 
   static VlScaleMetrics of(BuildContext context) {
-    final inherited = context.dependOnInheritedWidgetOfExactType<VlScaleScope>();
+    final inherited = context
+        .dependOnInheritedWidgetOfExactType<VlScaleScope>();
     if (inherited != null) return inherited.scale;
     return VlScaleMetrics.fromWidth(MediaQuery.sizeOf(context).width);
   }
@@ -584,7 +578,13 @@ class VlScaleScope extends InheritedWidget {
   @override
   bool updateShouldNotify(VlScaleScope oldWidget) =>
       oldWidget.scale.tier != scale.tier ||
-      (oldWidget.scale.viewportWidth - scale.viewportWidth).abs() > 0.5;
+      (oldWidget.scale.fontMd - scale.fontMd).abs() > 0.1 ||
+      (oldWidget.scale.rowHeight - scale.rowHeight).abs() > 0.25 ||
+      (oldWidget.scale.activityBarWidth - scale.activityBarWidth).abs() >
+          0.25 ||
+      (oldWidget.scale.titlebarHeight - scale.titlebarHeight).abs() > 0.25 ||
+      (oldWidget.scale.dockCapsuleHeight - scale.dockCapsuleHeight).abs() >
+          0.25;
 }
 
 extension VlBuildContextX on BuildContext {

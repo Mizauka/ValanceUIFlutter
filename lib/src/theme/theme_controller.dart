@@ -92,6 +92,7 @@ class VlThemeController extends ChangeNotifier {
 
   void setThemePreference(VlThemePreference pref, {Offset? origin}) {
     if (_themePreference == pref) return;
+    final prevPref = _themePreference;
     final prevResolved = resolvedTheme;
     _themePreference = pref;
     final nextResolved = resolvedTheme;
@@ -99,9 +100,7 @@ class VlThemeController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    _themePreference = prevResolved == VlResolvedTheme.dark
-        ? VlThemePreference.dark
-        : VlThemePreference.light;
+    _themePreference = prevPref;
     _runWithRipple(origin, () {
       _themePreference = pref;
     });
@@ -176,7 +175,8 @@ class VlThemeController extends ChangeNotifier {
 }
 
 /// Hosts an app child and draws a 480ms circular View-Transition-style reveal
-/// whenever [controller] performs an origin-aware theme/palette change.
+/// using FlClash's synchronous GPU [OffsetLayer.toImageSync] capture pattern so
+/// theme switches commit in a single frame with zero async flash.
 class VlThemeRippleHost extends StatefulWidget {
   const VlThemeRippleHost({
     super.key,
@@ -188,15 +188,19 @@ class VlThemeRippleHost extends StatefulWidget {
   final Widget child;
 
   @override
-  State<VlThemeRippleHost> createState() => _VlThemeRippleHostState();
+  State<VlThemeRippleHost> createState() => VlThemeRippleHostState();
 }
 
-class _VlThemeRippleHostState extends State<VlThemeRippleHost>
+class VlThemeRippleHostState extends State<VlThemeRippleHost>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  final GlobalKey _boundaryKey = GlobalKey();
+  final GlobalKey _layerKey = GlobalKey();
   late final AnimationController _rippleCtrl;
   ui.Image? _oldSnapshot;
+  Size? _snapshotSize;
   Offset? _origin;
+  int _rippleSeq = 0;
+
+  bool get isRippling => _oldSnapshot != null && _origin != null;
 
   @override
   void initState() {
@@ -206,8 +210,7 @@ class _VlThemeRippleHostState extends State<VlThemeRippleHost>
       vsync: this,
       duration: VlMotion.rippleDuration,
     )..addStatusListener((status) {
-        if (status == AnimationStatus.completed ||
-            status == AnimationStatus.dismissed) {
+        if (status == AnimationStatus.completed) {
           _clearSnapshot();
         }
       });
@@ -240,7 +243,25 @@ class _VlThemeRippleHostState extends State<VlThemeRippleHost>
   void _clearSnapshot() {
     _oldSnapshot?.dispose();
     _oldSnapshot = null;
+    _snapshotSize = null;
     if (mounted) setState(() {});
+  }
+
+  void _startRippleWithImage(
+    ui.Image img,
+    Size capturedSize,
+    Offset localOrigin,
+    VoidCallback commit,
+  ) {
+    _rippleCtrl.stop();
+    _rippleCtrl.reset();
+    _oldSnapshot?.dispose();
+    _oldSnapshot = img;
+    _snapshotSize = capturedSize;
+    _origin = localOrigin;
+    commit();
+    setState(() {});
+    _rippleCtrl.forward(from: 0);
   }
 
   void _handleRippleCommit(Offset? origin, VoidCallback commit) {
@@ -248,23 +269,45 @@ class _VlThemeRippleHostState extends State<VlThemeRippleHost>
       commit();
       return;
     }
+    final ro = _layerKey.currentContext?.findRenderObject();
+    if (ro is! _RenderVlThemeRipple || !ro.hasSize) {
+      commit();
+      return;
+    }
+    final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
     try {
-      final ro = _boundaryKey.currentContext?.findRenderObject();
-      if (ro is RenderRepaintBoundary && !ro.debugNeedsPaint && ro.hasSize) {
-        final dpr = MediaQuery.devicePixelRatioOf(context);
-        final img = ro.toImageSync(pixelRatio: dpr);
-        _oldSnapshot?.dispose();
-        _oldSnapshot = img;
-        _origin = origin;
-        commit();
-        _rippleCtrl.forward(from: 0);
-        setState(() {});
+      final img = ro.capture(dpr);
+      if (img != null) {
+        _rippleSeq++;
+        _startRippleWithImage(img, ro.size, ro.globalToLocal(origin), commit);
         return;
       }
-    } catch (_) {
-      // Fallback cleanly without blocking state commit (e.g. during headless widget tests)
-    }
-    unawaited(Future.microtask(commit));
+    } catch (_) {}
+
+    final seq = ++_rippleSeq;
+    WidgetsBinding.instance.scheduleFrame();
+    unawaited(() async {
+      try {
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted || seq != _rippleSeq) return;
+        final curRo = _layerKey.currentContext?.findRenderObject();
+        if (curRo is _RenderVlThemeRipple && curRo.hasSize) {
+          final img = curRo.capture(dpr);
+          if (img != null) {
+            _startRippleWithImage(
+              img,
+              curRo.size,
+              curRo.globalToLocal(origin),
+              commit,
+            );
+            return;
+          }
+        }
+      } catch (_) {}
+      if (mounted && seq == _rippleSeq) {
+        commit();
+      }
+    }());
   }
 
   @override
@@ -278,70 +321,147 @@ class _VlThemeRippleHostState extends State<VlThemeRippleHost>
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      textDirection: TextDirection.ltr,
-      fit: StackFit.expand,
-      children: [
-        RepaintBoundary(
-          key: _boundaryKey,
-          child: widget.child,
-        ),
-        if (_oldSnapshot != null && _origin != null)
-          IgnorePointer(
-            child: AnimatedBuilder(
-              animation: _rippleCtrl,
-              builder: (context, _) {
-                final t = VlMotion.ripple.transform(_rippleCtrl.value);
-                return CustomPaint(
-                  painter: _InvertedRipplePainter(
-                    image: _oldSnapshot!,
-                    origin: _origin!,
-                    progress: t,
-                  ),
-                );
-              },
-            ),
-          ),
-      ],
+    return _VlThemeRippleLayer(
+      key: _layerKey,
+      snapshot: _oldSnapshot,
+      snapshotSize: _snapshotSize,
+      origin: _origin,
+      progress: _rippleCtrl,
+      child: RepaintBoundary(child: widget.child),
     );
   }
 }
 
-class _InvertedRipplePainter extends CustomPainter {
-  const _InvertedRipplePainter({
-    required this.image,
+class _VlThemeRippleLayer extends SingleChildRenderObjectWidget {
+  const _VlThemeRippleLayer({
+    super.key,
+    required this.snapshot,
+    required this.snapshotSize,
     required this.origin,
     required this.progress,
+    super.child,
   });
 
-  final ui.Image image;
-  final Offset origin;
-  final double progress;
+  final ui.Image? snapshot;
+  final Size? snapshotSize;
+  final Offset? origin;
+  final Animation<double> progress;
 
   @override
-  void paint(Canvas canvas, Size size) {
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderVlThemeRipple(
+        snapshot: snapshot,
+        snapshotSize: snapshotSize,
+        origin: origin,
+        progress: progress,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderVlThemeRipple renderObject,
+  ) {
+    renderObject
+      ..snapshot = snapshot
+      ..snapshotSize = snapshotSize
+      ..origin = origin
+      ..progress = progress;
+  }
+}
+
+class _RenderVlThemeRipple extends RenderProxyBox {
+  _RenderVlThemeRipple({
+    ui.Image? snapshot,
+    Size? snapshotSize,
+    Offset? origin,
+    required Animation<double> progress,
+  }) : _currentSnapshot = snapshot,
+       _capturedSize = snapshotSize,
+       _rippleOrigin = origin,
+       _anim = progress;
+
+  @override
+  bool get isRepaintBoundary => true;
+
+  ui.Image? _currentSnapshot;
+  set snapshot(ui.Image? value) {
+    if (identical(value, _currentSnapshot)) return;
+    _currentSnapshot = value;
+    markNeedsPaint();
+  }
+
+  Size? _capturedSize;
+  set snapshotSize(Size? value) {
+    _capturedSize = value;
+  }
+
+  Offset? _rippleOrigin;
+  set origin(Offset? value) {
+    if (value == _rippleOrigin) return;
+    _rippleOrigin = value;
+    markNeedsPaint();
+  }
+
+  Animation<double> _anim;
+  set progress(Animation<double> value) {
+    if (identical(value, _anim)) return;
+    if (attached) {
+      _anim.removeListener(markNeedsPaint);
+      value.addListener(markNeedsPaint);
+    }
+    _anim = value;
+    markNeedsPaint();
+  }
+
+  /// Captures the composited layer synchronously like FlClash [ThemeCrossFade]
+  /// even if the child subtree is dirty.
+  ui.Image? capture(double pixelRatio) {
+    final currentLayer = layer;
+    if (!attached || !hasSize || currentLayer is! OffsetLayer) return null;
+    return currentLayer.toImageSync(Offset.zero & size, pixelRatio: pixelRatio);
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _anim.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _anim.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    final image = _currentSnapshot;
+    final origin = _rippleOrigin;
+    if (image == null || origin == null || _capturedSize != size) {
+      return;
+    }
+    final progress = VlMotion.ripple.transform(_anim.value);
     final maxX = math.max(origin.dx, size.width - origin.dx);
     final maxY = math.max(origin.dy, size.height - origin.dy);
     final maxRadius = math.sqrt(maxX * maxX + maxY * maxY) + 24.0;
     final currentRadius = maxRadius * progress;
 
-    final outer = Path()..addRect(Offset.zero & size);
-    final inner = Path()
-      ..addOval(Rect.fromCircle(center: origin, radius: currentRadius));
-    final masked = Path.combine(PathOperation.difference, outer, inner);
+    final rect = offset & size;
+    final masked = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(rect)
+      ..addOval(Rect.fromCircle(center: offset + origin, radius: currentRadius));
 
-    canvas.save();
-    canvas.clipPath(masked);
-    paintImage(
-      canvas: canvas,
-      rect: Offset.zero & size,
-      image: image,
-      fit: BoxFit.fill,
-    );
-    canvas.restore();
+    context.canvas
+      ..save()
+      ..clipPath(masked)
+      ..drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        rect,
+        Paint()..filterQuality = FilterQuality.low,
+      )
+      ..restore();
   }
-
-  @override
-  bool shouldRepaint(covariant _InvertedRipplePainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.image != image;
 }

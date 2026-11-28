@@ -32,4 +32,8 @@ abstract final class VlMotion {
   static const Duration shapeMorph = Duration(milliseconds: 380);
   static const Duration slideDuration = Duration(milliseconds: 420);
   static const Duration rippleDuration = Duration(milliseconds: 480);
+
+  /// Fast FlClash-matched crossfade tab duration & curve.
+  static const Duration fadeTabDuration = Duration(milliseconds: 220);
+  static const Curve fadeTabCurve = Curves.easeInOut;
 }

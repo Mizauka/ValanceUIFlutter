@@ -4,6 +4,8 @@ export 'src/theme/m3_shapes.dart';
 export 'src/theme/motion.dart';
 export 'src/theme/theme_controller.dart';
 export 'src/theme/valance_theme.dart';
+export 'src/theme/vl_scroll_behavior.dart';
+export 'src/theme/vl_spring.dart';
 
 export 'src/icons/icon_registry.dart';
 export 'src/icons/svg_path_parser.dart';
