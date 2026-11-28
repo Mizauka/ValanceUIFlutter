@@ -66,6 +66,13 @@ class _VlIconButtonState extends State<VlIconButton> {
         VlIconButtonSize.lg => 18.0,
       };
 
+  Color _accentBg(VlThemeTokens t) => switch (widget.tone) {
+        VlIconButtonTone.primary => t.primary.base,
+        VlIconButtonTone.secondary => t.secondary.base,
+        VlIconButtonTone.danger => t.danger.base,
+        VlIconButtonTone.neutral => t.bgHover,
+      };
+
   ({Color bg, Color fg}) _colors(VlThemeTokens t) {
     final hovered = !_isDisabled && _hovering;
     if (widget.active || (hovered && widget.morphOnHover)) {
@@ -80,10 +87,11 @@ class _VlIconButtonState extends State<VlIconButton> {
     if (hovered) {
       return (bg: t.bgHover, fg: t.textPrimary);
     }
+    final transparentBase = widget.morphOnHover ? _accentBg(t) : t.bgHover;
     return (
       bg: widget.surface == VlIconButtonSurface.chip
           ? t.bgChip
-          : const Color(0x00000000),
+          : transparentBase.withValues(alpha: 0),
       fg: t.textSecondary,
     );
   }
@@ -116,14 +124,22 @@ class _VlIconButtonState extends State<VlIconButton> {
             : null,
       ),
       child: Center(
-        child: widget.child != null
-            ? IconTheme.merge(
-                data: IconThemeData(color: colors.fg, size: _iconSize()),
-                child: widget.child!,
-              )
-            : (widget.icon != null
-                ? VlIcon(widget.icon!, size: _iconSize(), color: colors.fg)
-                : const SizedBox.shrink()),
+        child: TweenAnimationBuilder<Color?>(
+          tween: ColorTween(end: colors.fg),
+          duration: VlMotion.morph,
+          curve: VlMotion.standard,
+          builder: (context, animatedFg, _) {
+            final fg = animatedFg ?? colors.fg;
+            return widget.child != null
+                ? IconTheme.merge(
+                    data: IconThemeData(color: fg, size: _iconSize()),
+                    child: widget.child!,
+                  )
+                : (widget.icon != null
+                    ? VlIcon(widget.icon!, size: _iconSize(), color: fg)
+                    : const SizedBox.shrink());
+          },
+        ),
       ),
     );
 

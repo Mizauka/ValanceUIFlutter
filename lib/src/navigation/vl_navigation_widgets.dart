@@ -33,6 +33,7 @@ class VlTitleBar extends StatelessWidget {
     this.left,
     this.center,
     this.right,
+    this.rightPadding,
   });
 
   final VlTitleBarMode mode;
@@ -51,6 +52,7 @@ class VlTitleBar extends StatelessWidget {
   final Widget? left;
   final Widget? center;
   final Widget? right;
+  final double? rightPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +75,7 @@ class VlTitleBar extends StatelessWidget {
       padding: EdgeInsets.only(
         top: safeTop,
         left: scale.panePad,
-        right: scale.panePad,
+        right: rightPadding ?? scale.panePad,
       ),
       color: t.bgTitlebar,
       child: Row(

@@ -894,4 +894,76 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'VlWindowControls morphs to pure circle with themed colors and no transparent-black flicker on hover',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(600, 300));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final ctrl = VlThemeController(defaultTheme: VlThemePreference.light);
+      final tokens = ctrl.tokens;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: ctrl.materialTheme,
+          home: VlScaleScope(
+            scale: VlScaleMetrics.fromWidth(1000),
+            child: Scaffold(
+              body: Center(
+                child: VlWindowControls(
+                  onMinimize: () {},
+                  onToggleMaximize: () {},
+                  onClose: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final boxes = find.descendant(
+        of: find.byType(VlWindowControls),
+        matching: find.byType(AnimatedContainer),
+      );
+      expect(boxes, findsNWidgets(3));
+
+      final expectedHoverColors = [
+        tokens.primary.base,
+        tokens.primary.base,
+        tokens.danger.base,
+      ];
+
+      for (var i = 0; i < 3; i++) {
+        final dec =
+            tester.widget<AnimatedContainer>(boxes.at(i)).decoration!
+                as BoxDecoration;
+        expect(dec.borderRadius, BorderRadius.zero);
+        expect(dec.color!.a, 0.0);
+        // Idle transparent base must carry target RGB so Color.lerp never
+        // interpolates through opaque/dark-gray black.
+        expect(
+          dec.color!.toARGB32() & 0x00FFFFFF,
+          expectedHoverColors[i].toARGB32() & 0x00FFFFFF,
+        );
+      }
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+
+      for (var i = 0; i < 3; i++) {
+        await mouse.moveTo(tester.getCenter(boxes.at(i)));
+        await tester.pumpAndSettle();
+        final dec =
+            tester.widget<AnimatedContainer>(boxes.at(i)).decoration!
+                as BoxDecoration;
+        expect(dec.color, expectedHoverColors[i]);
+        expect(dec.borderRadius, BorderRadius.circular(14.0));
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
