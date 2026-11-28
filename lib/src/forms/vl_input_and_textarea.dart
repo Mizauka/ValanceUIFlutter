@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../icons/vl_icon.dart';
+import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
 import '../primitives/vl_shape.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
@@ -643,23 +644,25 @@ class VlSlider extends StatelessWidget {
           ),
           const SizedBox(height: 4),
         ],
-        SliderTheme(
-          data: SliderThemeData(
-            trackHeight: 4,
-            activeTrackColor: activeColor,
-            inactiveTrackColor: t.bgChip,
-            thumbColor: activeColor,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-            overlayShape: SliderComponentShape.noOverlay,
-            trackShape: const RectangularSliderTrackShape(),
-            tickMarkShape: SliderTickMarkShape.noTickMark,
-          ),
-          child: Slider(
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
-            divisions: divisions,
-            onChanged: disabled ? null : onChanged,
+        VlGestureIgnoreZone(
+          child: SliderTheme(
+            data: SliderThemeData(
+              trackHeight: 4,
+              activeTrackColor: activeColor,
+              inactiveTrackColor: t.bgChip,
+              thumbColor: activeColor,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+              overlayShape: SliderComponentShape.noOverlay,
+              trackShape: const RectangularSliderTrackShape(),
+              tickMarkShape: SliderTickMarkShape.noTickMark,
+            ),
+            child: Slider(
+              value: value.clamp(min, max),
+              min: min,
+              max: max,
+              divisions: divisions,
+              onChanged: disabled ? null : onChanged,
+            ),
           ),
         ),
       ],

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
+
 import '../theme/m3_shapes.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
@@ -135,14 +137,14 @@ class _VlShapeState extends State<VlShape> with SingleTickerProviderStateMixin {
 
   ({Color fill, Color? stroke, Color ink}) _colors(VlThemeTokens t) {
     VlAccentColors? accent(VlTone tone) => switch (tone) {
-          VlTone.primary => t.primary,
-          VlTone.secondary => t.secondary,
-          VlTone.success => t.success,
-          VlTone.warning => t.warning,
-          VlTone.danger => t.danger,
-          VlTone.info => t.info,
-          VlTone.neutral => null,
-        };
+      VlTone.primary => t.primary,
+      VlTone.secondary => t.secondary,
+      VlTone.success => t.success,
+      VlTone.warning => t.warning,
+      VlTone.danger => t.danger,
+      VlTone.info => t.info,
+      VlTone.neutral => null,
+    };
     final a = accent(widget.tone);
     switch (widget.variant) {
       case VlShapeVariant.solid:
@@ -175,49 +177,53 @@ class _VlShapeState extends State<VlShape> with SingleTickerProviderStateMixin {
     Widget content = SizedBox(
       width: widget.size,
       height: widget.size,
-      child: AnimatedBuilder(
-        animation: _morphCtrl,
-        builder: (context, child) {
-          final path = _isManualMorph
-              ? morphM3ShapePath(
-                  widget.shape,
-                  widget.morphTo!,
-                  widget.morphProgress,
-                )
-              : morphM3ShapePath(
-                  _fromShape,
-                  _toShape,
-                  VlMotion.standard.transform(_morphCtrl.value),
-                );
-          return Stack(
-            alignment: Alignment.center,
-            children: [
-              Transform.rotate(
-                angle: (widget.spinDeg * math.pi) / 180,
-                child: CustomPaint(
-                  size: Size.square(widget.size),
-                  painter: _VlShapePainter(
-                    normalizedPath: path,
-                    fill: palette.fill,
-                    stroke: palette.stroke,
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _morphCtrl,
+          builder: (context, child) {
+            final path = _isManualMorph
+                ? morphM3ShapePath(
+                    widget.shape,
+                    widget.morphTo!,
+                    widget.morphProgress,
+                  )
+                : morphM3ShapePath(
+                    _fromShape,
+                    _toShape,
+                    VlMotion.standard.transform(_morphCtrl.value),
+                  );
+            return Stack(
+              alignment: Alignment.center,
+              children: [
+                Transform.rotate(
+                  angle: (widget.spinDeg * math.pi) / 180,
+                  child: CustomPaint(
+                    size: Size.square(widget.size),
+                    painter: _VlShapePainter(
+                      normalizedPath: path,
+                      fill: palette.fill,
+                      stroke: palette.stroke,
+                    ),
                   ),
                 ),
-              ),
-              if (widget.child != null)
-                IconTheme.merge(
-                  data: IconThemeData(color: palette.ink),
-                  child: DefaultTextStyle.merge(
-                    style: TextStyle(color: palette.ink),
-                    child: widget.child!,
+                if (widget.child != null)
+                  IconTheme.merge(
+                    data: IconThemeData(color: palette.ink),
+                    child: DefaultTextStyle.merge(
+                      style: TextStyle(color: palette.ink),
+                      child: widget.child!,
+                    ),
                   ),
-                ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
 
-    if (widget.interactive || widget.onPressed != null || widget.hoverShape != null) {
+    if (widget.interactive ||
+        widget.onPressed != null ||
+        widget.hoverShape != null) {
       content = MouseRegion(
         cursor: (widget.interactive || widget.onPressed != null)
             ? SystemMouseCursors.click

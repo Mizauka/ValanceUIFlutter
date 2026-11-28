@@ -245,9 +245,9 @@ class _VlButtonState extends State<VlButton> {
         onTapUp: _isDisabled
             ? null
             : (details) {
-                setState(() => _pressing = false);
                 widget.onPressedWithOrigin?.call(details.globalPosition);
                 widget.onPressed?.call();
+                if (mounted && _pressing) setState(() => _pressing = false);
               },
         child: Semantics(
           button: true,

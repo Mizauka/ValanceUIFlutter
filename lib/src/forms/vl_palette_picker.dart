@@ -5,6 +5,7 @@ import '../overlays/vl_overlays.dart';
 import '../primitives/vl_button.dart';
 import '../theme/color_engine.dart';
 import '../theme/locale_controller.dart';
+import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/theme_controller.dart';
 import 'vl_input_and_textarea.dart';
@@ -181,10 +182,12 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                       ),
                     ),
                   ),
-                  GestureDetector(
+                  _HoverTapTarget(
                     onTapUp: (d) =>
                         ctrl.setPalette('monet', origin: d.globalPosition),
-                    child: Container(
+                    builder: (hover) => AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      curve: VlMotion.decel,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 4,
@@ -192,7 +195,7 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                       decoration: ShapeDecoration(
                         color: ctrl.paletteId == 'monet'
                             ? t.primary.base
-                            : t.bgChip,
+                            : (hover ? t.bgHover : t.bgChip),
                         shape: const StadiumBorder(),
                       ),
                       child: Text(
@@ -202,7 +205,7 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                         style: TextStyle(
                           color: ctrl.paletteId == 'monet'
                               ? t.primary.ink
-                              : t.textSecondary,
+                              : (hover ? t.textPrimary : t.textSecondary),
                           fontSize: scale.fontXs,
                           fontWeight: FontWeight.w700,
                         ),
@@ -268,12 +271,14 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                           children: [
                             for (var i = 0; i < _monetSwatches.length; i++) ...[
                               if (i > 0) const SizedBox(width: 4),
-                              GestureDetector(
+                              _HoverTapTarget(
                                 onTapUp: (d) => ctrl.setMonetSeed(
                                   _monetSwatches[i],
                                   origin: d.globalPosition,
                                 ),
-                                child: Container(
+                                builder: (hover) => AnimatedContainer(
+                                  duration: const Duration(milliseconds: 160),
+                                  curve: VlMotion.decel,
                                   width: 18,
                                   height: 18,
                                   decoration: BoxDecoration(
@@ -282,7 +287,9 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                                     border: Border.all(
                                       color: ctrl.monetSeed == _monetSwatches[i]
                                           ? t.textPrimary
-                                          : Colors.transparent,
+                                          : (hover
+                                              ? t.dividerStrong
+                                              : Colors.transparent),
                                     ),
                                   ),
                                 ),
@@ -352,39 +359,47 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                                       color: t.dividerHairline,
                                     ),
                                   Expanded(
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
+                                    child: _HoverTapTarget(
                                       onTapUp: (d) => ctrl.setMonetHarmony(
                                         kMonetHarmonyOptions[i].id,
                                         origin: d.globalPosition,
                                       ),
-                                      child: Container(
-                                        height: 28,
-                                        alignment: Alignment.center,
-                                        color:
+                                      builder: (hover) {
+                                        final selected =
                                             ctrl.monetHarmony ==
-                                                kMonetHarmonyOptions[i].id
-                                            ? t.secondary.base
-                                            : Colors.transparent,
-                                        child: Text(
-                                          msgs
-                                                  .harmonies[kMonetHarmonyOptions[i]
-                                                      .id]
-                                                  ?.label ??
-                                              kMonetHarmonyOptions[i].label,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color:
-                                                ctrl.monetHarmony ==
-                                                    kMonetHarmonyOptions[i].id
-                                                ? t.secondary.ink
-                                                : t.textSecondary,
-                                            fontSize: scale.fontXs,
-                                            fontWeight: FontWeight.w700,
+                                            kMonetHarmonyOptions[i].id;
+                                        return AnimatedContainer(
+                                          duration: const Duration(
+                                            milliseconds: 160,
                                           ),
-                                        ),
-                                      ),
+                                          curve: VlMotion.decel,
+                                          height: 28,
+                                          alignment: Alignment.center,
+                                          color: selected
+                                              ? t.secondary.base
+                                              : (hover
+                                                  ? t.bgHover
+                                                  : Colors.transparent),
+                                          child: Text(
+                                            msgs
+                                                    .harmonies[kMonetHarmonyOptions[i]
+                                                        .id]
+                                                    ?.label ??
+                                                kMonetHarmonyOptions[i].label,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: selected
+                                                  ? t.secondary.ink
+                                                  : (hover
+                                                      ? t.textPrimary
+                                                      : t.textSecondary),
+                                              fontSize: scale.fontXs,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        );
+                                      },
                                     ),
                                   ),
                                 ],
@@ -462,23 +477,27 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
           runSpacing: 8,
           children: [
             for (final pal in palettes)
-              GestureDetector(
+              _HoverTapTarget(
                 onTapUp: (d) => onSelect(pal.id, d.globalPosition),
-                child: Container(
+                builder: (hover) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  curve: VlMotion.decel,
                   width: w,
                   height: isPride
-                      ? (widget.compact ? 40 : 48)
-                      : (widget.compact ? 32 : 46),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
+                      ? (widget.compact ? 44 : 50)
+                      : (widget.compact ? 40 : 48),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: widget.compact ? 8 : 10,
+                    vertical: widget.compact ? 4 : 6,
                   ),
                   decoration: BoxDecoration(
-                    color: activeId == pal.id ? t.primary.soft : t.bgElevated,
+                    color: activeId == pal.id
+                        ? t.primary.soft
+                        : (hover ? t.bgHover : t.bgElevated),
                     border: Border.all(
                       color: activeId == pal.id
                           ? t.primary.base
-                          : t.dividerHairline,
+                          : (hover ? t.dividerStrong : t.dividerHairline),
                     ),
                   ),
                   child: Row(
@@ -491,17 +510,17 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                           height: widget.compact ? 16 : 22,
                           color: hexToColor(pal.primaryHex),
                         ),
-                      const SizedBox(width: 8),
+                      SizedBox(width: widget.compact ? 6 : 8),
                       if (!isPride) ...[
                         _Dot(hexToColor(pal.primaryHex)),
-                        const SizedBox(width: 3),
+                        SizedBox(width: widget.compact ? 2 : 3),
                         _Dot(hexToColor(pal.secondaryHex)),
-                        const SizedBox(width: 3),
+                        SizedBox(width: widget.compact ? 2 : 3),
                         _Dot(
                           hexToColor(pal.light.surfaces.base),
                           border: t.dividerStrong,
                         ),
-                        const SizedBox(width: 7),
+                        SizedBox(width: widget.compact ? 5 : 7),
                       ],
                       Expanded(
                         child: widget.compact
@@ -679,6 +698,37 @@ class _PreviewPill extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _HoverTapTarget extends StatefulWidget {
+  const _HoverTapTarget({
+    required this.onTapUp,
+    required this.builder,
+  });
+
+  final void Function(TapUpDetails details) onTapUp;
+  final Widget Function(bool hovering) builder;
+
+  @override
+  State<_HoverTapTarget> createState() => _HoverTapTargetState();
+}
+
+class _HoverTapTargetState extends State<_HoverTapTarget> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: widget.onTapUp,
+        child: widget.builder(_hover),
       ),
     );
   }

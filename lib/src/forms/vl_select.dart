@@ -1,5 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
+
 import '../icons/vl_icon.dart';
+import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import 'vl_input_and_textarea.dart';
 
@@ -19,6 +23,34 @@ class VlSelectOption<T> {
   final String? icon;
   final String? badge;
   final bool disabled;
+}
+
+class _BidirectionalFlyoutClipper extends CustomClipper<Rect> {
+  const _BidirectionalFlyoutClipper({
+    required this.progress,
+    required this.originFraction,
+  });
+
+  final double progress;
+  final double originFraction;
+
+  @override
+  Rect getClip(Size size) {
+    final p = progress.clamp(0.0, 1.0);
+    final topInset = size.height * originFraction * (1.0 - p);
+    final bottomInset = size.height * (1.0 - originFraction) * (1.0 - p);
+    return Rect.fromLTRB(
+      0.0,
+      topInset,
+      size.width,
+      math.max(topInset, size.height - bottomInset),
+    );
+  }
+
+  @override
+  bool shouldReclip(covariant _BidirectionalFlyoutClipper oldClipper) =>
+      oldClipper.progress != progress ||
+      oldClipper.originFraction != originFraction;
 }
 
 class VlSelect<T> extends StatefulWidget {
@@ -55,11 +87,30 @@ class VlSelect<T> extends StatefulWidget {
   State<VlSelect<T>> createState() => _VlSelectState<T>();
 }
 
-class _VlSelectState<T> extends State<VlSelect<T>> {
-  final LayerLink _link = LayerLink();
+class _VlSelectState<T> extends State<VlSelect<T>>
+    with SingleTickerProviderStateMixin {
+  final GlobalKey _triggerKey = GlobalKey();
   OverlayEntry? _entry;
   final TextEditingController _searchCtrl = TextEditingController();
+  late final AnimationController _flyoutAnim;
   bool _open = false;
+  bool _triggerHover = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _flyoutAnim =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 260),
+          reverseDuration: const Duration(milliseconds: 150),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.dismissed && !_open && _entry != null) {
+            _entry?.remove();
+            _entry = null;
+          }
+        });
+  }
 
   VlSelectOption<T>? get _selected {
     for (final o in widget.options) {
@@ -78,16 +129,56 @@ class _VlSelectState<T> extends State<VlSelect<T>> {
   }
 
   void _show() {
+    _entry?.remove();
+    _entry = null;
     _searchCtrl.clear();
-    final overlay = Overlay.of(context);
-    final renderBox = context.findRenderObject() as RenderBox?;
-    final width = renderBox?.size.width ?? 220;
+
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final renderBox =
+        _triggerKey.currentContext?.findRenderObject() as RenderBox? ??
+        context.findRenderObject() as RenderBox?;
+    if (renderBox == null || !renderBox.hasSize) return;
+
+    final origin = renderBox.localToGlobal(Offset.zero);
+    final triggerSize = renderBox.size;
+    final mq = MediaQuery.of(context);
+    final vw = mq.size.width;
+    final vh = mq.size.height;
+    final t = context.vl;
+    final scale = context.vlScale;
+
+    final menuW = math.min(vw - 16.0, math.max(triggerSize.width, 180.0));
+    final left = origin.dx
+        .clamp(8.0, math.max(8.0, vw - menuW - 8.0))
+        .toDouble();
+    final maxMenuH = math.max(140.0, math.min(320.0, vh - 24.0));
+    final selIdx = math.max(
+      0,
+      widget.options.indexWhere((o) => o.value == widget.value),
+    );
+    final estItemH = math.max(34.0, triggerSize.height) + 2.0;
+    final searchHeaderH = widget.searchable ? estItemH + 14.0 : 0.0;
+    final estMenuH = math.max(
+      54.0,
+      math.min(
+        maxMenuH,
+        searchHeaderH + math.max(1, widget.options.length) * estItemH + 10.0,
+      ),
+    );
+    final desiredTop = origin.dy - (searchHeaderH + selIdx * estItemH + 5.0);
+    final top = desiredTop
+        .clamp(8.0, math.max(8.0, vh - estMenuH - 8.0))
+        .toDouble();
+    final triggerCenterY = origin.dy + triggerSize.height / 2.0;
+    final originFrac = ((triggerCenterY - top) / estMenuH)
+        .clamp(0.24, 0.76)
+        .toDouble();
+    final maxListH = math.max(80.0, maxMenuH - searchHeaderH);
 
     _entry = OverlayEntry(
-      builder: (ctx) {
-        final t = context.vl;
-        final scale = context.vlScale;
-        return Stack(
+      builder: (_) => VlScaleScope(
+        scale: scale,
+        child: Stack(
           children: [
             Positioned.fill(
               child: GestureDetector(
@@ -95,162 +186,187 @@ class _VlSelectState<T> extends State<VlSelect<T>> {
                 onTap: _close,
               ),
             ),
-            CompositedTransformFollower(
-              link: _link,
-              showWhenUnlinked: false,
-              targetAnchor: Alignment.bottomLeft,
-              followerAnchor: Alignment.topLeft,
-              offset: const Offset(0, 2),
+            Positioned(
+              left: left,
+              top: top,
+              width: menuW,
               child: Material(
                 color: Colors.transparent,
-                child: StatefulBuilder(
-                  builder: (ctx, setOverlayState) {
-                    final q = _searchCtrl.text.trim().toLowerCase();
-                    final filtered = q.isEmpty
-                        ? widget.options
-                        : widget.options
-                            .where(
-                              (o) =>
-                                  o.label.toLowerCase().contains(q) ||
-                                  (o.description?.toLowerCase().contains(q) ??
-                                      false),
-                            )
-                            .toList();
-
-                    return Container(
-                      width: width.clamp(180.0, 520.0),
-                      constraints: const BoxConstraints(maxHeight: 300),
-                      decoration: BoxDecoration(
-                        color: t.bgElevated,
-                        border: Border.all(color: t.dividerStrong, width: 1),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (widget.searchable)
-                            Padding(
-                              padding: const EdgeInsets.all(6),
-                              child: VlInput(
-                                controller: _searchCtrl,
-                                shape: VlInputShape.pill,
-                                prefixIcon: 'search',
-                                autofocus: true,
-                                placeholder: widget.searchPlaceholder,
-                                onChanged: (_) => setOverlayState(() {}),
-                              ),
-                            ),
-                          if (filtered.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              child: Text(
-                                widget.emptyText,
-                                style: TextStyle(
-                                  color: t.textMuted,
-                                  fontSize: scale.fontSm,
-                                ),
-                              ),
-                            )
-                          else
-                            Flexible(
-                              child: ListView.builder(
-                                padding: const EdgeInsets.all(4),
-                                shrinkWrap: true,
-                                itemCount: filtered.length,
-                                itemBuilder: (_, i) {
-                                  final opt = filtered[i];
-                                  final selected = opt.value == widget.value;
-                                  return GestureDetector(
-                                    onTap: opt.disabled
-                                        ? null
-                                        : () {
-                                            widget.onChanged(opt.value);
-                                            _close();
-                                          },
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 8,
-                                      ),
-                                      color: selected
-                                          ? t.primary.soft
-                                          : Colors.transparent,
-                                      child: Row(
-                                        children: [
-                                          if (opt.icon != null) ...[
-                                            VlIcon(
-                                              opt.icon!,
-                                              size: 13,
-                                              color: selected
-                                                  ? t.primary.text
-                                                  : t.textSecondary,
-                                            ),
-                                            const SizedBox(width: 7),
-                                          ],
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  opt.label,
-                                                  style: TextStyle(
-                                                    color: selected
-                                                        ? t.primary.text
-                                                        : t.textPrimary,
-                                                    fontSize: scale.fontMd,
-                                                    fontWeight: selected
-                                                        ? FontWeight.w800
-                                                        : FontWeight.w600,
-                                                  ),
-                                                ),
-                                                if (opt.description != null)
-                                                  Text(
-                                                    opt.description!,
-                                                    style: TextStyle(
-                                                      color: t.textMuted,
-                                                      fontSize: scale.fontXs,
-                                                    ),
-                                                  ),
-                                              ],
-                                            ),
-                                          ),
-                                          if (selected)
-                                            VlIcon(
-                                              'check',
-                                              size: 13,
-                                              color: t.primary.text,
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                        ],
+                child: AnimatedBuilder(
+                  animation: _flyoutAnim,
+                  builder: (_, child) {
+                    final isClosing =
+                        _flyoutAnim.status == AnimationStatus.reverse;
+                    final clipV = isClosing
+                        ? VlMotion.decel.transform(_flyoutAnim.value)
+                        : VlMotion.decel.transform(_flyoutAnim.value);
+                    final fadeV = isClosing
+                        ? VlMotion.exit.transform(_flyoutAnim.value)
+                        : Interval(
+                            0.0,
+                            0.65,
+                            curve: VlMotion.standard,
+                          ).transform(_flyoutAnim.value);
+                    return Opacity(
+                      opacity: fadeV.clamp(0.0, 1.0),
+                      child: ClipRect(
+                        clipper: _BidirectionalFlyoutClipper(
+                          progress: clipV,
+                          originFraction: originFrac,
+                        ),
+                        child: child,
                       ),
                     );
                   },
+                  child: StatefulBuilder(
+                    builder: (_, setOverlayState) {
+                      final q = _searchCtrl.text.trim().toLowerCase();
+                      final filtered = q.isEmpty
+                          ? widget.options
+                          : widget.options
+                                .where(
+                                  (o) =>
+                                      o.label.toLowerCase().contains(q) ||
+                                      (o.description?.toLowerCase().contains(
+                                            q,
+                                          ) ??
+                                          false),
+                                )
+                                .toList();
+
+                      Widget listBody;
+                      if (filtered.isEmpty) {
+                        listBody = Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          child: Center(
+                            child: Text(
+                              widget.emptyText,
+                              style: TextStyle(
+                                color: t.textMuted,
+                                fontSize: scale.fontSm,
+                              ),
+                            ),
+                          ),
+                        );
+                      } else if (filtered.length > 40) {
+                        listBody = SizedBox(
+                          height: maxListH,
+                          child: ListView.builder(
+                            padding: const EdgeInsets.all(5),
+                            itemCount: filtered.length,
+                            itemBuilder: (_, i) {
+                              final opt = filtered[i];
+                              return _SelectOptionTile(
+                                label: opt.label,
+                                description: opt.description,
+                                icon: opt.icon,
+                                badge: opt.badge,
+                                selected: opt.value == widget.value,
+                                disabled: opt.disabled,
+                                onTap: () {
+                                  widget.onChanged(opt.value);
+                                  _close();
+                                },
+                              );
+                            },
+                          ),
+                        );
+                      } else {
+                        listBody = ConstrainedBox(
+                          constraints: BoxConstraints(maxHeight: maxListH),
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(5),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (var i = 0; i < filtered.length; i++) ...[
+                                  if (i > 0) const SizedBox(height: 2),
+                                  _SelectOptionTile(
+                                    label: filtered[i].label,
+                                    description: filtered[i].description,
+                                    icon: filtered[i].icon,
+                                    badge: filtered[i].badge,
+                                    selected: filtered[i].value == widget.value,
+                                    disabled: filtered[i].disabled,
+                                    onTap: () {
+                                      widget.onChanged(filtered[i].value);
+                                      _close();
+                                    },
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: t.bgElevated,
+                          border: Border.all(color: t.dividerStrong, width: 1),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (widget.searchable)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: t.bgSurface,
+                                  border: Border(
+                                    bottom: BorderSide(
+                                      color: t.dividerHairline,
+                                    ),
+                                  ),
+                                ),
+                                child: VlInput(
+                                  controller: _searchCtrl,
+                                  shape: VlInputShape.pill,
+                                  prefixIcon: 'search',
+                                  autofocus: true,
+                                  placeholder: widget.searchPlaceholder,
+                                  onChanged: (_) => setOverlayState(() {}),
+                                ),
+                              ),
+                            listBody,
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
             ),
           ],
-        );
-      },
+        ),
+      ),
     );
     overlay.insert(_entry!);
     setState(() => _open = true);
+    _flyoutAnim.forward(from: 0.0);
   }
 
   void _close() {
-    _entry?.remove();
-    _entry = null;
-    if (mounted) setState(() => _open = false);
+    if (!_open && _entry == null) return;
+    if (mounted) {
+      setState(() => _open = false);
+      _flyoutAnim.reverse();
+    } else {
+      _entry?.remove();
+      _entry = null;
+    }
   }
 
   @override
   void dispose() {
     _entry?.remove();
+    _entry = null;
+    _flyoutAnim.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -278,32 +394,73 @@ class _VlSelectState<T> extends State<VlSelect<T>> {
           ),
           const SizedBox(height: 5),
         ],
-        CompositedTransformTarget(
-          link: _link,
-          child: Opacity(
-            opacity: widget.disabled ? 0.5 : 1.0,
+        Opacity(
+          opacity: widget.disabled ? 0.5 : 1.0,
+          child: MouseRegion(
+            cursor: widget.disabled
+                ? SystemMouseCursors.forbidden
+                : SystemMouseCursors.click,
+            onEnter: (_) {
+              if (!widget.disabled) setState(() => _triggerHover = true);
+            },
+            onExit: (_) => setState(() => _triggerHover = false),
             child: GestureDetector(
+              key: _triggerKey,
+              behavior: HitTestBehavior.opaque,
               onTap: _toggle,
-              child: Container(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                curve: VlMotion.decel,
                 height: h,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
-                  color: _open ? t.bgBase : t.bgElevated,
+                  color: _open
+                      ? t.bgBase
+                      : (_triggerHover ? t.bgHover : t.bgElevated),
                   borderRadius: BorderRadius.circular(
                     widget.shape == VlInputShape.pill ? h / 2 : 0,
                   ),
-                  border: Border.all(
-                    color: hasError
-                        ? t.danger.base
-                        : (_open ? t.primary.base : t.dividerHairline),
-                    width: _open || hasError ? 1.5 : 1,
+                  border: Border(
+                    top: BorderSide(
+                      color: hasError
+                          ? t.danger.base
+                          : (_open
+                                ? t.primary.base
+                                : (_triggerHover
+                                      ? t.dividerStrong
+                                      : t.dividerHairline)),
+                    ),
+                    left: BorderSide(
+                      color: hasError
+                          ? t.danger.base
+                          : (_open
+                                ? t.primary.base
+                                : (_triggerHover
+                                      ? t.dividerStrong
+                                      : t.dividerHairline)),
+                    ),
+                    right: BorderSide(
+                      color: hasError
+                          ? t.danger.base
+                          : (_open
+                                ? t.primary.base
+                                : (_triggerHover
+                                      ? t.dividerStrong
+                                      : t.dividerHairline)),
+                    ),
+                    bottom: BorderSide(
+                      color: hasError
+                          ? t.danger.base
+                          : (_open ? t.primary.base : t.dividerStrong),
+                      width: 2,
+                    ),
                   ),
                 ),
                 child: Row(
                   children: [
                     if (sel?.icon != null) ...[
                       VlIcon(sel!.icon!, size: 14, color: t.primary.text),
-                      const SizedBox(width: 7),
+                      const SizedBox(width: 8),
                     ],
                     Expanded(
                       child: Text(
@@ -313,15 +470,43 @@ class _VlSelectState<T> extends State<VlSelect<T>> {
                         style: TextStyle(
                           color: sel != null ? t.textPrimary : t.textMuted,
                           fontSize: scale.fontMd,
-                          fontWeight:
-                              sel != null ? FontWeight.w600 : FontWeight.w400,
+                          fontWeight: sel != null
+                              ? FontWeight.w600
+                              : FontWeight.w400,
                         ),
                       ),
                     ),
-                    VlIcon(
-                      _open ? 'chevron-up' : 'chevron-down',
-                      size: 13,
-                      color: t.textSecondary,
+                    if (sel?.badge != null) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 1,
+                        ),
+                        decoration: ShapeDecoration(
+                          color: t.secondary.soft,
+                          shape: const StadiumBorder(),
+                        ),
+                        child: Text(
+                          sel!.badge!,
+                          style: TextStyle(
+                            color: t.secondary.text,
+                            fontSize: scale.fontXs,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 6),
+                    AnimatedRotation(
+                      turns: _open ? 0.5 : 0.0,
+                      duration: const Duration(milliseconds: 220),
+                      curve: VlMotion.decel,
+                      child: VlIcon(
+                        'chevron-down',
+                        size: 13,
+                        color: _open ? t.primary.text : t.textMuted,
+                      ),
                     ),
                   ],
                 ),
@@ -347,6 +532,151 @@ class _VlSelectState<T> extends State<VlSelect<T>> {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _SelectOptionTile extends StatefulWidget {
+  const _SelectOptionTile({
+    required this.label,
+    this.description,
+    this.icon,
+    this.badge,
+    required this.selected,
+    required this.disabled,
+    required this.onTap,
+  });
+
+  final String label;
+  final String? description;
+  final String? icon;
+  final String? badge;
+  final bool selected;
+  final bool disabled;
+  final VoidCallback onTap;
+
+  @override
+  State<_SelectOptionTile> createState() => _SelectOptionTileState();
+}
+
+class _SelectOptionTileState extends State<_SelectOptionTile> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.vl;
+    final scale = context.vlScale;
+
+    final Color bg;
+    final Color fg;
+    if (widget.selected && _hover) {
+      bg = t.primary.soft;
+      fg = t.primary.text;
+    } else if (widget.selected) {
+      bg = t.bgChip;
+      fg = t.textPrimary;
+    } else if (_hover) {
+      bg = t.bgHover;
+      fg = t.textPrimary;
+    } else {
+      bg = t.bgHover.withValues(alpha: 0);
+      fg = t.textPrimary;
+    }
+
+    return Opacity(
+      opacity: widget.disabled ? 0.42 : 1.0,
+      child: MouseRegion(
+        cursor: widget.disabled
+            ? SystemMouseCursors.forbidden
+            : SystemMouseCursors.click,
+        onEnter: (_) {
+          if (!widget.disabled) setState(() => _hover = true);
+        },
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.disabled ? null : widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            curve: VlMotion.decel,
+            constraints: BoxConstraints(minHeight: scale.rowHeight),
+            padding: const EdgeInsets.fromLTRB(10, 5, 12, 5),
+            color: bg,
+            child: Row(
+              children: [
+                AnimatedOpacity(
+                  opacity: widget.selected ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 140),
+                  curve: VlMotion.decel,
+                  child: Container(width: 3, height: 16, color: t.primary.base),
+                ),
+                const SizedBox(width: 9),
+                if (widget.icon != null) ...[
+                  VlIcon(
+                    widget.icon!,
+                    size: 14,
+                    color: widget.selected ? t.primary.text : t.textSecondary,
+                  ),
+                  const SizedBox(width: 9),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        widget.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: fg,
+                          fontSize: scale.fontMd,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (widget.description != null)
+                        Text(
+                          widget.description!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: t.textMuted,
+                            fontSize: scale.fontXs,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (widget.badge != null) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 1,
+                    ),
+                    decoration: ShapeDecoration(
+                      color: t.bgChip,
+                      shape: const StadiumBorder(),
+                    ),
+                    child: Text(
+                      widget.badge!,
+                      style: TextStyle(
+                        color: t.textSecondary,
+                        fontSize: scale.fontXs,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+                if (widget.selected) ...[
+                  const SizedBox(width: 6),
+                  VlIcon('check', size: 13, color: t.primary.text),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
