@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../icons/vl_icon.dart';
 import '../primitives/vl_shape.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
+import '../theme/vl_spring.dart';
 
 enum VlCardSurface { surface, elevated, base, activity }
 
@@ -387,16 +390,127 @@ class _VlAccordionState extends State<VlAccordion> {
               ),
             ),
           ),
-          AnimatedCrossFade(
-            duration: VlMotion.normal,
-            sizeCurve: VlMotion.decel,
-            crossFadeState: _open
-                ? CrossFadeState.showSecond
-                : CrossFadeState.showFirst,
-            firstChild: const SizedBox(width: double.infinity, height: 0),
-            secondChild: widget.child,
-          ),
+          VlCollapse(open: _open, child: widget.child),
         ],
+      ),
+    );
+  }
+}
+
+/// Smooth Valance UI height + opacity collapse matching Vue's `.tree-collapse`
+/// (`320ms` nonlinear height + `220ms` opacity), keeping content alive while
+/// collapsing and offstaging only after fully closed.
+class VlCollapse extends StatefulWidget {
+  const VlCollapse({
+    super.key,
+    required this.open,
+    required this.child,
+    this.duration = const Duration(milliseconds: 320),
+    this.curve = VlMotion.decel,
+    this.maintainState = false,
+  });
+
+  final bool open;
+  final Widget child;
+  final Duration duration;
+  final Curve curve;
+  final bool maintainState;
+
+  @override
+  State<VlCollapse> createState() => _VlCollapseState();
+}
+
+class _VlCollapseState extends State<VlCollapse>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late CurvedAnimation _sizeAnim;
+  late CurvedAnimation _fadeAnim;
+
+  static const Curve _defaultCurve = Cubic(0.22, 1.0, 0.36, 1.0);
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: widget.duration,
+      value: widget.open ? 1.0 : 0.0,
+    )..addStatusListener(_onStatus);
+    _sizeAnim = CurvedAnimation(
+      parent: _ctrl,
+      curve: widget.curve == VlMotion.decel ? _defaultCurve : widget.curve,
+    );
+    _fadeAnim = CurvedAnimation(
+      parent: _ctrl,
+      curve: const Interval(0.0, 0.69, curve: Curves.easeOut),
+      reverseCurve: const Interval(0.31, 1.0, curve: Curves.easeIn),
+    );
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (mounted &&
+        (status == AnimationStatus.dismissed ||
+            status == AnimationStatus.completed)) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant VlCollapse oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.duration != widget.duration) {
+      _ctrl.duration = widget.duration;
+    }
+    if (oldWidget.curve != widget.curve) {
+      _sizeAnim.dispose();
+      _sizeAnim = CurvedAnimation(
+        parent: _ctrl,
+        curve: widget.curve == VlMotion.decel ? _defaultCurve : widget.curve,
+      );
+    }
+    if (oldWidget.open != widget.open) {
+      if (widget.open) {
+        _ctrl.forward();
+      } else {
+        _ctrl.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _sizeAnim.dispose();
+    _fadeAnim.dispose();
+    _ctrl
+      ..removeStatusListener(_onStatus)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dismissed = !widget.open && _ctrl.isDismissed;
+    if (dismissed && !widget.maintainState) {
+      return const SizedBox(width: double.infinity, height: 0);
+    }
+    return Offstage(
+      offstage: dismissed,
+      child: TickerMode(
+        enabled: !dismissed,
+        child: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (context, child) => ClipRect(
+            child: Align(
+              alignment: Alignment.topCenter,
+              heightFactor: _sizeAnim.value.clamp(0.0, 1.0),
+              child: Opacity(
+                opacity: _fadeAnim.value.clamp(0.0, 1.0),
+                child: child,
+              ),
+            ),
+          ),
+          child: RepaintBoundary(child: widget.child),
+        ),
       ),
     );
   }
@@ -421,27 +535,254 @@ class VlScrollArea extends StatefulWidget {
 }
 
 class _VlScrollAreaState extends State<VlScrollArea> {
+  static const double _minThumb = 36.0;
+
   final ScrollController _fallback = ScrollController();
+  final ValueNotifier<({bool overflow, double thumbSize, double thumbOffset})>
+  _metrics = ValueNotifier((overflow: false, thumbSize: 0.0, thumbOffset: 0.0));
+
+  bool _hoverTrack = false;
+  bool _dragging = false;
+  double _dragStartCoord = 0.0;
+  double _dragStartScroll = 0.0;
+  double _viewportExtent = 0.0;
+  double _maxScrollExtent = 0.0;
 
   ScrollController get _controller => widget.controller ?? _fallback;
 
   @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_syncFromController);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncFromController());
+  }
+
+  @override
+  void didUpdateWidget(covariant VlScrollArea oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      (oldWidget.controller ?? _fallback).removeListener(_syncFromController);
+      _controller.addListener(_syncFromController);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncFromController());
+    }
+  }
+
+  @override
   void dispose() {
+    _controller.removeListener(_syncFromController);
     _fallback.dispose();
+    _metrics.dispose();
     super.dispose();
+  }
+
+  void _syncFromController() {
+    if (!mounted || !_controller.hasClients) return;
+    _syncFromPosition(_controller.position);
+  }
+
+  void _syncFromPosition(ScrollMetrics pos) {
+    final viewport = pos.viewportDimension;
+    final maxScroll = pos.maxScrollExtent;
+    final pixels = pos.pixels;
+    _viewportExtent = viewport;
+    _maxScrollExtent = maxScroll;
+
+    if (!viewport.isFinite ||
+        !maxScroll.isFinite ||
+        viewport <= 0 ||
+        maxScroll <= 1.0) {
+      final prev = _metrics.value;
+      if (prev.overflow) {
+        _metrics.value = (overflow: false, thumbSize: 0.0, thumbOffset: 0.0);
+      }
+      return;
+    }
+
+    final total = viewport + maxScroll;
+    final ratio = (viewport / total).clamp(0.0, 1.0);
+    final size = math.min(viewport, math.max(_minThumb, viewport * ratio));
+    final maxOffset = math.max(0.0, viewport - size);
+    final frac = (pixels / maxScroll).clamp(0.0, 1.0);
+    final offset = frac * maxOffset;
+    final prev = _metrics.value;
+    if (!prev.overflow ||
+        (prev.thumbSize - size).abs() > 0.25 ||
+        (prev.thumbOffset - offset).abs() > 0.25) {
+      _metrics.value = (overflow: true, thumbSize: size, thumbOffset: offset);
+    }
+  }
+
+  void _onTrackTapDown(TapDownDetails details) {
+    if (!_controller.hasClients) return;
+    final m = _metrics.value;
+    if (!m.overflow || _maxScrollExtent <= 0) return;
+    final coord = widget.axis == Axis.vertical
+        ? details.localPosition.dy
+        : details.localPosition.dx;
+    final maxOffset = math.max(1.0, _viewportExtent - m.thumbSize);
+    final ratio = ((coord - m.thumbSize / 2) / maxOffset).clamp(0.0, 1.0);
+    _controller.animateTo(
+      ratio * _maxScrollExtent,
+      duration: const Duration(milliseconds: 220),
+      curve: VlMotion.decel,
+    );
+  }
+
+  void _onThumbDragStart(DragStartDetails details) {
+    if (!_controller.hasClients) return;
+    setState(() => _dragging = true);
+    _dragStartCoord = widget.axis == Axis.vertical
+        ? details.globalPosition.dy
+        : details.globalPosition.dx;
+    _dragStartScroll = _controller.position.pixels;
+  }
+
+  void _onThumbDragUpdate(DragUpdateDetails details) {
+    if (!_dragging || !_controller.hasClients) return;
+    final m = _metrics.value;
+    final maxOffset = _viewportExtent - m.thumbSize;
+    if (maxOffset <= 0 || _maxScrollExtent <= 0) return;
+    final coord = widget.axis == Axis.vertical
+        ? details.globalPosition.dy
+        : details.globalPosition.dx;
+    final delta = coord - _dragStartCoord;
+    final next = (_dragStartScroll + (delta / maxOffset) * _maxScrollExtent)
+        .clamp(0.0, _maxScrollExtent);
+    _controller.jumpTo(next);
+  }
+
+  void _onThumbDragEnd() {
+    if (_dragging) {
+      setState(() => _dragging = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scrollbar(
-      controller: _controller,
-      child: SingleChildScrollView(
-        controller: _controller,
-        scrollDirection: widget.axis,
-        padding: widget.padding,
-        child: widget.child,
+    final t = context.vl;
+    final isVertical = widget.axis == Axis.vertical;
+    final active = _hoverTrack || _dragging;
+
+    final scrollView = ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (n) {
+          _syncFromPosition(n.metrics);
+          return false;
+        },
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (n.depth == 0) {
+              _syncFromPosition(n.metrics);
+            }
+            return false;
+          },
+          child: SingleChildScrollView(
+            controller: _controller,
+            scrollDirection: widget.axis,
+            padding: widget.padding,
+            child: widget.child,
+          ),
+        ),
       ),
     );
+
+    final scrollbarOverlay = ValueListenableBuilder<
+      ({bool overflow, double thumbSize, double thumbOffset})
+    >(
+      valueListenable: _metrics,
+      builder: (context, m, _) {
+        if (!m.overflow) return const SizedBox.shrink();
+
+        final thumbBar = AnimatedContainer(
+          duration: const Duration(milliseconds: 240),
+          curve: VlMotion.decel,
+          margin: isVertical
+              ? EdgeInsets.only(
+                  top: active ? 0 : 4,
+                  bottom: active ? 0 : 4,
+                  right: active ? 0 : 3,
+                )
+              : EdgeInsets.only(
+                  left: active ? 0 : 4,
+                  right: active ? 0 : 4,
+                  bottom: active ? 0 : 2,
+                ),
+          width: isVertical ? (active ? 10 : 4) : double.infinity,
+          height: isVertical ? double.infinity : (active ? 7 : 3),
+          decoration: BoxDecoration(
+            color: active ? t.primary.base : t.scrollbarThumb,
+            borderRadius: BorderRadius.circular(
+              active ? 0.0 : (isVertical ? 2.0 : 1.5),
+            ),
+          ),
+        );
+
+        final thumbHit = GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onVerticalDragStart: isVertical ? _onThumbDragStart : null,
+          onVerticalDragUpdate: isVertical ? _onThumbDragUpdate : null,
+          onVerticalDragEnd: isVertical ? (_) => _onThumbDragEnd() : null,
+          onVerticalDragCancel: isVertical ? _onThumbDragEnd : null,
+          onHorizontalDragStart: !isVertical ? _onThumbDragStart : null,
+          onHorizontalDragUpdate: !isVertical ? _onThumbDragUpdate : null,
+          onHorizontalDragEnd: !isVertical ? (_) => _onThumbDragEnd() : null,
+          onHorizontalDragCancel: !isVertical ? _onThumbDragEnd : null,
+          child: Align(
+            alignment: isVertical
+                ? Alignment.centerRight
+                : Alignment.bottomCenter,
+            child: thumbBar,
+          ),
+        );
+
+        return Positioned(
+          top: isVertical ? 0 : null,
+          bottom: 0,
+          left: isVertical ? null : 0,
+          right: 0,
+          width: isVertical ? 12 : null,
+          height: isVertical ? null : 10,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            onEnter: (e) {
+              if (e.kind == PointerDeviceKind.touch) return;
+              if (!_hoverTrack) setState(() => _hoverTrack = true);
+            },
+            onExit: (_) {
+              if (_hoverTrack) setState(() => _hoverTrack = false);
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTapDown: _onTrackTapDown,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    top: isVertical ? m.thumbOffset : null,
+                    left: isVertical ? null : m.thumbOffset,
+                    right: isVertical ? 0 : null,
+                    bottom: isVertical ? null : 0,
+                    width: isVertical ? 12 : m.thumbSize,
+                    height: isVertical ? m.thumbSize : 10,
+                    child: thumbHit,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    final content = Stack(
+      fit: StackFit.passthrough,
+      children: [scrollView, scrollbarOverlay],
+    );
+    if (!isVertical) {
+      return VlGestureIgnoreZone(child: content);
+    }
+    return content;
   }
 }
 
@@ -468,108 +809,513 @@ class VlPullRefresh extends StatelessWidget {
   }
 }
 
+enum VlTransitionPreset { fadeThrough, panelFade, slideFadeV, slideFadeH }
+
+/// Interruptible FlClash/ValanceUI view transition container with GPU-isolated
+/// outgoing and incoming transitions and directional slide/fade presets.
+class VlTransitionSwitcher extends StatefulWidget {
+  const VlTransitionSwitcher({
+    super.key,
+    required this.activeKey,
+    required this.child,
+    this.preset = VlTransitionPreset.panelFade,
+    this.direction = 1,
+  });
+
+  final String activeKey;
+  final Widget child;
+  final VlTransitionPreset preset;
+  final int direction;
+
+  @override
+  State<VlTransitionSwitcher> createState() => _VlTransitionSwitcherState();
+}
+
+class _VlTransitionSwitcherState extends State<VlTransitionSwitcher>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late String _currentKey;
+  late Widget _currentChild;
+  String? _leavingKey;
+  Widget? _leavingChild;
+  int _dir = 1;
+
+  Duration get _durationForPreset => switch (widget.preset) {
+    VlTransitionPreset.fadeThrough => VlMotion.fadeTabDuration,
+    VlTransitionPreset.panelFade => const Duration(milliseconds: 280),
+    VlTransitionPreset.slideFadeV => const Duration(milliseconds: 280),
+    VlTransitionPreset.slideFadeH => const Duration(milliseconds: 280),
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _currentKey = widget.activeKey;
+    _currentChild = widget.child;
+    _dir = widget.direction >= 0 ? 1 : -1;
+    _ctrl =
+        AnimationController(
+          vsync: this,
+          duration: _durationForPreset,
+          value: 1.0,
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed && _leavingChild != null) {
+            setState(() {
+              _leavingChild = null;
+              _leavingKey = null;
+            });
+          }
+        });
+  }
+
+  @override
+  void didUpdateWidget(covariant VlTransitionSwitcher oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextDuration = _durationForPreset;
+    if (_ctrl.duration != nextDuration) {
+      _ctrl.duration = nextDuration;
+    }
+    if (widget.activeKey != _currentKey) {
+      _leavingKey = _currentKey;
+      _leavingChild = _currentChild;
+      _currentKey = widget.activeKey;
+      _currentChild = widget.child;
+      _dir = widget.direction >= 0 ? 1 : -1;
+      _ctrl.forward(from: 0.0);
+    } else {
+      _currentChild = widget.child;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Widget _buildIncoming(double t, Widget child) {
+    switch (widget.preset) {
+      case VlTransitionPreset.fadeThrough:
+        final p = const Interval(
+          0.25,
+          1.0,
+          curve: Cubic(0.0, 0.0, 0.2, 1.0),
+        ).transform(t);
+        final scale = 0.992 + 0.008 * p;
+        return Opacity(
+          opacity: p,
+          child: Transform.scale(scale: scale, child: child),
+        );
+      case VlTransitionPreset.panelFade:
+        final p = const Interval(
+          0.34,
+          1.0,
+          curve: Cubic(0.0, 0.0, 0.2, 1.0),
+        ).transform(t);
+        final dy = 6.0 * (1.0 - p);
+        return Opacity(
+          opacity: p,
+          child: Transform.translate(offset: Offset(0, dy), child: child),
+        );
+      case VlTransitionPreset.slideFadeV:
+        final p = const Interval(
+          0.34,
+          1.0,
+          curve: Cubic(0.0, 0.0, 0.2, 1.0),
+        ).transform(t);
+        final dy = 14.0 * _dir * (1.0 - p);
+        return Opacity(
+          opacity: p,
+          child: Transform.translate(offset: Offset(0, dy), child: child),
+        );
+      case VlTransitionPreset.slideFadeH:
+        final p = const Interval(
+          0.34,
+          1.0,
+          curve: Cubic(0.0, 0.0, 0.2, 1.0),
+        ).transform(t);
+        final dx = 16.0 * _dir * (1.0 - p);
+        return Opacity(
+          opacity: p,
+          child: Transform.translate(offset: Offset(dx, 0), child: child),
+        );
+    }
+  }
+
+  Widget _buildOutgoing(double t, Widget child) {
+    switch (widget.preset) {
+      case VlTransitionPreset.fadeThrough:
+        final p = const Interval(
+          0.0,
+          0.35,
+          curve: Cubic(0.4, 0.0, 1.0, 1.0),
+        ).transform(t);
+        final scale = 1.0 - 0.004 * p;
+        return Opacity(
+          opacity: 1.0 - p,
+          child: Transform.scale(scale: scale, child: child),
+        );
+      case VlTransitionPreset.panelFade:
+        final p = const Interval(
+          0.0,
+          0.34,
+          curve: Cubic(0.4, 0.0, 1.0, 1.0),
+        ).transform(t);
+        return Opacity(
+          opacity: 1.0 - p,
+          child: Transform.translate(offset: Offset(0, -4.0 * p), child: child),
+        );
+      case VlTransitionPreset.slideFadeV:
+        final p = const Interval(
+          0.0,
+          0.34,
+          curve: Cubic(0.4, 0.0, 1.0, 1.0),
+        ).transform(t);
+        return Opacity(
+          opacity: 1.0 - p,
+          child: Transform.translate(
+            offset: Offset(0, -12.0 * _dir * p),
+            child: child,
+          ),
+        );
+      case VlTransitionPreset.slideFadeH:
+        final p = const Interval(
+          0.0,
+          0.34,
+          curve: Cubic(0.4, 0.0, 1.0, 1.0),
+        ).transform(t);
+        return Opacity(
+          opacity: 1.0 - p,
+          child: Transform.translate(
+            offset: Offset(-14.0 * _dir * p, 0),
+            child: child,
+          ),
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isSequentialOutIn = widget.preset != VlTransitionPreset.fadeThrough;
+    final inLayer = RepaintBoundary(
+      key: ValueKey('in-$_currentKey'),
+      child: _currentChild,
+    );
+    final outLayer = _leavingChild != null
+        ? RepaintBoundary(
+            key: ValueKey('out-$_leavingKey'),
+            child: _leavingChild!,
+          )
+        : null;
+
+    return ClipRect(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (context, _) {
+          final t = _ctrl.value;
+          if (outLayer == null) {
+            return inLayer;
+          }
+
+          if (isSequentialOutIn) {
+            if (t < 0.34) {
+              return IgnorePointer(child: _buildOutgoing(t, outLayer));
+            }
+            return _buildIncoming(t, inLayer);
+          }
+
+          return Stack(
+            fit: StackFit.passthrough,
+            children: [
+              IgnorePointer(child: _buildOutgoing(t, outLayer)),
+              _buildIncoming(t, inLayer),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class VlSnapPage {
   const VlSnapPage({required this.id, required this.child});
   final String id;
   final Widget child;
 }
 
-/// Persistent GPU-friendly page switcher supporting horizontal slide & subtle fade.
+/// Persistent GPU-friendly page switcher using isolated [RepaintBoundary]
+/// layers so moving pages composite cleanly at 120fps without raster stalls,
+/// with spring horizontal slides and snappy crossfades.
 class VlSnapPager extends StatefulWidget {
   const VlSnapPager({
     super.key,
     required this.activeId,
     required this.pages,
     this.fade = false,
+    this.preload = true,
   });
 
   final String activeId;
   final List<VlSnapPage> pages;
   final bool fade;
+  final bool preload;
 
   @override
   State<VlSnapPager> createState() => _VlSnapPagerState();
 }
 
-class _VlSnapPagerState extends State<VlSnapPager> {
+class _VlSnapPagerState extends State<VlSnapPager>
+    with TickerProviderStateMixin {
+  late final AnimationController _fadeCtrl;
+  late final VlSpring _slideSpring = VlSpring(this, 1.0);
+  final List<String> _visitedIds = [];
+  late String _currentId;
+  String? _leavingId;
   int _prevIdx = 0;
   int _currIdx = 0;
+  double _inStartDx = 0.0;
+  Timer? _preloadTimer;
 
   @override
   void initState() {
     super.initState();
+    _currentId = widget.activeId;
+    if (!_visitedIds.contains(_currentId)) _visitedIds.add(_currentId);
     _currIdx = math.max(
       0,
       widget.pages.indexWhere((p) => p.id == widget.activeId),
     );
     _prevIdx = _currIdx;
+    _fadeCtrl = AnimationController(
+      vsync: this,
+      duration: VlMotion.fadeTabDuration,
+      value: 1.0,
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed &&
+            widget.fade &&
+            _leavingId != null) {
+          _clearLeaving();
+        }
+      });
+    _slideSpring.addListener(_onSlideTick);
+    if (widget.preload && widget.pages.length > 1) {
+      _preloadTimer = Timer(const Duration(milliseconds: 150), _prewarmPages);
+    }
+  }
+
+  void _clearLeaving() {
+    if (!mounted || _leavingId == null) return;
+    setState(() {
+      _leavingId = null;
+      _inStartDx = 0.0;
+    });
+  }
+
+  void _onSlideTick() {
+    if (!widget.fade &&
+        _leavingId != null &&
+        !_slideSpring.isAnimating &&
+        _slideSpring.target == 1.0) {
+      _clearLeaving();
+    }
+  }
+
+  void _prewarmPages() {
+    if (!mounted || !widget.preload) return;
+    var added = false;
+    for (final p in widget.pages) {
+      if (!_visitedIds.contains(p.id)) {
+        _visitedIds.add(p.id);
+        added = true;
+      }
+    }
+    if (added) setState(() {});
   }
 
   @override
   void didUpdateWidget(covariant VlSnapPager oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final nextIdx = widget.pages.indexWhere((p) => p.id == widget.activeId);
-    if (nextIdx >= 0 && nextIdx != _currIdx) {
+    if (widget.preload && oldWidget.pages.length != widget.pages.length) {
+      _prewarmPages();
+    }
+    if (widget.activeId != _currentId) {
+      final nextIdx = widget.pages.indexWhere((p) => p.id == widget.activeId);
+      final prevWasAnimating =
+          _leavingId != null &&
+          (widget.fade ? _fadeCtrl.value < 1.0 : _slideSpring.value < 1.0);
+      final prevForward = _currIdx >= _prevIdx;
+      final prevInDx =
+          prevWasAnimating ? _inStartDx * (1.0 - _slideSpring.value) : 0.0;
+
       _prevIdx = _currIdx;
-      _currIdx = nextIdx;
+      if (nextIdx >= 0) _currIdx = nextIdx;
+      final nextForward = _currIdx >= _prevIdx;
+      _inStartDx =
+          prevWasAnimating && !widget.fade && prevForward != nextForward
+              ? (nextForward ? 1.0 : -1.0) *
+                  (1.0 - prevInDx.abs()).clamp(0.15, 1.0)
+              : (nextForward ? 1.0 : -1.0);
+      _leavingId = _currentId;
+      _currentId = widget.activeId;
+      if (!_visitedIds.contains(_currentId)) {
+        _visitedIds.add(_currentId);
+      }
+      if (widget.fade) {
+        _fadeCtrl.forward(from: 0.0);
+      } else {
+        final initialV =
+            prevWasAnimating && prevForward == nextForward
+                ? _slideSpring.velocity
+                : 0.0;
+        _slideSpring.jumpTo(0.0);
+        _slideSpring.springTo(
+          1.0,
+          VlSprings.pagerSlide,
+          velocity: initialV,
+          endsOnArrival: true,
+        );
+      }
     }
   }
 
   @override
+  void dispose() {
+    _preloadTimer?.cancel();
+    _slideSpring
+      ..removeListener(_onSlideTick)
+      ..dispose();
+    _fadeCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final activePage = widget.pages.firstWhere(
-      (p) => p.id == widget.activeId,
-      orElse: () => widget.pages.first,
-    );
+    final pageMap = {for (final p in widget.pages) p.id: p.child};
     final forward = _currIdx >= _prevIdx;
+    final listenable = widget.fade ? _fadeCtrl : _slideSpring;
 
     return ClipRect(
-      child: AnimatedSwitcher(
-        duration: widget.fade ? VlMotion.medium : VlMotion.slideDuration,
-        switchInCurve: widget.fade ? VlMotion.decel : VlMotion.slideH,
-        switchOutCurve: widget.fade ? VlMotion.decel : VlMotion.slideH,
-        transitionBuilder: (child, anim) {
-          if (widget.fade) {
-            return FadeTransition(opacity: anim, child: child);
-          }
-          final isIncoming = child.key == ValueKey(activePage.id);
-          final begin = isIncoming
-              ? Offset(forward ? 0.16 : -0.16, 0)
-              : Offset(forward ? -0.16 : 0.16, 0);
-          return SlideTransition(
-            position: Tween<Offset>(
-              begin: begin,
-              end: Offset.zero,
-            ).animate(anim),
-            child: FadeTransition(opacity: anim, child: child),
+      child: AnimatedBuilder(
+        animation: listenable,
+        builder: (context, _) {
+          final v = widget.fade ? _fadeCtrl.value : _slideSpring.value;
+          final animating = _leavingId != null && v < 1.0;
+          final orderedIds = <String>[
+            for (final id in _visitedIds)
+              if (id != _currentId &&
+                  (!animating || id != _leavingId) &&
+                  pageMap.containsKey(id))
+                id,
+            if (animating &&
+                _leavingId != null &&
+                _leavingId != _currentId &&
+                pageMap.containsKey(_leavingId))
+              _leavingId!,
+            if (pageMap.containsKey(_currentId)) _currentId,
+          ];
+
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              for (final id in orderedIds)
+                _buildLayer(
+                  id: id,
+                  page: pageMap[id]!,
+                  v: v,
+                  animating: animating,
+                  forward: forward,
+                ),
+            ],
           );
         },
-        child: KeyedSubtree(
-          key: ValueKey(activePage.id),
-          child: activePage.child,
-        ),
       ),
     );
   }
+
+  Widget _buildLayer({
+    required String id,
+    required Widget page,
+    required double v,
+    required bool animating,
+    required bool forward,
+  }) {
+    final isCurrent = id == _currentId;
+    final isLeaving = animating && id == _leavingId;
+
+    final gpuChild = RepaintBoundary(
+      key: ValueKey('snap-page-$id'),
+      child: page,
+    );
+
+    if (!isCurrent && !isLeaving) {
+      return Offstage(
+        offstage: true,
+        child: TickerMode(enabled: false, child: gpuChild),
+      );
+    }
+
+    if (!animating) {
+      return gpuChild;
+    }
+
+    if (widget.fade) {
+      final t = VlMotion.fadeTabCurve.transform(v.clamp(0.0, 1.0));
+      if (isLeaving) {
+        return IgnorePointer(
+          child: Opacity(opacity: 1.0 - t, child: gpuChild),
+        );
+      }
+      return Opacity(
+        opacity: t,
+        child: Transform.scale(scale: 0.996 + 0.004 * t, child: gpuChild),
+      );
+    }
+
+    if (isLeaving) {
+      final dx = (forward ? -1.0 : 1.0) * v;
+      return IgnorePointer(
+        child: FractionalTranslation(
+          translation: Offset(dx, 0),
+          child: gpuChild,
+        ),
+      );
+    }
+    final dx = _inStartDx * (1.0 - v);
+    return FractionalTranslation(translation: Offset(dx, 0), child: gpuChild);
+  }
 }
 
-/// Interactive scope signaling inner charts/sliders to block parent drawer edge drags.
+/// Per-pointer registry used by [VlGestureIgnoreZone] to block ancestor [VlPushDrawer] swipes.
+class VlGestureIgnoreRegistry {
+  final Set<int> _ignoredPointers = <int>{};
+
+  void ignorePointer(int pointer) => _ignoredPointers.add(pointer);
+
+  void releasePointer(int pointer) => _ignoredPointers.remove(pointer);
+
+  bool isIgnored(int pointer) => _ignoredPointers.contains(pointer);
+
+  void clear() => _ignoredPointers.clear();
+}
+
+/// Interactive scope signaling inner charts/sliders/controls to block parent drawer swipes.
 class VlGestureIgnoreScope extends InheritedWidget {
   const VlGestureIgnoreScope({
     super.key,
-    required this.ignored,
+    required this.registry,
     required super.child,
   });
 
-  final ValueNotifier<bool> ignored;
+  final VlGestureIgnoreRegistry registry;
 
-  static ValueNotifier<bool>? maybeOf(BuildContext context) => context
-      .dependOnInheritedWidgetOfExactType<VlGestureIgnoreScope>()
-      ?.ignored;
+  static VlGestureIgnoreRegistry? maybeRegistryOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VlGestureIgnoreScope>()
+          ?.registry;
 
   @override
   bool updateShouldNotify(VlGestureIgnoreScope oldWidget) =>
-      ignored != oldWidget.ignored;
+      registry != oldWidget.registry;
 }
 
 class VlGestureIgnoreZone extends StatelessWidget {
@@ -578,11 +1324,12 @@ class VlGestureIgnoreZone extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final notifier = VlGestureIgnoreScope.maybeOf(context);
+    final registry = VlGestureIgnoreScope.maybeRegistryOf(context);
     return Listener(
-      onPointerDown: (_) => notifier?.value = true,
-      onPointerUp: (_) => notifier?.value = false,
-      onPointerCancel: (_) => notifier?.value = false,
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) => registry?.ignorePointer(e.pointer),
+      onPointerUp: (e) => registry?.releasePointer(e.pointer),
+      onPointerCancel: (e) => registry?.releasePointer(e.pointer),
       child: child,
     );
   }
@@ -598,6 +1345,7 @@ class VlPushDrawer extends StatefulWidget {
     required this.child,
     this.overlay,
     this.placement = Alignment.centerLeft,
+    this.disabled = false,
   });
 
   final bool open;
@@ -606,6 +1354,7 @@ class VlPushDrawer extends StatefulWidget {
   final Widget child;
   final Widget? overlay;
   final Alignment placement;
+  final bool disabled;
 
   @override
   State<VlPushDrawer> createState() => _VlPushDrawerState();
@@ -613,134 +1362,235 @@ class VlPushDrawer extends StatefulWidget {
 
 class _VlPushDrawerState extends State<VlPushDrawer>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  final ValueNotifier<bool> _gestureIgnored = ValueNotifier(false);
+  late final VlSpring _progress = VlSpring(this, widget.open ? 1.0 : 0.0);
+  final VlGestureIgnoreRegistry _ignoreRegistry = VlGestureIgnoreRegistry();
   double _dragWidth = 300;
   bool _dragging = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: VlMotion.settleDuration,
-      value: widget.open ? 1.0 : 0.0,
-    );
-  }
+  int? _activePointer;
+  Offset _startPos = Offset.zero;
+  double _startProgress = 0.0;
+  String _lock = 'none';
+  VelocityTracker? _velocityTracker;
 
   @override
   void didUpdateWidget(covariant VlPushDrawer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.open != widget.open && !_dragging) {
-      _ctrl.animateTo(
-        widget.open ? 1.0 : 0.0,
-        duration: VlMotion.settleDuration,
-        curve: VlMotion.settle,
-      );
+    if (widget.disabled && _activePointer != null) {
+      _resetGesture();
     }
+    if (oldWidget.open != widget.open && !_dragging) {
+      final target = widget.open ? 1.0 : 0.0;
+      if (!_progress.isAnimating || (_progress.target - target).abs() > 1e-4) {
+        _progress.springTo(
+          target,
+          VlSprings.drawerRelease,
+          endsOnArrival: true,
+        );
+      }
+    }
+  }
+
+  void _resetGesture() {
+    _activePointer = null;
+    _lock = 'none';
+    _velocityTracker = null;
+    _dragging = false;
   }
 
   @override
   void dispose() {
-    _gestureIgnored.dispose();
-    _ctrl.dispose();
+    _ignoreRegistry.clear();
+    _progress.dispose();
     super.dispose();
+  }
+
+  void _onPointerDown(PointerDownEvent e) {
+    if (widget.disabled) return;
+    if (e.kind == PointerDeviceKind.mouse && e.buttons != kPrimaryMouseButton) {
+      return;
+    }
+    if (_ignoreRegistry.isIgnored(e.pointer)) return;
+    if (_activePointer != null) return;
+
+    _activePointer = e.pointer;
+    _startPos = e.position;
+    _startProgress = _progress.value;
+    _lock = 'none';
+    _velocityTracker = VelocityTracker.withKind(e.kind)
+      ..addPosition(e.timeStamp, e.position);
+  }
+
+  void _onPointerMove(PointerMoveEvent e, bool isLeft) {
+    if (e.pointer != _activePointer) return;
+    if (widget.disabled) {
+      _resetGesture();
+      _progress.springTo(
+        widget.open ? 1.0 : 0.0,
+        VlSprings.drawerRelease,
+        endsOnArrival: true,
+      );
+      return;
+    }
+
+    final dx = e.position.dx - _startPos.dx;
+    final dy = e.position.dy - _startPos.dy;
+
+    if (_lock == 'none') {
+      if (dx.abs() < 12 && dy.abs() < 12) return;
+      if (dx.abs() > dy.abs() * 1.35) {
+        final signedDx = isLeft ? dx : -dx;
+        final canTrack = (_startProgress <= 0.01 && signedDx > 0) ||
+            (_startProgress >= 0.99 && signedDx < 0) ||
+            (_startProgress > 0.01 && _startProgress < 0.99);
+        if (!canTrack) {
+          _resetGesture();
+          return;
+        }
+        _lock = 'horizontal';
+        _dragging = true;
+      } else {
+        _lock = 'vertical';
+        _activePointer = null;
+        _velocityTracker = null;
+        return;
+      }
+    }
+
+    if (_lock == 'horizontal') {
+      _velocityTracker?.addPosition(e.timeStamp, e.position);
+      final signedDx = isLeft ? dx : -dx;
+      final targetP = (_startProgress + signedDx / math.max(1.0, _dragWidth))
+          .clamp(0.0, 1.0);
+      _progress.jumpTo(targetP);
+    }
+  }
+
+  void _onPointerUpOrCancel(int pointer, bool isLeft, {required bool canceled}) {
+    _ignoreRegistry.releasePointer(pointer);
+    if (pointer != _activePointer) return;
+    final wasHorizontal = _lock == 'horizontal';
+    final vx = canceled
+        ? 0.0
+        : (_velocityTracker?.getVelocity().pixelsPerSecond.dx ?? 0.0) *
+            (isLeft ? 1 : -1);
+    _resetGesture();
+
+    if (!wasHorizontal) return;
+    final normV = (vx / math.max(1.0, _dragWidth)).clamp(-3.2, 3.2);
+    final fingerProgress = _progress.value;
+    final projected = fingerProgress + 0.28 * normV;
+    final shouldOpen = projected >= 0.38;
+
+    _progress.springTo(
+      shouldOpen ? 1.0 : 0.0,
+      VlSprings.drawerRelease,
+      velocity: normV,
+      endsOnArrival: true,
+    );
+    if (shouldOpen != widget.open) {
+      widget.onOpenChanged(shouldOpen);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
-    return VlGestureIgnoreScope(
-      ignored: _gestureIgnored,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final w = constraints.maxWidth;
-          final drawerW = math.min(
-            400.0,
-            math.max(276.0, (w * 0.86).roundToDouble()),
-          );
-          _dragWidth = drawerW;
-          final isLeft = widget.placement == Alignment.centerLeft;
+    final cachedDrawer = RepaintBoundary(child: widget.drawer);
+    final cachedChild = RepaintBoundary(child: widget.child);
 
-          return GestureDetector(
-            onHorizontalDragStart: (_) {
-              if (_gestureIgnored.value && !widget.open) return;
-              _dragging = true;
-            },
-            onHorizontalDragUpdate: (d) {
-              if (!_dragging) return;
-              final delta = (d.delta.dx / _dragWidth) * (isLeft ? 1 : -1);
-              _ctrl.value = (_ctrl.value + delta).clamp(0.0, 1.0);
-            },
-            onHorizontalDragEnd: (d) {
-              if (!_dragging) return;
-              _dragging = false;
-              final vx = (d.primaryVelocity ?? 0) * (isLeft ? 1 : -1);
-              final shouldOpen = vx.abs() > 260 ? vx > 0 : _ctrl.value > 0.45;
-              _ctrl.animateTo(
-                shouldOpen ? 1.0 : 0.0,
-                duration: VlMotion.settleDuration,
-                curve: VlMotion.settle,
+    return VlGestureIgnoreScope(
+      registry: _ignoreRegistry,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final w = constraints.maxWidth;
+              final drawerW = math.min(
+                400.0,
+                math.max(276.0, (w * 0.86).roundToDouble()),
               );
-              if (shouldOpen != widget.open) {
-                widget.onOpenChanged(shouldOpen);
-              }
-            },
-            child: AnimatedBuilder(
-              animation: _ctrl,
-              builder: (context, _) {
-                final p = _ctrl.value;
-                final shift = drawerW * p * (isLeft ? 1 : -1);
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // Main surface pushed aside
-                    Transform.translate(
-                      offset: Offset(shift, 0),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          widget.child,
-                          if (p > 0.01)
-                            GestureDetector(
-                              onTap: () => widget.onOpenChanged(false),
-                              child: Container(
-                                color: Colors.black.withValues(alpha: 0.24 * p),
+              _dragWidth = drawerW;
+              final isLeft = widget.placement == Alignment.centerLeft;
+
+              return Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: _onPointerDown,
+                onPointerMove: (e) => _onPointerMove(e, isLeft),
+                onPointerUp: (e) =>
+                    _onPointerUpOrCancel(e.pointer, isLeft, canceled: false),
+                onPointerCancel: (e) =>
+                    _onPointerUpOrCancel(e.pointer, isLeft, canceled: true),
+                child: AnimatedBuilder(
+                  animation: _progress,
+                  builder: (context, _) {
+                    final p = _progress.value.clamp(0.0, 1.0);
+                    final shift = drawerW * p * (isLeft ? 1 : -1);
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // Main surface pushed aside
+                        Transform.translate(
+                          offset: Offset(shift, 0),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              cachedChild,
+                              if (p > 0.01)
+                                GestureDetector(
+                                  onTap: () => widget.onOpenChanged(false),
+                                  child: Container(
+                                    color: Colors.black.withValues(
+                                      alpha: 0.24 * p,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        // Sliding drawer anchored off-edge, pre-mounted offstage so opening has zero cold-build jank
+                        Positioned(
+                          top: 0,
+                          bottom: 0,
+                          left: isLeft ? 0 : null,
+                          right: isLeft ? null : 0,
+                          width: drawerW,
+                          child: Offstage(
+                            offstage: p <= 0.002,
+                            child: TickerMode(
+                              enabled: p > 0.002,
+                              child: Transform.translate(
+                                offset: Offset(
+                                  (isLeft ? -1.0 : 1.0) * drawerW * (1.0 - p),
+                                  0,
+                                ),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: t.bgSurface,
+                                    border: Border(
+                                      right: isLeft
+                                          ? BorderSide(color: t.dividerStrong)
+                                          : BorderSide.none,
+                                      left: !isLeft
+                                          ? BorderSide(color: t.dividerStrong)
+                                          : BorderSide.none,
+                                    ),
+                                  ),
+                                  child: cachedDrawer,
+                                ),
                               ),
                             ),
-                        ],
-                      ),
-                    ),
-                    // Sliding drawer anchored off-edge
-                    if (p > 0.005)
-                      Positioned(
-                        top: 0,
-                        bottom: 0,
-                        left: isLeft ? -drawerW + drawerW * p : null,
-                        right: isLeft ? null : -drawerW + drawerW * p,
-                        width: drawerW,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: t.bgSurface,
-                            border: Border(
-                              right: isLeft
-                                  ? BorderSide(color: t.dividerStrong)
-                                  : BorderSide.none,
-                              left: !isLeft
-                                  ? BorderSide(color: t.dividerStrong)
-                                  : BorderSide.none,
-                            ),
                           ),
-                          child: widget.drawer,
                         ),
-                      ),
-                    if (widget.overlay != null) widget.overlay!,
-                  ],
-                );
-              },
-            ),
-          );
-        },
+                      ],
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+          if (widget.overlay != null) widget.overlay!,
+        ],
       ),
     );
   }
@@ -796,154 +1646,365 @@ class VlSplitPane extends StatefulWidget {
   State<VlSplitPane> createState() => _VlSplitPaneState();
 }
 
-class _VlSplitPaneState extends State<VlSplitPane> {
+class _VlSplitPaneState extends State<VlSplitPane>
+    with TickerProviderStateMixin {
   static const double _sashWidth = 10;
+
+  late final VlSpring _leftSpring;
+  late final VlSpring _rightSpring;
+  final ValueNotifier<double?> _liveLeftW = ValueNotifier<double?>(null);
+  final ValueNotifier<double?> _liveRightW = ValueNotifier<double?>(null);
+  final ValueNotifier<double?> _liveDualRatio = ValueNotifier<double?>(null);
+
+  late bool _wantLeft;
+  late bool _wantRight;
+  double _dragStartGlobalX = 0;
+  double _dragStartVal = 0;
+
+  bool _targetLeftVisible(VlSplitPane w) =>
+      w.left != null &&
+      (w.dualMode
+          ? !(w.rightVisible && w.right != null) && w.leftVisible
+          : w.leftVisible);
+
+  bool _targetRightVisible(VlSplitPane w) => w.right != null && w.rightVisible;
+
+  @override
+  void initState() {
+    super.initState();
+    _wantLeft = _targetLeftVisible(widget);
+    _wantRight = _targetRightVisible(widget);
+    _leftSpring = VlSpring(this, _wantLeft ? 1.0 : 0.0);
+    _rightSpring = VlSpring(this, _wantRight ? 1.0 : 0.0);
+  }
+
+  @override
+  void didUpdateWidget(covariant VlSplitPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final enteredDual = widget.dualMode && !oldWidget.dualMode;
+    final nextLeft = _targetLeftVisible(widget);
+    if (nextLeft != _wantLeft) {
+      _wantLeft = nextLeft;
+      if (enteredDual && !nextLeft) {
+        _leftSpring.jumpTo(0.0);
+      } else {
+        _leftSpring.springTo(
+          nextLeft ? 1.0 : 0.0,
+          VlSprings.pane,
+          endsOnArrival: true,
+        );
+      }
+    }
+    final nextRight = _targetRightVisible(widget);
+    if (nextRight != _wantRight) {
+      _wantRight = nextRight;
+      if (enteredDual && !nextRight) {
+        _rightSpring.jumpTo(0.0);
+      } else {
+        _rightSpring.springTo(
+          nextRight ? 1.0 : 0.0,
+          VlSprings.pane,
+          endsOnArrival: true,
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _liveLeftW.dispose();
+    _liveRightW.dispose();
+    _liveDualRatio.dispose();
+    _leftSpring.dispose();
+    _rightSpring.dispose();
+    super.dispose();
+  }
+
+  Widget _buildAnimatedSide({
+    required double targetW,
+    required double t,
+    required bool isLeft,
+    required VlThemeTokens tokens,
+    required Widget child,
+  }) {
+    if (t <= 0.001 || targetW <= 0) return const SizedBox.shrink();
+    final op = t.clamp(0.0, 1.0);
+    final dx = (1.0 - op) * (isLeft ? -28.0 : 28.0);
+    return SizedBox(
+      width: targetW * op,
+      child: ClipRect(
+        child: OverflowBox(
+          minWidth: targetW,
+          maxWidth: targetW,
+          alignment: isLeft ? Alignment.centerRight : Alignment.centerLeft,
+          child: Opacity(
+            opacity: op,
+            child: Transform.translate(
+              offset: Offset(dx, 0),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: tokens.bgSurface,
+                  border: Border(
+                    right: isLeft
+                        ? BorderSide(color: tokens.dividerHairline)
+                        : BorderSide.none,
+                    left: !isLeft
+                        ? BorderSide(color: tokens.dividerHairline)
+                        : BorderSide.none,
+                  ),
+                ),
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAnimatedSash({
+    required double t,
+    required ValueChanged<double> onDragStart,
+    required ValueChanged<double> onDragUpdate,
+    required VoidCallback onDragEnd,
+    required VoidCallback onReset,
+  }) {
+    if (t <= 0.001) return const SizedBox.shrink();
+    final op = t.clamp(0.0, 1.0);
+    return SizedBox(
+      width: _sashWidth * op,
+      child: ClipRect(
+        child: OverflowBox(
+          minWidth: _sashWidth,
+          maxWidth: _sashWidth,
+          alignment: Alignment.center,
+          child: Opacity(
+            opacity: op,
+            child: _Sash(
+              onDragStart: onDragStart,
+              onDragUpdate: onDragUpdate,
+              onDragEnd: onDragEnd,
+              onReset: onReset,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
+    final cachedLeft = widget.left != null
+        ? RepaintBoundary(child: widget.left!)
+        : null;
+    final cachedRight = widget.right != null
+        ? RepaintBoundary(child: widget.right!)
+        : null;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final totalW = constraints.maxWidth;
         final actW = widget.activity != null ? scale.activityBarWidth : 0.0;
 
-        if (widget.dualMode) {
-          final showRight = widget.rightVisible && widget.right != null;
-          final showLeft =
-              !showRight && widget.leftVisible && widget.left != null;
-          final avail = math.max(
-            360.0,
-            totalW - actW - (showLeft || showRight ? _sashWidth : 0),
-          );
-          final sideW = (avail * widget.dualSideRatio.clamp(0.28, 0.62))
-              .roundToDouble();
+        return AnimatedBuilder(
+          animation: Listenable.merge([
+            _leftSpring,
+            _rightSpring,
+            _liveLeftW,
+            _liveRightW,
+            _liveDualRatio,
+          ]),
+          builder: (context, centerChild) {
+            final lt = _leftSpring.value.clamp(0.0, 1.0);
+            final rt = _rightSpring.value.clamp(0.0, 1.0);
 
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (widget.activity != null) widget.activity!,
-              if (showLeft) ...[
-                SizedBox(
-                  width: sideW,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: t.bgSurface,
-                      border: Border(
-                        right: BorderSide(color: t.dividerHairline),
+            if (widget.dualMode) {
+              final avail = math.max(360.0, totalW - actW - _sashWidth);
+              final activeRatio = (_liveDualRatio.value ?? widget.dualSideRatio)
+                  .clamp(0.28, 0.62);
+              final sideW = (avail * activeRatio).roundToDouble();
+
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ?widget.activity,
+                  if (cachedLeft != null) ...[
+                    _buildAnimatedSide(
+                      targetW: sideW,
+                      t: lt,
+                      isLeft: true,
+                      tokens: t,
+                      child: cachedLeft,
+                    ),
+                    _buildAnimatedSash(
+                      t: lt,
+                      onDragStart: (gx) {
+                        _dragStartGlobalX = gx;
+                        _dragStartVal = activeRatio * avail;
+                        _liveDualRatio.value = activeRatio;
+                      },
+                      onDragUpdate: (gx) {
+                        final px = _dragStartVal + (gx - _dragStartGlobalX);
+                        _liveDualRatio.value = (px / avail).clamp(0.28, 0.62);
+                      },
+                      onDragEnd: () {
+                        final committed = _liveDualRatio.value;
+                        if (committed != null) {
+                          widget.onDualSideRatioChanged?.call(committed);
+                        }
+                        _liveDualRatio.value = null;
+                      },
+                      onReset: () => widget.onDualSideRatioChanged?.call(
+                        widget.defaultDualSideRatio,
                       ),
                     ),
-                    child: widget.left,
-                  ),
-                ),
-                _Sash(
-                  onDrag: (dx) {
-                    final next = ((sideW + dx) / avail).clamp(0.28, 0.62);
-                    widget.onDualSideRatioChanged?.call(next);
-                  },
-                  onReset: () => widget.onDualSideRatioChanged?.call(
-                    widget.defaultDualSideRatio,
-                  ),
-                ),
-              ],
-              Expanded(child: widget.center),
-              if (showRight) ...[
-                _Sash(
-                  onDrag: (dx) {
-                    final next = ((sideW - dx) / avail).clamp(0.28, 0.62);
-                    widget.onDualSideRatioChanged?.call(next);
-                  },
-                  onReset: () => widget.onDualSideRatioChanged?.call(
-                    widget.defaultDualSideRatio,
-                  ),
-                ),
-                SizedBox(
-                  width: sideW,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: t.bgSurface,
-                      border: Border(
-                        left: BorderSide(color: t.dividerHairline),
+                  ],
+                  Expanded(child: centerChild!),
+                  if (cachedRight != null) ...[
+                    _buildAnimatedSash(
+                      t: rt,
+                      onDragStart: (gx) {
+                        _dragStartGlobalX = gx;
+                        _dragStartVal = activeRatio * avail;
+                        _liveDualRatio.value = activeRatio;
+                      },
+                      onDragUpdate: (gx) {
+                        final px = _dragStartVal - (gx - _dragStartGlobalX);
+                        _liveDualRatio.value = (px / avail).clamp(0.28, 0.62);
+                      },
+                      onDragEnd: () {
+                        final committed = _liveDualRatio.value;
+                        if (committed != null) {
+                          widget.onDualSideRatioChanged?.call(committed);
+                        }
+                        _liveDualRatio.value = null;
+                      },
+                      onReset: () => widget.onDualSideRatioChanged?.call(
+                        widget.defaultDualSideRatio,
                       ),
                     ),
-                    child: widget.right,
+                    _buildAnimatedSide(
+                      targetW: sideW,
+                      t: rt,
+                      isLeft: false,
+                      tokens: t,
+                      child: cachedRight,
+                    ),
+                  ],
+                ],
+              );
+            }
+
+            final double baseMaxL = math.min(
+              widget.maxLeftWidth,
+              math.max(widget.minLeftWidth, totalW - actW - 320),
+            );
+            final double leftW = cachedLeft != null
+                ? (_liveLeftW.value ?? widget.leftWidth)
+                      .clamp(widget.minLeftWidth, baseMaxL)
+                      .toDouble()
+                : 0.0;
+            final double baseMaxR = math.min(
+              widget.maxRightWidth,
+              math.max(widget.minRightWidth, totalW - actW - leftW * lt - 300),
+            );
+            final double rightW = cachedRight != null
+                ? (_liveRightW.value ?? widget.rightWidth)
+                      .clamp(widget.minRightWidth, baseMaxR)
+                      .toDouble()
+                : 0.0;
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ?widget.activity,
+                if (cachedLeft != null) ...[
+                  _buildAnimatedSide(
+                    targetW: leftW,
+                    t: lt,
+                    isLeft: true,
+                    tokens: t,
+                    child: cachedLeft,
                   ),
-                ),
+                  _buildAnimatedSash(
+                    t: lt,
+                    onDragStart: (gx) {
+                      _dragStartGlobalX = gx;
+                      _dragStartVal = leftW;
+                      _liveLeftW.value = leftW;
+                    },
+                    onDragUpdate: (gx) {
+                      final maxAllowed = math.min(
+                        widget.maxLeftWidth,
+                        math.max(
+                          widget.minLeftWidth,
+                          totalW - actW - rightW * rt - 320,
+                        ),
+                      );
+                      _liveLeftW.value =
+                          (_dragStartVal + (gx - _dragStartGlobalX))
+                              .clamp(widget.minLeftWidth, maxAllowed)
+                              .toDouble();
+                    },
+                    onDragEnd: () {
+                      final committed = _liveLeftW.value;
+                      if (committed != null) {
+                        widget.onLeftWidthChanged?.call(committed);
+                      }
+                      _liveLeftW.value = null;
+                    },
+                    onReset: () => widget.onLeftWidthChanged?.call(
+                      widget.defaultLeftWidth,
+                    ),
+                  ),
+                ],
+                Expanded(child: centerChild!),
+                if (cachedRight != null) ...[
+                  _buildAnimatedSash(
+                    t: rt,
+                    onDragStart: (gx) {
+                      _dragStartGlobalX = gx;
+                      _dragStartVal = rightW;
+                      _liveRightW.value = rightW;
+                    },
+                    onDragUpdate: (gx) {
+                      final maxAllowed = math.min(
+                        widget.maxRightWidth,
+                        math.max(
+                          widget.minRightWidth,
+                          totalW - actW - leftW * lt - 300,
+                        ),
+                      );
+                      _liveRightW.value =
+                          (_dragStartVal - (gx - _dragStartGlobalX))
+                              .clamp(widget.minRightWidth, maxAllowed)
+                              .toDouble();
+                    },
+                    onDragEnd: () {
+                      final committed = _liveRightW.value;
+                      if (committed != null) {
+                        widget.onRightWidthChanged?.call(committed);
+                      }
+                      _liveRightW.value = null;
+                    },
+                    onReset: () => widget.onRightWidthChanged?.call(
+                      widget.defaultRightWidth,
+                    ),
+                  ),
+                  _buildAnimatedSide(
+                    targetW: rightW,
+                    t: rt,
+                    isLeft: false,
+                    tokens: t,
+                    child: cachedRight,
+                  ),
+                ],
               ],
-            ],
-          );
-        }
-
-        final hasLeft = widget.leftVisible && widget.left != null;
-        final hasRight = widget.rightVisible && widget.right != null;
-        final double maxAllowedL = math.min(
-          widget.maxLeftWidth,
-          math.max(widget.minLeftWidth, totalW - actW - 320),
-        );
-        final double leftW = hasLeft
-            ? widget.leftWidth
-                  .clamp(widget.minLeftWidth, maxAllowedL)
-                  .toDouble()
-            : 0.0;
-        final double maxAllowedR = math.min(
-          widget.maxRightWidth,
-          math.max(widget.minRightWidth, totalW - actW - leftW - 300),
-        );
-        final double rightW = hasRight
-            ? widget.rightWidth
-                  .clamp(widget.minRightWidth, maxAllowedR)
-                  .toDouble()
-            : 0.0;
-
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ?widget.activity,
-            if (hasLeft) ...[
-              SizedBox(
-                width: leftW,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: t.bgSurface,
-                    border: Border(right: BorderSide(color: t.dividerHairline)),
-                  ),
-                  child: widget.left,
-                ),
-              ),
-              _Sash(
-                onDrag: (dx) => widget.onLeftWidthChanged?.call(
-                  (leftW + dx)
-                      .clamp(widget.minLeftWidth, maxAllowedL)
-                      .toDouble(),
-                ),
-                onReset: () =>
-                    widget.onLeftWidthChanged?.call(widget.defaultLeftWidth),
-              ),
-            ],
-            Expanded(child: widget.center),
-            if (hasRight) ...[
-              _Sash(
-                onDrag: (dx) => widget.onRightWidthChanged?.call(
-                  (rightW - dx)
-                      .clamp(widget.minRightWidth, maxAllowedR)
-                      .toDouble(),
-                ),
-                onReset: () =>
-                    widget.onRightWidthChanged?.call(widget.defaultRightWidth),
-              ),
-              SizedBox(
-                width: rightW,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: t.bgSurface,
-                    border: Border(left: BorderSide(color: t.dividerHairline)),
-                  ),
-                  child: widget.right,
-                ),
-              ),
-            ],
-          ],
+            );
+          },
+          child: RepaintBoundary(child: widget.center),
         );
       },
     );
@@ -951,8 +2012,15 @@ class _VlSplitPaneState extends State<VlSplitPane> {
 }
 
 class _Sash extends StatefulWidget {
-  const _Sash({required this.onDrag, required this.onReset});
-  final ValueChanged<double> onDrag;
+  const _Sash({
+    required this.onDragStart,
+    required this.onDragUpdate,
+    required this.onDragEnd,
+    required this.onReset,
+  });
+  final ValueChanged<double> onDragStart;
+  final ValueChanged<double> onDragUpdate;
+  final VoidCallback onDragEnd;
   final VoidCallback onReset;
 
   @override
@@ -961,10 +2029,13 @@ class _Sash extends StatefulWidget {
 
 class _SashState extends State<_Sash> {
   bool _hover = false;
+  bool _dragging = false;
 
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
+    final active = _hover || _dragging;
+
     return MouseRegion(
       cursor: SystemMouseCursors.resizeLeftRight,
       onEnter: (_) => setState(() => _hover = true),
@@ -972,15 +2043,34 @@ class _SashState extends State<_Sash> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onDoubleTap: widget.onReset,
-        onHorizontalDragUpdate: (d) => widget.onDrag(d.delta.dx),
-        child: Container(
+        onHorizontalDragStart: (d) {
+          setState(() => _dragging = true);
+          widget.onDragStart(d.globalPosition.dx);
+        },
+        onHorizontalDragUpdate: (d) => widget.onDragUpdate(d.globalPosition.dx),
+        onHorizontalDragEnd: (_) {
+          setState(() => _dragging = false);
+          widget.onDragEnd();
+        },
+        onHorizontalDragCancel: () {
+          setState(() => _dragging = false);
+          widget.onDragEnd();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: VlMotion.decel,
           width: 10,
-          color: t.bgBase,
+          color: active ? t.primary.soft : t.bgActivity,
           alignment: Alignment.center,
-          child: Container(
-            width: _hover ? 3 : 1,
-            height: _hover ? 42 : double.infinity,
-            color: _hover ? t.primary.base : t.dividerHairline,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 260),
+            curve: VlMotion.decel,
+            width: active ? 10 : 4,
+            height: active ? 92 : 52,
+            decoration: BoxDecoration(
+              color: active ? t.primary.base : t.sashHandle,
+              borderRadius: BorderRadius.circular(active ? 0 : 2),
+            ),
           ),
         ),
       ),
@@ -993,6 +2083,7 @@ class VlWorkbenchShell extends StatelessWidget {
     super.key,
     required this.isMobile,
     this.mobileDrawerOpen = false,
+    this.mobileDrawerDisabled = false,
     this.onMobileDrawerChanged,
     this.dualMode = false,
     this.leftVisible = true,
@@ -1016,6 +2107,7 @@ class VlWorkbenchShell extends StatelessWidget {
 
   final bool isMobile;
   final bool mobileDrawerOpen;
+  final bool mobileDrawerDisabled;
   final ValueChanged<bool>? onMobileDrawerChanged;
   final bool dualMode;
   final bool leftVisible;
@@ -1043,6 +2135,7 @@ class VlWorkbenchShell extends StatelessWidget {
     if (isMobile) {
       return VlPushDrawer(
         open: mobileDrawerOpen,
+        disabled: mobileDrawerDisabled,
         onOpenChanged: onMobileDrawerChanged ?? (_) {},
         drawer: mobileDrawer ?? const SizedBox.shrink(),
         overlay: mobileOverlay,

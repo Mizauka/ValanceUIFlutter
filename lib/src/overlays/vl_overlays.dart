@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:material_ui/material_ui.dart';
 
 import '../forms/vl_input_and_textarea.dart';
 import '../icons/vl_icon.dart';
+import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
 import '../primitives/vl_button.dart';
 import '../primitives/vl_icon_button.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
+import '../theme/vl_spring.dart';
 
 enum VlDialogTone { primary, secondary, danger }
 
@@ -45,14 +49,16 @@ Future<T?> showVlDialog<T>({
         padding: const EdgeInsets.all(16),
         child: Material(
           color: Colors.transparent,
-          child: VlDialogCard(
-            title: title,
-            description: description,
-            tone: tone,
-            maxWidth: maxWidth,
-            onClose: () => Navigator.of(ctx).pop(),
-            footer: footerBuilder?.call(ctx),
-            child: builder(ctx),
+          child: RepaintBoundary(
+            child: VlDialogCard(
+              title: title,
+              description: description,
+              tone: tone,
+              maxWidth: maxWidth,
+              onClose: () => Navigator.of(ctx).pop(),
+              footer: footerBuilder?.call(ctx),
+              child: builder(ctx),
+            ),
           ),
         ),
       ),
@@ -209,77 +215,144 @@ class VlToastController extends ChangeNotifier {
   }
 }
 
-class VlToastOverlay extends StatelessWidget {
+class VlToastOverlay extends StatefulWidget {
   const VlToastOverlay({
     super.key,
     required this.controller,
     this.bottomOffset = 38,
   });
+
   final VlToastController controller;
   final double bottomOffset;
+
+  @override
+  State<VlToastOverlay> createState() => _VlToastOverlayState();
+}
+
+class _VlToastOverlayState extends State<VlToastOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _anim;
+  VlToastMessage? _displayed;
+
+  @override
+  void initState() {
+    super.initState();
+    _displayed = widget.controller.current;
+    _anim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+      reverseDuration: const Duration(milliseconds: 180),
+      value: _displayed != null ? 1.0 : 0.0,
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.dismissed && _displayed != null) {
+          setState(() => _displayed = null);
+        }
+      });
+    widget.controller.addListener(_onToastChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant VlToastOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onToastChanged);
+      widget.controller.addListener(_onToastChanged);
+      _onToastChanged();
+    }
+  }
+
+  void _onToastChanged() {
+    final next = widget.controller.current;
+    if (next != null) {
+      if (!identical(next, _displayed)) {
+        setState(() => _displayed = next);
+      }
+      _anim.forward();
+    } else if (_displayed != null) {
+      _anim.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onToastChanged);
+    _anim.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final msg = controller.current;
-        if (msg == null) return const SizedBox.shrink();
-        final colors = switch (msg.tone) {
-          VlToastTone.info => (bg: t.primary.base, fg: t.primary.ink),
-          VlToastTone.success => (bg: t.secondary.base, fg: t.secondary.ink),
-          VlToastTone.warning => (bg: t.warning.base, fg: t.warning.ink),
-          VlToastTone.error => (bg: t.danger.base, fg: t.danger.ink),
-        };
-        return Positioned(
-          left: 16,
-          right: 16,
-          bottom: bottomOffset,
-          child: IgnorePointer(
-            ignoring: false,
-            child: Center(
-              child: GestureDetector(
-                onTap: controller.dismiss,
-                child: Container(
-                  height: 32,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  decoration: ShapeDecoration(
-                    color: colors.bg,
-                    shape: const StadiumBorder(),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
+    final msg = _displayed;
+    if (msg == null) return const SizedBox.shrink();
+
+    final colors = switch (msg.tone) {
+      VlToastTone.info => (bg: t.primary.base, fg: t.primary.ink),
+      VlToastTone.success => (bg: t.secondary.base, fg: t.secondary.ink),
+      VlToastTone.warning => (bg: t.warning.base, fg: t.warning.ink),
+      VlToastTone.error => (bg: t.danger.base, fg: t.danger.ink),
+    };
+
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: widget.bottomOffset,
+      child: IgnorePointer(
+        ignoring: widget.controller.current == null,
+        child: Center(
+          child: AnimatedBuilder(
+            animation: _anim,
+            builder: (context, child) {
+              final curved = VlMotion.decel.transform(_anim.value);
+              return Opacity(
+                opacity: curved.clamp(0.0, 1.0),
+                child: Transform.translate(
+                  offset: Offset(0, (1.0 - curved) * 8.0),
+                  child: child,
+                ),
+              );
+            },
+            child: GestureDetector(
+              onTap: widget.controller.dismiss,
+              child: Container(
+                height: 32,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: ShapeDecoration(
+                  color: colors.bg,
+                  shape: const StadiumBorder(),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: colors.fg,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        msg.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
                           color: colors.fg,
-                          shape: BoxShape.circle,
+                          fontSize: scale.fontMd,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          msg.text,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: colors.fg,
-                            fontSize: scale.fontMd,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -952,11 +1025,12 @@ class VlContextMenu extends StatelessWidget {
   }
 }
 
-class VlSheet extends StatelessWidget {
+class VlSheet extends StatefulWidget {
   const VlSheet({
     super.key,
     required this.open,
     required this.onClose,
+    this.onClosed,
     this.title = '',
     this.halfRatio = 0.56,
     this.fullRatio = 0.9,
@@ -965,8 +1039,10 @@ class VlSheet extends StatelessWidget {
     this.onToggleDetent,
     required this.child,
   });
+
   final bool open;
   final VoidCallback onClose;
+  final VoidCallback? onClosed;
   final String title;
   final double halfRatio;
   final double fullRatio;
@@ -974,80 +1050,492 @@ class VlSheet extends StatelessWidget {
   final bool full;
   final VoidCallback? onToggleDetent;
   final Widget child;
+
+  @override
+  State<VlSheet> createState() => _VlSheetState();
+}
+
+enum _SheetPosTarget { closed, half, full, customY }
+
+class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
+  final ValueNotifier<double> _y = ValueNotifier<double>(0.0);
+  final ValueNotifier<bool> _handleHover = ValueNotifier<bool>(false);
+  late final Ticker _ticker;
+  VlSheetSpring? _spring;
+  double _now = 0.0;
+  double _start = 0.0;
+  bool _firstTick = false;
+
+  bool _mountedSheet = false;
+  late String _cachedTitle;
+  late Widget _cachedChild;
+
+  double _lastFullH = 600;
+  double _lastHalfH = 340;
+  bool _hasYInit = false;
+
+  bool _closing = false;
+  bool _dragging = false;
+  double _dragStartGlobalY = 0;
+  double _dragStartY = 0;
+  double _dragY = 0;
+
+  _SheetPosTarget _restingTarget(bool full) =>
+      full ? _SheetPosTarget.full : _SheetPosTarget.half;
+
+  double _resolveTargetY(
+    _SheetPosTarget target,
+    double fullH,
+    double halfH,
+    double customY,
+  ) =>
+      switch (target) {
+        _SheetPosTarget.closed => fullH,
+        _SheetPosTarget.half => math.max(0.0, fullH - halfH),
+        _SheetPosTarget.full => 0.0,
+        _SheetPosTarget.customY => customY,
+      };
+
+  @override
+  void initState() {
+    super.initState();
+    _mountedSheet = widget.open;
+    _cachedTitle = widget.title;
+    _cachedChild = widget.child;
+    _ticker = createTicker(_onTick);
+  }
+
+  void _stopSpring() {
+    _spring = null;
+    if (_ticker.isActive) {
+      _ticker.stop();
+    }
+  }
+
+  void _settleY(
+    double targetY, {
+    required _SheetPosTarget targetState,
+    double? velocity,
+    required bool closing,
+    required bool overshoots,
+  }) {
+    _closing = closing;
+    final fromY = _y.value;
+    final currentVel = (_spring != null && _ticker.isActive)
+        ? _spring!.dx(_now - _start)
+        : 0.0;
+    final initVel = velocity ?? currentVel;
+    final distance = targetY - fromY;
+    if (distance.abs() < vlSheetSettleTolerance.distance &&
+        initVel.abs() < vlSheetSettleTolerance.velocity) {
+      _stopSpring();
+      _y.value = targetY;
+      _onSettled();
+      return;
+    }
+    final launch = vlLaunchSheetSpring(
+      distance,
+      initVel,
+      overshoots: overshoots,
+    );
+    _spring = VlSheetSpring(
+      from: fromY,
+      to: targetY,
+      velocity: launch.velocity,
+      ratio: launch.ratio,
+    );
+    if (_ticker.isActive) {
+      _start = _now;
+      _firstTick = false;
+      return;
+    }
+    _now = 0.0;
+    _start = 0.0;
+    _firstTick = true;
+    _ticker.start();
+  }
+
+  void _onSettled() {
+    if (_closing && !widget.open) {
+      _closing = false;
+      _hasYInit = false;
+      if (mounted) {
+        setState(() => _mountedSheet = false);
+      }
+      widget.onClosed?.call();
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    final spring = _spring;
+    if (spring == null) {
+      _ticker.stop();
+      return;
+    }
+    _now = elapsed.inMicroseconds / Duration.microsecondsPerSecond;
+    if (_firstTick) {
+      _firstTick = false;
+      _start = _now <= 0 ? -1 / 60 : _now - 1 / 60;
+    }
+    final t = _now - _start;
+    if (spring.isDone(t)) {
+      _y.value = spring.to;
+      _stopSpring();
+      _onSettled();
+    } else {
+      _y.value = spring.x(t);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant VlSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.open) {
+      _cachedTitle = widget.title;
+      _cachedChild = widget.child;
+      final rest = _restingTarget(widget.expandable && widget.full);
+      final targetY = _resolveTargetY(rest, _lastFullH, _lastHalfH, 0.0);
+      if (!oldWidget.open) {
+        final wasHidden = !_mountedSheet;
+        _mountedSheet = true;
+        _hasYInit = true;
+        if (wasHidden) {
+          _y.value = _lastFullH;
+        }
+        _settleY(
+          targetY,
+          targetState: rest,
+          closing: false,
+          overshoots: false,
+        );
+      } else if (oldWidget.full != widget.full && !_dragging) {
+        _settleY(
+          targetY,
+          targetState: rest,
+          closing: false,
+          overshoots: true,
+        );
+      }
+    } else if (oldWidget.open && !widget.open) {
+      _dragging = false;
+      _settleY(
+        _lastFullH,
+        targetState: _SheetPosTarget.closed,
+        closing: true,
+        overshoots: false,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _y.dispose();
+    _handleHover.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (!open) return const SizedBox.shrink();
+    if (!_mountedSheet && !widget.open) {
+      return const SizedBox.shrink();
+    }
     final t = context.vl;
     final scale = context.vlScale;
-    final h = MediaQuery.sizeOf(context).height;
-    final sheetH = h * (full ? fullRatio : halfRatio);
+
     return Positioned.fill(
-      child: Stack(
-        children: [
-          GestureDetector(
-            onTap: onClose,
-            child: Container(color: Colors.black.withValues(alpha: 0.34)),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: sheetH,
-            child: AnimatedContainer(
-              duration: VlMotion.medium,
-              curve: VlMotion.decel,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final h = constraints.maxHeight;
+          final halfH = (h * widget.halfRatio).roundToDouble();
+          final fullH = math.max(
+            halfH + 80.0,
+            (h * widget.fullRatio).roundToDouble(),
+          );
+          final halfOffY = math.max(0.0, fullH - halfH);
+          _lastFullH = fullH;
+          _lastHalfH = halfH;
+
+          if (!_hasYInit) {
+            _hasYInit = true;
+            if (widget.open) {
+              _y.value = fullH;
+              final rest = _restingTarget(widget.expandable && widget.full);
+              final targetY = _resolveTargetY(rest, fullH, halfH, 0.0);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && widget.open && !_dragging) {
+                  _settleY(
+                    targetY,
+                    targetState: rest,
+                    closing: false,
+                    overshoots: false,
+                  );
+                }
+              });
+            } else {
+              _y.value = fullH;
+            }
+          }
+
+          final sheetContent = RepaintBoundary(
+            child: Container(
+              height: fullH,
               decoration: BoxDecoration(
                 color: t.bgBase,
-                border: Border(top: BorderSide(color: t.dividerStrong)),
+                border: Border(top: BorderSide(color: t.primary.base, width: 2)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    height: 44,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: t.bgSurface,
-                      border: Border(
-                        bottom: BorderSide(color: t.dividerHairline),
+                  MouseRegion(
+                    cursor: _dragging
+                        ? SystemMouseCursors.grabbing
+                        : SystemMouseCursors.grab,
+                    onEnter: (_) => _handleHover.value = true,
+                    onExit: (_) => _handleHover.value = false,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onVerticalDragStart: (d) {
+                        _stopSpring();
+                        _dragging = true;
+                        _dragStartGlobalY = d.globalPosition.dy;
+                        _dragStartY = _y.value;
+                        _dragY = _y.value;
+                        setState(() {});
+                      },
+                      onVerticalDragUpdate: (d) {
+                        final rawY =
+                            _dragStartY +
+                            (d.globalPosition.dy - _dragStartGlobalY);
+                        final nextY = rawY < 0
+                            ? -vlRubberBand(-rawY, 32.0)
+                            : rawY.clamp(0.0, fullH);
+                        _dragY = nextY;
+                        _y.value = nextY;
+                      },
+                      onVerticalDragEnd: (d) {
+                        final curY = _dragY;
+                        final vy = d.primaryVelocity ?? 0.0;
+                        final projectedY = curY + vy * vlSheetProjectionTime;
+                        final pastHalf = math.max(0.0, projectedY - halfOffY);
+                        _dragging = false;
+
+                        if (widget.expandable) {
+                          if (pastHalf > math.min(130.0, halfH * 0.24) ||
+                              (vy > 480 && curY > halfOffY - 12)) {
+                            _settleY(
+                              fullH,
+                              targetState: _SheetPosTarget.closed,
+                              velocity: vy,
+                              closing: true,
+                              overshoots: false,
+                            );
+                            widget.onClose();
+                            return;
+                          }
+                          final bool wantFull;
+                          if (vy < -320) {
+                            wantFull = true;
+                          } else if (vy > 320) {
+                            wantFull = false;
+                          } else {
+                            wantFull = projectedY <= halfOffY / 2.0;
+                          }
+                          final target = _restingTarget(wantFull);
+                          _settleY(
+                            _resolveTargetY(target, fullH, halfH, curY),
+                            targetState: target,
+                            velocity: vy,
+                            closing: false,
+                            overshoots: true,
+                          );
+                          if (wantFull != widget.full &&
+                              widget.onToggleDetent != null) {
+                            widget.onToggleDetent!();
+                          } else {
+                            setState(() {});
+                          }
+                        } else {
+                          if (vy > 420 ||
+                              projectedY > math.min(160.0, fullH * 0.26)) {
+                            _settleY(
+                              fullH,
+                              targetState: _SheetPosTarget.closed,
+                              velocity: vy,
+                              closing: true,
+                              overshoots: false,
+                            );
+                            widget.onClose();
+                          } else {
+                            _settleY(
+                              0.0,
+                              targetState: _SheetPosTarget.full,
+                              velocity: vy,
+                              closing: false,
+                              overshoots: true,
+                            );
+                            setState(() {});
+                          }
+                        }
+                      },
+                      onVerticalDragCancel: () {
+                        _dragging = false;
+                        final rest =
+                            _restingTarget(widget.expandable && widget.full);
+                        _settleY(
+                          _resolveTargetY(rest, fullH, halfH, _dragY),
+                          targetState: rest,
+                          closing: false,
+                          overshoots: false,
+                        );
+                        setState(() {});
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+                        decoration: BoxDecoration(
+                          color: t.bgSurface,
+                          border: Border(
+                            bottom: BorderSide(color: t.dividerHairline),
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Center(
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: ValueListenableBuilder<bool>(
+                                  valueListenable: _handleHover,
+                                  builder: (context, hovered, _) =>
+                                      AnimatedContainer(
+                                        duration: VlMotion.normal,
+                                        curve: VlMotion.decel,
+                                        width: (_dragging || hovered) ? 72 : 44,
+                                        height: 4,
+                                        decoration: BoxDecoration(
+                                          color: (_dragging || hovered)
+                                              ? t.primary.base
+                                              : t.sashHandle,
+                                          borderRadius:
+                                              BorderRadius.circular(2),
+                                        ),
+                                      ),
+                                ),
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 5,
+                                  height: 16,
+                                  color: t.primary.base,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _cachedTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: t.textPrimary,
+                                      fontSize: scale.fontLg,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                if (widget.expandable &&
+                                    widget.onToggleDetent != null) ...[
+                                  VlButton(
+                                    size: VlButtonSize.xs,
+                                    variant: widget.full
+                                        ? VlButtonVariant.primary
+                                        : VlButtonVariant.neutral,
+                                    shape: VlButtonShape.pill,
+                                    onPressed: widget.onToggleDetent,
+                                    child: Text(widget.full ? '半屏' : '全高'),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                VlIconButton(
+                                  icon: 'close',
+                                  size: VlIconButtonSize.sm,
+                                  morphOnHover: true,
+                                  onPressed: widget.onClose,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            style: TextStyle(
-                              color: t.textPrimary,
-                              fontSize: scale.fontBase,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                        if (expandable && onToggleDetent != null) ...[
-                          VlButton(
-                            size: VlButtonSize.xs,
-                            variant: VlButtonVariant.neutral,
-                            shape: VlButtonShape.pill,
-                            onPressed: onToggleDetent,
-                            child: Text(full ? '半屏' : '全高'),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        VlIconButton(
-                          icon: 'close',
-                          size: VlIconButtonSize.sm,
-                          onPressed: onClose,
-                        ),
-                      ],
-                    ),
                   ),
-                  Expanded(child: child),
+                  Expanded(
+                    child: _cachedChild,
+                  ),
                 ],
               ),
             ),
-          ),
-        ],
+          );
+
+          return VlGestureIgnoreZone(
+            child: IgnorePointer(
+              ignoring: !widget.open,
+              child: AnimatedBuilder(
+                animation: _y,
+                builder: (context, child) {
+                  final curY = _dragging ? _dragY : _y.value;
+                  final progress =
+                      (1.0 - (curY / math.max(1.0, fullH))).clamp(0.0, 1.0);
+                  final downPastHalf = math.max(0.0, curY - halfOffY);
+                  final dragFade = _dragging && downPastHalf > 0
+                      ? (1.0 - downPastHalf / math.max(1.0, halfH))
+                          .clamp(0.05, 1.0)
+                      : 1.0;
+                  final backdropAlpha =
+                      (0.36 * progress * dragFade).clamp(0.0, 0.36);
+
+                  final double boxH;
+                  final double translateY;
+                  if (widget.expandable) {
+                    if (curY <= halfOffY) {
+                      boxH = (fullH - curY).clamp(0.0, fullH + 40.0);
+                      translateY = 0.0;
+                    } else {
+                      boxH = halfH;
+                      translateY = curY - halfOffY;
+                    }
+                  } else {
+                    boxH = fullH;
+                    translateY = curY;
+                  }
+
+                  return Stack(
+                    children: [
+                      GestureDetector(
+                        onTap: widget.onClose,
+                        child: Container(
+                          color: Colors.black.withValues(alpha: backdropAlpha),
+                        ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: boxH,
+                        child: Transform.translate(
+                          offset: Offset(0, translateY),
+                          child: child,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+                child: sheetContent,
+              ),
+            ),
+          );
+        },
       ),
     );
   }
