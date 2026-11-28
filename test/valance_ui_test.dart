@@ -763,6 +763,53 @@ void main() {
         expect(tester.getSize(sheetFinder.first).height, closeTo(halfH, 1.0));
       },
     );
+
+    testWidgets(
+      'VlPalettePicker hides preset and pride names and supports system accent Monet',
+      (tester) async {
+        final themeCtrl = VlThemeController();
+        themeCtrl.updateSystemAccentColor('#3366CC');
+
+        await tester.pumpWidget(
+          _wrapApp(
+            SingleChildScrollView(
+              child: VlPalettePicker(
+                themeController: themeCtrl,
+                locale: VlLocale.zhCN,
+                compact: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('暖橙青碧'), findsNothing);
+        expect(find.text('Rainbow 彩虹'), findsNothing);
+        expect(find.text('Transgender 跨性别'), findsNothing);
+        expect(find.text('跟随系统强调色'), findsOneWidget);
+
+        await tester.tap(find.text('跟随系统强调色'));
+        await tester.pumpAndSettle();
+
+        expect(themeCtrl.paletteId, 'monet');
+        expect(themeCtrl.monetFollowSystem, isTrue);
+        expect(themeCtrl.effectiveMonetSeed, '#3366CC');
+
+        final expected = VlThemeTokens.resolve(
+          theme: themeCtrl.resolvedTheme,
+          accentScheme: themeCtrl.accentScheme,
+          paletteId: 'monet',
+          monetSeed: '#3366CC',
+          monetHarmony: themeCtrl.monetHarmony,
+        );
+        expect(themeCtrl.tokens.primary.base, expected.primary.base);
+        expect(themeCtrl.tokens.secondary.base, expected.secondary.base);
+
+        themeCtrl.setMonetSeed('#E35B69');
+        expect(themeCtrl.monetFollowSystem, isFalse);
+        expect(themeCtrl.effectiveMonetSeed, '#E35B69');
+      },
+    );
   });
 }
 

@@ -66,6 +66,46 @@ class VlDockSheet extends StatefulWidget {
   final Widget? navBar;
   final Widget child;
 
+  static const double _headerHeight = 46.0;
+  static const double _navFramePad = 6.0;
+  static const double _outerBorderWidth = 1.0;
+
+  /// Extra bottom offset added to the floating (docked) capsule to clear bottom
+  /// system navigation / gesture indicator bars (`safeBottom`):
+  /// - Translucent gesture indicators (`<= 36dp`) lift only to `max(12dp, safeBottom)`
+  ///   so we don't double-stack `12dp + safeBottom` into an excessive gap.
+  /// - Tall opaque navigation bars (`> 36dp`) get the full `safeBottom` lift.
+  static double floatingSafeLift(double safeBottom) {
+    if (safeBottom <= 0.0) return 0.0;
+    if (safeBottom > 36.0) return safeBottom;
+    return math.max(0.0, safeBottom - 12.0);
+  }
+
+  /// Total vertical clearance from the viewport bottom required so scrollable
+  /// lists behind a docked [VlDockSheet] are never obscured.
+  static double dockedClearance(
+    BuildContext context, {
+    bool hasNav = true,
+    double extraGap = 16.0,
+  }) {
+    final scale = context.vlScale;
+    final media = MediaQuery.of(context);
+    final safeBottom = math.max(
+      media.padding.bottom,
+      math.min(
+        media.viewPadding.bottom,
+        media.padding.bottom + media.viewInsets.bottom,
+      ),
+    );
+    final navH = hasNav ? scale.dockCapsuleHeight : 0.0;
+    final dockedH =
+        _headerHeight +
+        (hasNav ? navH + _navFramePad : 0.0) +
+        _outerBorderWidth * 2;
+    final bottomOffset = scale.dockFloatingInset + floatingSafeLift(safeBottom);
+    return dockedH + bottomOffset + extraGap;
+  }
+
   @override
   State<VlDockSheet> createState() => _VlDockSheetState();
 }
@@ -318,9 +358,10 @@ class _VlDockSheetState extends State<VlDockSheet>
         final hostH = constraints.maxHeight;
         final hasNav = widget.navBar != null;
         final navH = hasNav ? scale.dockCapsuleHeight : 0.0;
-        const navFramePad = 6.0;
-        const headerH = 46.0;
-        const outerBorderW = 1.0;
+        const navFramePad = VlDockSheet._navFramePad;
+        const headerH = VlDockSheet._headerHeight;
+        const outerBorderW = VlDockSheet._outerBorderWidth;
+        final floatingBottomLift = VlDockSheet.floatingSafeLift(safeBottom);
 
         final dockedH =
             headerH + (hasNav ? navH + navFramePad : 0.0) + outerBorderW * 2;
@@ -403,7 +444,9 @@ class _VlDockSheetState extends State<VlDockSheet>
                 isExpanded || _isDragging || morphFactor > 0.01;
 
             final insetX = (1.0 - morphFactor) * dockedInsetX;
-            final bottomOffset = (1.0 - morphFactor) * (12.0 + safeBottom);
+            final bottomOffset =
+                (1.0 - morphFactor) *
+                (scale.dockFloatingInset + floatingBottomLift);
             final radius = (1.0 - morphFactor) * dockRadius;
             final safePadBottom = morphFactor * safeBottom;
             final navPadX =

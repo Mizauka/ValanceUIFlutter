@@ -23,6 +23,7 @@ Future<T?> showVlDialog<T>({
   VlDialogTone tone = VlDialogTone.primary,
   double maxWidth = 460,
   bool closeOnBackdrop = true,
+  bool showCloseButton = true,
   required Widget Function(BuildContext dialogContext) builder,
   Widget Function(BuildContext dialogContext)? footerBuilder,
 }) {
@@ -48,7 +49,7 @@ Future<T?> showVlDialog<T>({
     pageBuilder: (ctx, _, _) {
       final viewInsets = MediaQuery.viewInsetsOf(ctx);
       return PopScope(
-        canPop: viewInsets.bottom <= 0,
+        canPop: closeOnBackdrop && viewInsets.bottom <= 0,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
           if (MediaQuery.viewInsetsOf(ctx).bottom > 0) {
@@ -69,6 +70,7 @@ Future<T?> showVlDialog<T>({
                   description: description,
                   tone: tone,
                   maxWidth: maxWidth,
+                  showCloseButton: showCloseButton,
                   onClose: () => Navigator.of(ctx).pop(),
                   footer: footerBuilder?.call(ctx),
                   child: builder(ctx),
@@ -89,6 +91,7 @@ class VlDialogCard extends StatelessWidget {
     this.description,
     this.tone = VlDialogTone.primary,
     this.maxWidth = 460,
+    this.showCloseButton = true,
     required this.onClose,
     this.footer,
     required this.child,
@@ -97,6 +100,7 @@ class VlDialogCard extends StatelessWidget {
   final String? description;
   final VlDialogTone tone;
   final double maxWidth;
+  final bool showCloseButton;
   final VoidCallback onClose;
   final Widget? footer;
   final Widget child;
@@ -161,21 +165,23 @@ class VlDialogCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  VlIconButton(
-                    icon: 'close',
-                    size: VlIconButtonSize.sm,
-                    morphOnHover: true,
-                    onPressed: () {
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      unawaited(
-                        SystemChannels.textInput.invokeMethod<void>(
-                          'TextInput.hide',
-                        ),
-                      );
-                      onClose();
-                    },
-                  ),
+                  if (showCloseButton) ...[
+                    const SizedBox(width: 8),
+                    VlIconButton(
+                      icon: 'close',
+                      size: VlIconButtonSize.sm,
+                      morphOnHover: true,
+                      onPressed: () {
+                        FocusManager.instance.primaryFocus?.unfocus();
+                        unawaited(
+                          SystemChannels.textInput.invokeMethod<void>(
+                            'TextInput.hide',
+                          ),
+                        );
+                        onClose();
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),

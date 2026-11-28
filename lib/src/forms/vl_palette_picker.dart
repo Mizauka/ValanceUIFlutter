@@ -45,26 +45,39 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
   @override
   void initState() {
     super.initState();
-    _hexCtrl = TextEditingController(text: widget.themeController.monetSeed);
+    _hexCtrl = TextEditingController(
+      text: widget.themeController.effectiveMonetSeed,
+    );
+    widget.themeController.addListener(_syncHexFromController);
   }
 
   @override
   void didUpdateWidget(covariant VlPalettePicker oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_hexCtrl.text != widget.themeController.monetSeed) {
-      _hexCtrl.text = widget.themeController.monetSeed;
+    if (oldWidget.themeController != widget.themeController) {
+      oldWidget.themeController.removeListener(_syncHexFromController);
+      widget.themeController.addListener(_syncHexFromController);
+    }
+    _syncHexFromController();
+  }
+
+  void _syncHexFromController() {
+    final next = widget.themeController.effectiveMonetSeed;
+    if (_hexCtrl.text != next) {
+      _hexCtrl.text = next;
     }
   }
 
   @override
   void dispose() {
+    widget.themeController.removeListener(_syncHexFromController);
     _hexCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _openSeedDialog(VlThemeController ctrl) async {
     final msgs = kVlMessages[widget.locale]!;
-    final draft = TextEditingController(text: ctrl.monetSeed);
+    final draft = TextEditingController(text: ctrl.effectiveMonetSeed);
     await showVlDialog<void>(
       context: context,
       title: msgs.pickSeedTitle,
@@ -166,47 +179,116 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
             ),
             if (widget.showMonet) ...[
               const SizedBox(height: 14),
-              Row(
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
                 children: [
-                  Expanded(
-                    child: Text(
-                      msgs.monetTitle,
-                      style: TextStyle(
-                        color: t.textPrimary,
-                        fontSize: scale.fontSm,
-                        fontWeight: FontWeight.w800,
-                      ),
+                  Text(
+                    msgs.monetTitle,
+                    style: TextStyle(
+                      color: t.textPrimary,
+                      fontSize: scale.fontSm,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                  _HoverTapTarget(
-                    onTapUp: (d) =>
-                        ctrl.setPalette('monet', origin: d.globalPosition),
-                    builder: (hover) => AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      curve: VlMotion.decel,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _HoverTapTarget(
+                        onTapUp: (d) => ctrl.setMonetFollowSystem(
+                          !(ctrl.paletteId == 'monet' && ctrl.monetFollowSystem),
+                          origin: d.globalPosition,
+                        ),
+                        builder: (hover) {
+                          final active =
+                              ctrl.paletteId == 'monet' && ctrl.monetFollowSystem;
+                          final sysHex = ctrl.systemAccentHex;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            curve: VlMotion.decel,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: ShapeDecoration(
+                              color: active
+                                  ? t.primary.soft
+                                  : (hover ? t.bgHover : t.bgChip),
+                              shape: StadiumBorder(
+                                side: BorderSide(
+                                  color: active
+                                      ? t.primary.base
+                                      : Colors.transparent,
+                                ),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (sysHex != null) ...[
+                                  Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      color: hexToColor(sysHex),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: t.dividerStrong),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                ],
+                                Text(
+                                  msgs.monetFollowSystem,
+                                  style: TextStyle(
+                                    color: active
+                                        ? t.primary.text
+                                        : (hover
+                                            ? t.textPrimary
+                                            : t.textSecondary),
+                                    fontSize: scale.fontXs,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
-                      decoration: ShapeDecoration(
-                        color: ctrl.paletteId == 'monet'
-                            ? t.primary.base
-                            : (hover ? t.bgHover : t.bgChip),
-                        shape: const StadiumBorder(),
-                      ),
-                      child: Text(
-                        ctrl.paletteId == 'monet'
-                            ? msgs.monetActive
-                            : msgs.enableMonet,
-                        style: TextStyle(
-                          color: ctrl.paletteId == 'monet'
-                              ? t.primary.ink
-                              : (hover ? t.textPrimary : t.textSecondary),
-                          fontSize: scale.fontXs,
-                          fontWeight: FontWeight.w700,
+                      _HoverTapTarget(
+                        onTapUp: (d) =>
+                            ctrl.setPalette('monet', origin: d.globalPosition),
+                        builder: (hover) => AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          curve: VlMotion.decel,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: ShapeDecoration(
+                            color: ctrl.paletteId == 'monet'
+                                ? t.primary.base
+                                : (hover ? t.bgHover : t.bgChip),
+                            shape: const StadiumBorder(),
+                          ),
+                          child: Text(
+                            ctrl.paletteId == 'monet'
+                                ? msgs.monetActive
+                                : msgs.enableMonet,
+                            style: TextStyle(
+                              color: ctrl.paletteId == 'monet'
+                                  ? t.primary.ink
+                                  : (hover ? t.textPrimary : t.textSecondary),
+                              fontSize: scale.fontXs,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),
@@ -235,11 +317,11 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Container(
+                                  Container(
                                   width: 14,
                                   height: 14,
                                   decoration: BoxDecoration(
-                                    color: hexToColor(ctrl.monetSeed),
+                                    color: hexToColor(ctrl.effectiveMonetSeed),
                                     shape: BoxShape.circle,
                                     border: Border.all(color: t.dividerStrong),
                                   ),
@@ -281,7 +363,9 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                                     color: hexToColor(_monetSwatches[i]),
                                     shape: BoxShape.circle,
                                     border: Border.all(
-                                      color: ctrl.monetSeed == _monetSwatches[i]
+                                      color: !ctrl.monetFollowSystem &&
+                                              ctrl.monetSeed ==
+                                                  _monetSwatches[i]
                                           ? t.textPrimary
                                           : (hover
                                                 ? t.dividerStrong
@@ -435,7 +519,6 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
     required void Function(String id, Offset origin) onSelect,
   }) {
     final t = context.vl;
-    final scale = context.vlScale;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -447,71 +530,72 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
           runSpacing: 8,
           children: [
             for (final pal in palettes)
-              _HoverTapTarget(
-                onTapUp: (d) => onSelect(pal.id, d.globalPosition),
-                builder: (hover) => AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  curve: VlMotion.decel,
-                  width: w,
-                  height: isPride
-                      ? (widget.compact ? 44 : 46)
-                      : (widget.compact ? 40 : 44),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: widget.compact ? 8 : 10,
-                    vertical: widget.compact ? 4 : 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: activeId == pal.id
-                        ? t.primary.soft
-                        : (hover ? t.bgHover : t.bgElevated),
-                    border: Border.all(
-                      color: activeId == pal.id
-                          ? t.primary.base
-                          : (hover ? t.dividerStrong : t.dividerHairline),
+              Semantics(
+                label: msgs.palettes[pal.id]?.name ?? pal.name,
+                button: true,
+                selected: activeId == pal.id,
+                child: _HoverTapTarget(
+                  onTapUp: (d) => onSelect(pal.id, d.globalPosition),
+                  builder: (hover) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    curve: VlMotion.decel,
+                    width: w,
+                    height: isPride
+                        ? (widget.compact ? 40 : 44)
+                        : (widget.compact ? 38 : 42),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: widget.compact ? 8 : 10,
+                      vertical: widget.compact ? 4 : 6,
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      if (isPride)
-                        _FlagStrip(hexes: pal.swatches)
-                      else
-                        Container(
-                          width: 3,
-                          height: widget.compact ? 16 : 22,
-                          color: hexToColor(pal.primaryHex),
-                        ),
-                      SizedBox(width: widget.compact ? 6 : 8),
-                      if (!isPride) ...[
-                        _Dot(hexToColor(pal.primaryHex)),
-                        SizedBox(width: widget.compact ? 2 : 3),
-                        _Dot(hexToColor(pal.secondaryHex)),
-                        SizedBox(width: widget.compact ? 2 : 3),
-                        _Dot(
-                          hexToColor(pal.light.surfaces.base),
-                          border: t.dividerStrong,
-                        ),
-                        SizedBox(width: widget.compact ? 5 : 7),
-                      ],
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            msgs.palettes[pal.id]?.name ?? pal.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: t.textPrimary,
-                              fontSize: scale.fontSm,
-                              fontWeight: FontWeight.w700,
+                    decoration: BoxDecoration(
+                      color: activeId == pal.id
+                          ? t.primary.soft
+                          : (hover ? t.bgHover : t.bgElevated),
+                      border: Border.all(
+                        color: activeId == pal.id
+                            ? t.primary.base
+                            : (hover ? t.dividerStrong : t.dividerHairline),
+                      ),
+                    ),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        if (isPride)
+                          _FlagStrip(
+                            hexes: pal.swatches,
+                            width: widget.compact ? 40 : 48,
+                          )
+                        else
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 3,
+                                height: widget.compact ? 16 : 20,
+                                color: hexToColor(pal.primaryHex),
+                              ),
+                              SizedBox(width: widget.compact ? 6 : 8),
+                              _Dot(hexToColor(pal.primaryHex)),
+                              SizedBox(width: widget.compact ? 4 : 5),
+                              _Dot(hexToColor(pal.secondaryHex)),
+                              SizedBox(width: widget.compact ? 4 : 5),
+                              _Dot(
+                                hexToColor(pal.light.surfaces.base),
+                                border: t.dividerStrong,
+                              ),
+                            ],
+                          ),
+                        if (activeId == pal.id)
+                          Positioned(
+                            right: 0,
+                            child: VlIcon(
+                              'check',
+                              size: 12,
+                              color: t.primary.text,
                             ),
                           ),
-                        ),
-                      ),
-                      if (activeId == pal.id) ...[
-                        const SizedBox(width: 4),
-                        VlIcon('check', size: 12, color: t.primary.text),
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -559,14 +643,15 @@ class _Dot extends StatelessWidget {
 }
 
 class _FlagStrip extends StatelessWidget {
-  const _FlagStrip({required this.hexes});
+  const _FlagStrip({required this.hexes, this.width = 24});
   final List<String> hexes;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
     return Container(
-      width: 24,
+      width: width,
       height: 22,
       decoration: BoxDecoration(border: Border.all(color: t.dividerHairline)),
       child: Column(

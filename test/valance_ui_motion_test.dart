@@ -966,4 +966,191 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'VlDockSheet floating state and fixed expanded state both keep safeBottom lift and list clearance',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.padding = const FakeViewPadding(bottom: 24);
+      tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+      addTearDown(tester.view.reset);
+
+      final ctrl = VlThemeController(defaultTheme: VlThemePreference.light);
+      var detent = VlDockDetent.docked;
+      late BuildContext sheetCtx;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) => MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: ctrl.materialTheme,
+            home: VlScaleScope(
+              scale: VlScaleMetrics.fromWidth(390),
+              child: Scaffold(
+                resizeToAvoidBottomInset: false,
+                body: Builder(
+                  builder: (ctx) {
+                    sheetCtx = ctx;
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        const Center(child: Text('Stage')),
+                        VlDockSheet(
+                          detent: detent,
+                          onDetentChanged: (d) => setState(() => detent = d),
+                          title: 'Log Dose',
+                          badge: 'DOSE',
+                          navBar: VlBottomDock(
+                            embedded: true,
+                            activeId: 'curve',
+                            items: const [
+                              VlDockItem(
+                                id: 'curve',
+                                icon: 'curve',
+                                label: 'Curve',
+                              ),
+                              VlDockItem(
+                                id: 'logs',
+                                icon: 'clock',
+                                label: 'Logs',
+                              ),
+                            ],
+                            onSelect: (_) {},
+                          ),
+                          child: const SizedBox(height: 200),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Floating (docked): total bottomOffset = max(12, 24) = 24 (no excessive 12+24 gap).
+      // Card bottom = 844 - 24 = 820; VlBottomDock bottom = 820 - 7 = 813.
+      final floatingDockBottom = tester.getRect(find.byType(VlBottomDock)).bottom;
+      expect(floatingDockBottom, closeTo(813.0, 0.5));
+      final cardTop = tester.getTopLeft(find.text('DOSE')).dy - 14.0;
+      expect(VlDockSheet.dockedClearance(sheetCtx), greaterThan(844.0 - cardTop));
+
+      // Fixed/expanded (half): VlBottomDock stays lifted above the 24dp gesture bar.
+      detent = VlDockDetent.half;
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) => MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: ctrl.materialTheme,
+            home: VlScaleScope(
+              scale: VlScaleMetrics.fromWidth(390),
+              child: Scaffold(
+                resizeToAvoidBottomInset: false,
+                body: Builder(
+                  builder: (ctx) {
+                    sheetCtx = ctx;
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        const Center(child: Text('Stage')),
+                        VlDockSheet(
+                          detent: detent,
+                          onDetentChanged: (d) => setState(() => detent = d),
+                          title: 'Log Dose',
+                          badge: 'DOSE',
+                          navBar: VlBottomDock(
+                            embedded: true,
+                            activeId: 'curve',
+                            items: const [
+                              VlDockItem(
+                                id: 'curve',
+                                icon: 'curve',
+                                label: 'Curve',
+                              ),
+                              VlDockItem(
+                                id: 'logs',
+                                icon: 'clock',
+                                label: 'Logs',
+                              ),
+                            ],
+                            onSelect: (_) {},
+                          ),
+                          child: const SizedBox(height: 200),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final fixedDockBottom = tester.getRect(find.byType(VlBottomDock)).bottom;
+      expect(fixedDockBottom, lessThanOrEqualTo(844.0 - 24.0 - 6.0));
+
+      // Tall 3-button nav (48dp > 36dp): floating dock lifts by 48dp and clearance grows.
+      detent = VlDockDetent.docked;
+      tester.view.padding = const FakeViewPadding(bottom: 48);
+      tester.view.viewPadding = const FakeViewPadding(bottom: 48);
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) => MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: ctrl.materialTheme,
+            home: VlScaleScope(
+              scale: VlScaleMetrics.fromWidth(390),
+              child: Scaffold(
+                resizeToAvoidBottomInset: false,
+                body: Builder(
+                  builder: (ctx) {
+                    sheetCtx = ctx;
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        const Center(child: Text('Stage')),
+                        VlDockSheet(
+                          detent: detent,
+                          onDetentChanged: (d) => setState(() => detent = d),
+                          title: 'Log Dose',
+                          badge: 'DOSE',
+                          navBar: VlBottomDock(
+                            embedded: true,
+                            activeId: 'curve',
+                            items: const [
+                              VlDockItem(
+                                id: 'curve',
+                                icon: 'curve',
+                                label: 'Curve',
+                              ),
+                              VlDockItem(
+                                id: 'logs',
+                                icon: 'clock',
+                                label: 'Logs',
+                              ),
+                            ],
+                            onSelect: (_) {},
+                          ),
+                          child: const SizedBox(height: 200),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final dock3BtnBottom = tester.getRect(find.byType(VlBottomDock)).bottom;
+      expect(dock3BtnBottom, closeTo(844.0 - 12.0 - 48.0 - 7.0, 0.5));
+      expect(VlDockSheet.dockedClearance(sheetCtx), greaterThan(170.0));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

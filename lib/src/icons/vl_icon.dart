@@ -703,6 +703,12 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
     VlIconNode.path('M8.5 5H13.5M11.5 2.8L13.8 5L11.5 7.2'),
     VlIconNode.path('M5 8.8V13.2L8 11.4L11 13.2V8.8', strokeWidth: 1.3),
   ],
+  'phone': const [
+    VlIconNode.path(
+      'M3.2 2.4H6.1L7.3 5.5L5.5 6.8C6.3 8.4 7.6 9.7 9.2 10.5L10.5 8.7L13.6 9.9V12.8C13.6 13.4 13.1 13.9 12.5 13.8C7.1 13.3 2.7 8.9 2.2 3.5C2.1 2.9 2.6 2.4 3.2 2.4Z',
+      strokeWidth: 1.35,
+    ),
+  ],
 };
 
 const List<VlIconCategory> vlIconCategories = [

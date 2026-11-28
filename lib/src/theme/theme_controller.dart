@@ -21,17 +21,22 @@ class VlThemeController extends ChangeNotifier {
     String defaultPalette = 'valance',
     String defaultMonetSeed = '#FA871E',
     MonetHarmonyMode defaultMonetHarmony = MonetHarmonyMode.counterpoint,
+    bool defaultMonetFollowSystem = false,
   })  : _themePreference = defaultTheme,
         _accentScheme = defaultAccent,
         _paletteId = defaultPalette,
         _monetSeed = normalizeHex(defaultMonetSeed),
-        _monetHarmony = defaultMonetHarmony;
+        _monetHarmony = defaultMonetHarmony,
+        _monetFollowSystem = defaultMonetFollowSystem;
 
   VlThemePreference _themePreference;
   VlAccentScheme _accentScheme;
   String _paletteId;
   String _monetSeed;
   MonetHarmonyMode _monetHarmony;
+  bool _monetFollowSystem;
+  String? _systemAccentHex;
+  Future<String?> Function()? onFetchSystemAccent;
   Brightness _platformBrightness = Brightness.light;
   VlRippleCommit? _rippleHandler;
 
@@ -40,6 +45,12 @@ class VlThemeController extends ChangeNotifier {
   String get paletteId => _paletteId;
   String get monetSeed => _monetSeed;
   MonetHarmonyMode get monetHarmony => _monetHarmony;
+  bool get monetFollowSystem => _monetFollowSystem;
+  String? get systemAccentHex => _systemAccentHex;
+  String get effectiveMonetSeed =>
+      (_monetFollowSystem && _systemAccentHex != null)
+          ? _systemAccentHex!
+          : _monetSeed;
 
   VlResolvedTheme get resolvedTheme {
     if (_themePreference == VlThemePreference.dark) return VlResolvedTheme.dark;
@@ -51,7 +62,7 @@ class VlThemeController extends ChangeNotifier {
 
   PaletteDefinition get activePalette => getPaletteById(
         _paletteId,
-        monetSeed: _monetSeed,
+        monetSeed: effectiveMonetSeed,
         monetHarmonyOrShift: _monetHarmony,
       );
 
@@ -59,7 +70,7 @@ class VlThemeController extends ChangeNotifier {
         theme: resolvedTheme,
         accentScheme: _accentScheme,
         paletteId: _paletteId,
-        monetSeed: _monetSeed,
+        monetSeed: effectiveMonetSeed,
         monetHarmony: _monetHarmony,
       );
 
@@ -67,6 +78,17 @@ class VlThemeController extends ChangeNotifier {
 
   void attachRippleHandler(VlRippleCommit? handler) {
     _rippleHandler = handler;
+  }
+
+  void updateSystemAccentColor(String? hex) {
+    final clean = (hex != null && hex.trim().isNotEmpty)
+        ? normalizeHex(hex)
+        : null;
+    if (_systemAccentHex == clean) return;
+    _systemAccentHex = clean;
+    if (_paletteId == 'monet' && _monetFollowSystem) {
+      notifyListeners();
+    }
   }
 
   void updatePlatformBrightness(Brightness brightness) {
@@ -146,6 +168,26 @@ class VlThemeController extends ChangeNotifier {
     _runWithRipple(origin, () {
       _monetSeed = clean;
       _monetHarmony = nextHarmony;
+      _monetFollowSystem = false;
+      _paletteId = 'monet';
+    });
+  }
+
+  Future<void> setMonetFollowSystem(bool follow, {Offset? origin}) async {
+    if (follow && onFetchSystemAccent != null) {
+      try {
+        final fetched = await onFetchSystemAccent!();
+        if (fetched != null && fetched.trim().isNotEmpty) {
+          _systemAccentHex = normalizeHex(fetched);
+        }
+      } catch (_) {}
+    }
+    if (_monetFollowSystem == follow && _paletteId == 'monet') {
+      notifyListeners();
+      return;
+    }
+    _runWithRipple(origin, () {
+      _monetFollowSystem = follow;
       _paletteId = 'monet';
     });
   }
@@ -164,12 +206,14 @@ class VlThemeController extends ChangeNotifier {
     String? paletteId,
     String? monetSeed,
     MonetHarmonyMode? monetHarmony,
+    bool? monetFollowSystem,
   }) {
     if (themePreference != null) _themePreference = themePreference;
     if (accentScheme != null) _accentScheme = accentScheme;
     if (paletteId != null) _paletteId = paletteId;
     if (monetSeed != null) _monetSeed = normalizeHex(monetSeed);
     if (monetHarmony != null) _monetHarmony = monetHarmony;
+    if (monetFollowSystem != null) _monetFollowSystem = monetFollowSystem;
     notifyListeners();
   }
 }
@@ -446,6 +490,9 @@ class _RenderVlThemeRipple extends RenderProxyBox {
     final maxY = math.max(origin.dy, size.height - origin.dy);
     final maxRadius = math.sqrt(maxX * maxX + maxY * maxY) + 24.0;
     final currentRadius = maxRadius * progress;
+    if (currentRadius >= maxRadius) {
+      return;
+    }
 
     final rect = offset & size;
     final masked = Path()

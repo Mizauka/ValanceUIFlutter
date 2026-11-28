@@ -80,6 +80,7 @@ class VlMessages {
     required this.monetTitle,
     required this.monetActive,
     required this.enableMonet,
+    required this.monetFollowSystem,
     required this.pickSeedTitle,
     required this.seedLabel,
     required this.primaryLabel,
@@ -151,6 +152,7 @@ class VlMessages {
   final String monetTitle;
   final String monetActive;
   final String enableMonet;
+  final String monetFollowSystem;
   final String pickSeedTitle;
   final String seedLabel;
   final String primaryLabel;
@@ -255,6 +257,7 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     monetTitle: '莫奈取色',
     monetActive: '已启用',
     enableMonet: '启用',
+    monetFollowSystem: '跟随系统强调色',
     pickSeedTitle: '选择种子颜色',
     seedLabel: '种子',
     primaryLabel: '主色',
@@ -415,6 +418,7 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     monetTitle: '莫內取色',
     monetActive: '已啟用',
     enableMonet: '啟用',
+    monetFollowSystem: '跟隨系統強調色',
     pickSeedTitle: '選擇種子顏色',
     seedLabel: '種子',
     primaryLabel: '主色',
@@ -575,6 +579,7 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     monetTitle: 'Monet Palette',
     monetActive: 'Active',
     enableMonet: 'Enable',
+    monetFollowSystem: 'System Accent',
     pickSeedTitle: 'Pick seed color',
     seedLabel: 'Seed',
     primaryLabel: 'Primary',
@@ -774,6 +779,7 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     monetTitle: 'モネ配色',
     monetActive: '有効',
     enableMonet: '有効化',
+    monetFollowSystem: 'システムカラー',
     pickSeedTitle: 'シードカラーを選択',
     seedLabel: 'シード',
     primaryLabel: 'メイン',

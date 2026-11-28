@@ -18,8 +18,8 @@ abstract final class VlMotion {
   /// Horizontal page transition slide: cubic-bezier(0.32, 0.72, 0, 1)
   static const Curve slideH = Cubic(0.32, 0.72, 0.0, 1.0);
 
-  /// Circular theme / palette ripple curve: cubic-bezier(0.64, 0, 0.78, 0)
-  static const Curve ripple = Cubic(0.64, 0.0, 0.78, 0.0);
+  /// Circular theme / palette ripple curve: cubic-bezier(0.4, 0, 0.2, 1)
+  static const Curve ripple = Cubic(0.4, 0.0, 0.2, 1.0);
 
   /// Drawer / width settle curve: cubic-bezier(0.22, 1, 0.36, 1)
   static const Curve settle = Cubic(0.22, 1.0, 0.36, 1.0);
