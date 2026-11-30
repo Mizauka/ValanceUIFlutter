@@ -190,11 +190,15 @@ class VlPredictiveDialogHostState extends State<VlPredictiveDialogHost>
       child: widget.child,
       builder: (context, value, child) {
         final p = value.clamp(0.0, 1.0);
+        final safeChild =
+            Theme.of(context).platform == TargetPlatform.iOS && child != null
+            ? SafeArea(child: child)
+            : child;
         return Opacity(
           opacity: (1.0 - 0.18 * p).clamp(0.0, 1.0),
           child: Transform.translate(
             offset: Offset(0, 18 * p),
-            child: Transform.scale(scale: 1.0 - 0.04 * p, child: child),
+            child: Transform.scale(scale: 1.0 - 0.04 * p, child: safeChild),
           ),
         );
       },
@@ -233,10 +237,12 @@ class VlDialogCard extends StatelessWidget {
     };
     final viewH = MediaQuery.sizeOf(context).height;
     final viewInsets = MediaQuery.viewInsetsOf(context);
+    final safeInsets = MediaQuery.paddingOf(context);
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: maxWidth,
-        maxHeight: (viewH - viewInsets.vertical - 40).clamp(180, 860),
+        maxHeight: (viewH - viewInsets.vertical - safeInsets.vertical - 40)
+            .clamp(180, 860),
       ),
       child: Container(
         decoration: BoxDecoration(
