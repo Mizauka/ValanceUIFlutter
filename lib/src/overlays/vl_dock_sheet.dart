@@ -78,6 +78,7 @@ class VlDockSheet extends StatefulWidget {
 
   static const double _headerHeight = 46.0;
   static const double _navFramePad = 6.0;
+  static const double _navFallbackPad = 12.0;
   static const double _outerBorderWidth = 1.0;
 
   /// Extra bottom offset added to the floating (docked) capsule to clear bottom
@@ -440,7 +441,7 @@ class _VlDockSheetState extends State<VlDockSheet>
                 ? navH +
                       (hasGestureBar
                           ? safeBottom * 1.5
-                          : safeBottom + navFramePad * 2)
+                          : safeBottom + VlDockSheet._navFallbackPad * 2)
                 : 0.0) +
             outerBorderW;
         final expandedBodyIme = math.max(0.0, imeBottom - expandedNavBottomH);
@@ -526,16 +527,19 @@ class _VlDockSheetState extends State<VlDockSheet>
             // gesture safe area with half of its height above. With no safe
             // area (Windows) or a three-button navigation bar, fall back to
             // the same fixed margin above and below the capsule.
+            final fallbackPad =
+                navFramePad +
+                morphFactor * (VlDockSheet._navFallbackPad - navFramePad);
             final navPadTop = hasNav
                 ? (hasGestureBar
                       ? navFramePad +
                             morphFactor * (safeBottom / 2 - navFramePad)
-                      : navFramePad)
+                      : fallbackPad)
                 : 0.0;
             final navPadBottom = hasNav
                 ? (hasGestureBar
                       ? navFramePad * (1.0 - morphFactor)
-                      : navFramePad)
+                      : fallbackPad)
                 : 0.0;
             final navBottomH =
                 bottomOffset +
