@@ -1,0 +1,23 @@
+name: valance_ui_demo
+description: "Interactive demo and visual catalog for the Valance UI Flutter package."
+publish_to: 'none'
+version: 0.2.1+2
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.1
+  valance_ui:
+    path: ..
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

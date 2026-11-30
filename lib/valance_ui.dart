@@ -28,6 +28,7 @@ export 'src/forms/vl_palette_picker.dart';
 export 'src/forms/vl_select.dart';
 export 'src/forms/vl_selection_controls.dart';
 
+export 'src/layout/vl_flat_components.dart';
 export 'src/layout/vl_layout_widgets.dart';
 
 export 'src/navigation/vl_navigation_widgets.dart';

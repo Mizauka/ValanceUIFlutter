@@ -59,6 +59,20 @@ MaterialApp(
 - **Data display** — `VlProgress`, `VlAlert`, `VlEmptyState`, `VlSkeleton`,
   `VlTable`, `VlStatTile`, `VlColorSwatch`, `VlLineChart`, `VlTimeline`.
 
+## Demo app
+
+`example/` contains a responsive Android/Windows component catalog built on
+this package. It exercises the theme engine, palette picker, forms, navigation,
+data display, overlays and the shared flat layout standards.
+
+```bash
+cd example
+flutter pub get
+flutter run -d windows
+flutter build apk --release
+flutter build windows --release
+```
+
 ## Motion and interaction
 
 - 480 ms circular theme-reveal (`VlThemeRippleHost`) with captured old frame.

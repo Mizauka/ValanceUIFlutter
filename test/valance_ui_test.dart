@@ -605,14 +605,17 @@ void main() {
         await tester.pumpAndSettle();
 
         final dockRect = tester.getRect(find.byType(VlBottomDock));
-        final expandRect = tester.getRect(find.text('展开'));
+        final detentFinder = find.byKey(
+          const ValueKey<String>('vl-dock-detent-btn'),
+        );
+        final expandRect = tester.getRect(detentFinder);
         // In docked state, the action pill sits flush-right inside the card (~18px pad + pill pad)
         expect((dockRect.right - expandRect.right).abs(), lessThan(26.0));
 
         outerSetState(() => detent = VlDockDetent.half);
         await tester.pumpAndSettle();
         final sheetRight = tester.getRect(find.byType(VlDockSheet)).right;
-        final fullRect = tester.getRect(find.text('全屏'));
+        final fullRect = tester.getRect(detentFinder);
         // In expanded state, the action pill must sit flush-right near sheetRight (not floating in middle)
         expect(sheetRight - fullRect.right, lessThan(32.0));
       },

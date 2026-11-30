@@ -1,3 +1,20 @@
+## 0.2.1
+
+- Add shared flat layout standards from the Valence workbench:
+  `VlPanelHeader`, `VlWorkspaceHeader`, `VlSectionHeader`, `VlSubHeader`,
+  `VlSectionDivider`, `VlGroupSectionBar`, `VlContextBar`,
+  `VlTimelineDateRow` and `VlTimelineEntryRow`.
+- Add `example/`, a responsive Android/Windows component and motion catalog.
+- Add a standards regression test covering the shared flat layout primitives.
+
+## 0.2.0
+
+- Predictive back for dialogs and date/time pickers.
+- Stable push-drawer geometry, nonlinear corner reveal and borderless drawer.
+- Safe-area-aware dock sheet navigation and expanded color handoff.
+- Palette strategy controls, system/custom palette entries and 3×3 Pride grid.
+- Mobile Dose/Feeling horizontal page transitions.
+
 ## 0.1.0
 
 - Initial Flutter port of Valance UI: theme engine, palettes, 35 M3 shape
