@@ -172,7 +172,7 @@ class _DemoShellState extends State<_DemoShell> {
           VlTitleBar(
             mode: desktop ? VlTitleBarMode.desktop : VlTitleBarMode.mobile,
             brandName: 'VALENCE UI',
-            brandTag: '0.2.0',
+            brandTag: '0.2.1',
             centerText: _pageInfo.title,
             showLeftToggle: false,
             showRightToggle: false,
@@ -279,7 +279,7 @@ class _OverviewPage extends StatelessWidget {
         children: [
           VlWorkspaceHeader(
             title: 'Valance UI',
-            badge: '0.2.0',
+            badge: '0.2.1',
             trailing: VlBadge(
               tone: VlTone.success,
               dot: true,
