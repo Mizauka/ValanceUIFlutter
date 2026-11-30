@@ -393,10 +393,18 @@ class _VlDockSheetState extends State<VlDockSheet>
     final scale = context.vlScale;
     final media = MediaQuery.of(context);
     final imeBottom = media.viewInsets.bottom;
+    final platform = Theme.of(context).platform;
+    final isIOS = platform == TargetPlatform.iOS;
     final safeBottom = math.max(
       media.padding.bottom,
       math.min(media.viewPadding.bottom, media.padding.bottom + imeBottom),
     );
+    // On iOS the expanded sheet must stay below the status bar instead of
+    // sliding under the Dynamic Island / notch.
+    final safeTop = isIOS ? math.max(0.0, media.padding.top) : 0.0;
+    // iOS has a taller home-indicator inset than Android gesture navigation;
+    // bring the dock twelve logical pixels closer to the bottom edge.
+    final navSafeBottom = isIOS ? math.max(0.0, safeBottom - 12.0) : safeBottom;
     // Gesture navigation is the ~24–36dp translucent indicator. Windows and
     // Android three-button navigation either have no bottom inset or a tall
     // opaque nav bar; those use symmetric fallback padding instead of the
@@ -421,7 +429,7 @@ class _VlDockSheetState extends State<VlDockSheet>
             headerH +
             (hasNav ? navH + navFramePad * 2 : 0.0) +
             outerBorderW * 2;
-        final maxAllowedH = math.max(dockedH, hostH - safeBottom);
+        final maxAllowedH = math.max(dockedH, hostH - safeBottom - safeTop);
         final baseHalfH = math
             .max(dockedH + 120.0, (hostH * widget.halfRatio).roundToDouble())
             .clamp(dockedH, maxAllowedH)
@@ -440,8 +448,8 @@ class _VlDockSheetState extends State<VlDockSheet>
             (hasNav
                 ? navH +
                       (hasGestureBar
-                          ? safeBottom * 1.5
-                          : safeBottom + VlDockSheet._navFallbackPad * 2)
+                          ? navSafeBottom + safeBottom / 2
+                          : navSafeBottom + VlDockSheet._navFallbackPad * 2)
                 : 0.0) +
             outerBorderW;
         final expandedBodyIme = math.max(0.0, imeBottom - expandedNavBottomH);
@@ -518,7 +526,7 @@ class _VlDockSheetState extends State<VlDockSheet>
             // top edge of the gesture safe area, not one pixel above it.
             final safePadBottom = math.max(
               0.0,
-              morphFactor * safeBottom - outerBorderW * morphFactor,
+              morphFactor * navSafeBottom - outerBorderW * morphFactor,
             );
             final navPadX = hasNav
                 ? navFramePad + morphFactor * dockedInsetX
@@ -579,9 +587,7 @@ class _VlDockSheetState extends State<VlDockSheet>
               padding: EdgeInsets.only(bottom: safePadBottom),
               decoration: BoxDecoration(
                 color: cardBg,
-                borderRadius: useNonUniformBorder
-                    ? null
-                    : effectiveBorderRadius,
+                borderRadius: effectiveBorderRadius,
                 border: useNonUniformBorder
                     ? Border(
                         top: BorderSide(
@@ -603,7 +609,10 @@ class _VlDockSheetState extends State<VlDockSheet>
                       )
                     : Border.all(color: t.dividerStrong, width: outerBorderW),
               ),
-              clipBehavior: Clip.antiAlias,
+              // Do not clip the whole card: the active nav pill intentionally
+              // overhangs its track. The rounded background is painted by the
+              // box decoration instead of a card-wide clip.
+              clipBehavior: Clip.none,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -915,15 +924,7 @@ class _VlDockSheetState extends State<VlDockSheet>
                     ),
                   );
                 },
-                child: ClipRRect(
-                  borderRadius: isExpandedBottomRounded
-                      ? effectiveBorderRadius!
-                      : BorderRadius.zero,
-                  clipBehavior: isExpandedBottomRounded
-                      ? Clip.antiAlias
-                      : Clip.none,
-                  child: cardContainer,
-                ),
+                child: cardContainer,
               ),
             );
 

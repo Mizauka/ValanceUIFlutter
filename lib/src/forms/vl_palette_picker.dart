@@ -223,6 +223,19 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
       );
     }
 
+    // iOS has no system accent picker. Let the custom seed entry use the full
+    // row instead of leaving an empty half-width slot.
+    if (Theme.of(context).platform == TargetPlatform.iOS) {
+      return card(
+        keyName: 'palette-custom',
+        label: msgs.customPaletteTitle,
+        icon: 'palette',
+        swatch: hexToColor(ctrl.effectiveMonetSeed),
+        active: customActive,
+        onTap: () => _openSeedDialog(ctrl),
+      );
+    }
+
     return Row(
       children: [
         Expanded(
