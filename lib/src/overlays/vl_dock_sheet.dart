@@ -396,6 +396,11 @@ class _VlDockSheetState extends State<VlDockSheet>
       media.padding.bottom,
       math.min(media.viewPadding.bottom, media.padding.bottom + imeBottom),
     );
+    // Gesture navigation is the ~24–36dp translucent indicator. Windows and
+    // Android three-button navigation either have no bottom inset or a tall
+    // opaque nav bar; those use symmetric fallback padding instead of the
+    // gesture-specific "half above, flush below" rhythm.
+    final hasGestureBar = safeBottom > 0 && safeBottom <= 36;
     final cachedBody = RepaintBoundary(
       child: Container(color: t.bgBase, child: widget.child),
     );
@@ -431,7 +436,13 @@ class _VlDockSheetState extends State<VlDockSheet>
             .clamp(baseHalfH, maxAllowedH)
             .toDouble();
         final expandedNavBottomH =
-            (hasNav ? navH + safeBottom * 1.5 : 0.0) + outerBorderW;
+            (hasNav
+                ? navH +
+                      (hasGestureBar
+                          ? safeBottom * 1.5
+                          : safeBottom + navFramePad * 2)
+                : 0.0) +
+            outerBorderW;
         final expandedBodyIme = math.max(0.0, imeBottom - expandedNavBottomH);
         final fullH = imeBottom > 0
             ? math.max(baseFullH, maxAllowedH)
@@ -511,14 +522,20 @@ class _VlDockSheetState extends State<VlDockSheet>
             final navPadX = hasNav
                 ? navFramePad + morphFactor * dockedInsetX
                 : 0.0;
-            // Expanded: the capsule sits directly on the gesture safe area
-            // (zero bottom margin) with half of the safe-area height above it.
-            // Docked: keep the balanced frame padding.
+            // Gesture navigation: expanded capsule sits directly on the
+            // gesture safe area with half of its height above. With no safe
+            // area (Windows) or a three-button navigation bar, fall back to
+            // the same fixed margin above and below the capsule.
             final navPadTop = hasNav
-                ? navFramePad + morphFactor * (safeBottom / 2 - navFramePad)
+                ? (hasGestureBar
+                      ? navFramePad +
+                            morphFactor * (safeBottom / 2 - navFramePad)
+                      : navFramePad)
                 : 0.0;
             final navPadBottom = hasNav
-                ? navFramePad * (1.0 - morphFactor)
+                ? (hasGestureBar
+                      ? navFramePad * (1.0 - morphFactor)
+                      : navFramePad)
                 : 0.0;
             final navBottomH =
                 bottomOffset +
