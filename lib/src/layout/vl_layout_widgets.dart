@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -275,6 +276,7 @@ class VlAccordion extends StatefulWidget {
     this.count,
     this.icon,
     this.headerRight,
+    this.headerPadding,
     this.bordered = false,
     this.transparent = false,
     required this.child,
@@ -287,6 +289,7 @@ class VlAccordion extends StatefulWidget {
   final String? count;
   final String? icon;
   final Widget? headerRight;
+  final EdgeInsetsGeometry? headerPadding;
   final bool bordered;
   final bool transparent;
   final Widget child;
@@ -334,7 +337,9 @@ class _VlAccordionState extends State<VlAccordion> {
             onTap: _toggle,
             child: Container(
               height: scale.rowHeight,
-              padding: EdgeInsets.symmetric(horizontal: scale.panePad),
+              padding:
+                  widget.headerPadding ??
+                  EdgeInsets.symmetric(horizontal: scale.panePad),
               child: Row(
                 children: [
                   AnimatedRotation(
@@ -519,13 +524,25 @@ class _VlCollapseState extends State<VlCollapse>
 class VlScrollArea extends StatefulWidget {
   const VlScrollArea({
     super.key,
-    required this.child,
+    required Widget this.child,
     this.controller,
     this.padding = EdgeInsets.zero,
     this.axis = Axis.vertical,
-  });
+  }) : scrollableBuilder = null;
 
-  final Widget child;
+  const VlScrollArea.scrollable({
+    super.key,
+    required Widget Function(BuildContext context, ScrollController controller)
+    builder,
+    this.controller,
+    this.axis = Axis.vertical,
+  }) : child = null,
+       padding = EdgeInsets.zero,
+       scrollableBuilder = builder;
+
+  final Widget? child;
+  final Widget Function(BuildContext context, ScrollController controller)?
+  scrollableBuilder;
   final ScrollController? controller;
   final EdgeInsetsGeometry padding;
   final Axis axis;
@@ -563,7 +580,9 @@ class _VlScrollAreaState extends State<VlScrollArea> {
     if (oldWidget.controller != widget.controller) {
       (oldWidget.controller ?? _fallback).removeListener(_syncFromController);
       _controller.addListener(_syncFromController);
-      WidgetsBinding.instance.addPostFrameCallback((_) => _syncFromController());
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _syncFromController(),
+      );
     }
   }
 
@@ -677,107 +696,141 @@ class _VlScrollAreaState extends State<VlScrollArea> {
             }
             return false;
           },
-          child: SingleChildScrollView(
-            controller: _controller,
-            scrollDirection: widget.axis,
-            padding: widget.padding,
-            child: widget.child,
-          ),
+          child: widget.scrollableBuilder != null
+              ? widget.scrollableBuilder!(context, _controller)
+              : SingleChildScrollView(
+                  controller: _controller,
+                  scrollDirection: widget.axis,
+                  padding: widget.padding,
+                  child: widget.child,
+                ),
         ),
       ),
     );
 
-    final scrollbarOverlay = ValueListenableBuilder<
-      ({bool overflow, double thumbSize, double thumbOffset})
-    >(
-      valueListenable: _metrics,
-      builder: (context, m, _) {
-        if (!m.overflow) return const SizedBox.shrink();
+    final effectiveScrollView = isVertical
+        ? scrollView
+        : Listener(
+            onPointerSignal: (event) {
+              if (event is PointerScrollEvent && _controller.hasClients) {
+                final pos = _controller.position;
+                if (pos.maxScrollExtent <= 0) return;
+                final delta = event.scrollDelta.dy != 0
+                    ? event.scrollDelta.dy
+                    : event.scrollDelta.dx;
+                if (delta == 0) return;
+                GestureBinding.instance.pointerSignalResolver.register(event, (
+                  _,
+                ) {
+                  if (!mounted || !_controller.hasClients) return;
+                  final current = _controller.position;
+                  final next = (current.pixels + delta).clamp(
+                    current.minScrollExtent,
+                    current.maxScrollExtent,
+                  );
+                  if (next != current.pixels) {
+                    _controller.jumpTo(next);
+                  }
+                });
+              }
+            },
+            child: scrollView,
+          );
 
-        final thumbBar = AnimatedContainer(
-          duration: const Duration(milliseconds: 240),
-          curve: VlMotion.decel,
-          margin: isVertical
-              ? EdgeInsets.only(
-                  top: active ? 0 : 4,
-                  bottom: active ? 0 : 4,
-                  right: active ? 0 : 3,
-                )
-              : EdgeInsets.only(
-                  left: active ? 0 : 4,
-                  right: active ? 0 : 4,
-                  bottom: active ? 0 : 2,
+    final scrollbarOverlay =
+        ValueListenableBuilder<
+          ({bool overflow, double thumbSize, double thumbOffset})
+        >(
+          valueListenable: _metrics,
+          builder: (context, m, _) {
+            if (!m.overflow) return const SizedBox.shrink();
+
+            final thumbBar = AnimatedContainer(
+              duration: const Duration(milliseconds: 240),
+              curve: VlMotion.decel,
+              margin: isVertical
+                  ? EdgeInsets.only(
+                      top: active ? 0 : 4,
+                      bottom: active ? 0 : 4,
+                      right: active ? 0 : 3,
+                    )
+                  : EdgeInsets.only(
+                      left: active ? 0 : 4,
+                      right: active ? 0 : 4,
+                      bottom: active ? 0 : 2,
+                    ),
+              width: isVertical ? (active ? 10 : 4) : double.infinity,
+              height: isVertical ? double.infinity : (active ? 7 : 3),
+              decoration: BoxDecoration(
+                color: active ? t.primary.base : t.scrollbarThumb,
+                borderRadius: BorderRadius.circular(
+                  active ? 0.0 : (isVertical ? 2.0 : 1.5),
                 ),
-          width: isVertical ? (active ? 10 : 4) : double.infinity,
-          height: isVertical ? double.infinity : (active ? 7 : 3),
-          decoration: BoxDecoration(
-            color: active ? t.primary.base : t.scrollbarThumb,
-            borderRadius: BorderRadius.circular(
-              active ? 0.0 : (isVertical ? 2.0 : 1.5),
-            ),
-          ),
-        );
-
-        final thumbHit = GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onVerticalDragStart: isVertical ? _onThumbDragStart : null,
-          onVerticalDragUpdate: isVertical ? _onThumbDragUpdate : null,
-          onVerticalDragEnd: isVertical ? (_) => _onThumbDragEnd() : null,
-          onVerticalDragCancel: isVertical ? _onThumbDragEnd : null,
-          onHorizontalDragStart: !isVertical ? _onThumbDragStart : null,
-          onHorizontalDragUpdate: !isVertical ? _onThumbDragUpdate : null,
-          onHorizontalDragEnd: !isVertical ? (_) => _onThumbDragEnd() : null,
-          onHorizontalDragCancel: !isVertical ? _onThumbDragEnd : null,
-          child: Align(
-            alignment: isVertical
-                ? Alignment.centerRight
-                : Alignment.bottomCenter,
-            child: thumbBar,
-          ),
-        );
-
-        return Positioned(
-          top: isVertical ? 0 : null,
-          bottom: 0,
-          left: isVertical ? null : 0,
-          right: 0,
-          width: isVertical ? 12 : null,
-          height: isVertical ? null : 10,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            onEnter: (e) {
-              if (e.kind == PointerDeviceKind.touch) return;
-              if (!_hoverTrack) setState(() => _hoverTrack = true);
-            },
-            onExit: (_) {
-              if (_hoverTrack) setState(() => _hoverTrack = false);
-            },
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTapDown: _onTrackTapDown,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned(
-                    top: isVertical ? m.thumbOffset : null,
-                    left: isVertical ? null : m.thumbOffset,
-                    right: isVertical ? 0 : null,
-                    bottom: isVertical ? null : 0,
-                    width: isVertical ? 12 : m.thumbSize,
-                    height: isVertical ? m.thumbSize : 10,
-                    child: thumbHit,
-                  ),
-                ],
               ),
-            ),
-          ),
+            );
+
+            final thumbHit = GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onVerticalDragStart: isVertical ? _onThumbDragStart : null,
+              onVerticalDragUpdate: isVertical ? _onThumbDragUpdate : null,
+              onVerticalDragEnd: isVertical ? (_) => _onThumbDragEnd() : null,
+              onVerticalDragCancel: isVertical ? _onThumbDragEnd : null,
+              onHorizontalDragStart: !isVertical ? _onThumbDragStart : null,
+              onHorizontalDragUpdate: !isVertical ? _onThumbDragUpdate : null,
+              onHorizontalDragEnd: !isVertical
+                  ? (_) => _onThumbDragEnd()
+                  : null,
+              onHorizontalDragCancel: !isVertical ? _onThumbDragEnd : null,
+              child: Align(
+                alignment: isVertical
+                    ? Alignment.centerRight
+                    : Alignment.bottomCenter,
+                child: thumbBar,
+              ),
+            );
+
+            return Positioned(
+              top: isVertical ? 0 : null,
+              bottom: 0,
+              left: isVertical ? null : 0,
+              right: 0,
+              width: isVertical ? 12 : null,
+              height: isVertical ? null : 10,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                onEnter: (e) {
+                  if (e.kind == PointerDeviceKind.touch) return;
+                  if (!_hoverTrack) setState(() => _hoverTrack = true);
+                },
+                onExit: (_) {
+                  if (_hoverTrack) setState(() => _hoverTrack = false);
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTapDown: _onTrackTapDown,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        top: isVertical ? m.thumbOffset : null,
+                        left: isVertical ? null : m.thumbOffset,
+                        right: isVertical ? 0 : null,
+                        bottom: isVertical ? null : 0,
+                        width: isVertical ? 12 : m.thumbSize,
+                        height: isVertical ? m.thumbSize : 10,
+                        child: thumbHit,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         );
-      },
-    );
 
     final content = Stack(
       fit: StackFit.passthrough,
-      children: [scrollView, scrollbarOverlay],
+      children: [effectiveScrollView, scrollbarOverlay],
     );
     if (!isVertical) {
       return VlGestureIgnoreZone(child: content);
@@ -1086,17 +1139,18 @@ class _VlSnapPagerState extends State<VlSnapPager>
       widget.pages.indexWhere((p) => p.id == widget.activeId),
     );
     _prevIdx = _currIdx;
-    _fadeCtrl = AnimationController(
-      vsync: this,
-      duration: VlMotion.fadeTabDuration,
-      value: 1.0,
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed &&
-            widget.fade &&
-            _leavingId != null) {
-          _clearLeaving();
-        }
-      });
+    _fadeCtrl =
+        AnimationController(
+          vsync: this,
+          duration: VlMotion.fadeTabDuration,
+          value: 1.0,
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed &&
+              widget.fade &&
+              _leavingId != null) {
+            _clearLeaving();
+          }
+        });
     _slideSpring.addListener(_onSlideTick);
     if (widget.preload && widget.pages.length > 1) {
       _preloadTimer = Timer(const Duration(milliseconds: 150), _prewarmPages);
@@ -1144,17 +1198,17 @@ class _VlSnapPagerState extends State<VlSnapPager>
           _leavingId != null &&
           (widget.fade ? _fadeCtrl.value < 1.0 : _slideSpring.value < 1.0);
       final prevForward = _currIdx >= _prevIdx;
-      final prevInDx =
-          prevWasAnimating ? _inStartDx * (1.0 - _slideSpring.value) : 0.0;
+      final prevInDx = prevWasAnimating
+          ? _inStartDx * (1.0 - _slideSpring.value)
+          : 0.0;
 
       _prevIdx = _currIdx;
       if (nextIdx >= 0) _currIdx = nextIdx;
       final nextForward = _currIdx >= _prevIdx;
       _inStartDx =
           prevWasAnimating && !widget.fade && prevForward != nextForward
-              ? (nextForward ? 1.0 : -1.0) *
-                  (1.0 - prevInDx.abs()).clamp(0.15, 1.0)
-              : (nextForward ? 1.0 : -1.0);
+          ? (nextForward ? 1.0 : -1.0) * (1.0 - prevInDx.abs()).clamp(0.15, 1.0)
+          : (nextForward ? 1.0 : -1.0);
       _leavingId = _currentId;
       _currentId = widget.activeId;
       if (!_visitedIds.contains(_currentId)) {
@@ -1163,10 +1217,9 @@ class _VlSnapPagerState extends State<VlSnapPager>
       if (widget.fade) {
         _fadeCtrl.forward(from: 0.0);
       } else {
-        final initialV =
-            prevWasAnimating && prevForward == nextForward
-                ? _slideSpring.velocity
-                : 0.0;
+        final initialV = prevWasAnimating && prevForward == nextForward
+            ? _slideSpring.velocity
+            : 0.0;
         _slideSpring.jumpTo(0.0);
         _slideSpring.springTo(
           1.0,
@@ -1346,6 +1399,8 @@ class VlPushDrawer extends StatefulWidget {
     this.overlay,
     this.placement = Alignment.centerLeft,
     this.disabled = false,
+    this.contentCornerRadius = 0.0,
+    this.backProgress,
   });
 
   final bool open;
@@ -1355,6 +1410,11 @@ class VlPushDrawer extends StatefulWidget {
   final Widget? overlay;
   final Alignment placement;
   final bool disabled;
+  final double contentCornerRadius;
+
+  /// Android predictive-back progress (0..1); slides the drawer closed in
+  /// step with the system back gesture.
+  final ValueListenable<double>? backProgress;
 
   @override
   State<VlPushDrawer> createState() => _VlPushDrawerState();
@@ -1365,6 +1425,8 @@ class _VlPushDrawerState extends State<VlPushDrawer>
   late final VlSpring _progress = VlSpring(this, widget.open ? 1.0 : 0.0);
   final VlGestureIgnoreRegistry _ignoreRegistry = VlGestureIgnoreRegistry();
   double _dragWidth = 300;
+  double? _stableDrawerWidth;
+  double? _stableHostWidth;
   bool _dragging = false;
   int? _activePointer;
   Offset _startPos = Offset.zero;
@@ -1380,6 +1442,14 @@ class _VlPushDrawerState extends State<VlPushDrawer>
     }
     if (oldWidget.open != widget.open && !_dragging) {
       final target = widget.open ? 1.0 : 0.0;
+      if (!widget.open) {
+        // Closing right after a predictive-back gesture: continue the spring
+        // from the visually previewed position instead of snapping to open.
+        final bp = widget.backProgress?.value ?? 0.0;
+        if (bp > 0.0) {
+          _progress.jumpTo((_progress.value * (1.0 - bp)).clamp(0.0, 1.0));
+        }
+      }
       if (!_progress.isAnimating || (_progress.target - target).abs() > 1e-4) {
         _progress.springTo(
           target,
@@ -1439,7 +1509,8 @@ class _VlPushDrawerState extends State<VlPushDrawer>
       if (dx.abs() < 12 && dy.abs() < 12) return;
       if (dx.abs() > dy.abs() * 1.35) {
         final signedDx = isLeft ? dx : -dx;
-        final canTrack = (_startProgress <= 0.01 && signedDx > 0) ||
+        final canTrack =
+            (_startProgress <= 0.01 && signedDx > 0) ||
             (_startProgress >= 0.99 && signedDx < 0) ||
             (_startProgress > 0.01 && _startProgress < 0.99);
         if (!canTrack) {
@@ -1465,14 +1536,18 @@ class _VlPushDrawerState extends State<VlPushDrawer>
     }
   }
 
-  void _onPointerUpOrCancel(int pointer, bool isLeft, {required bool canceled}) {
+  void _onPointerUpOrCancel(
+    int pointer,
+    bool isLeft, {
+    required bool canceled,
+  }) {
     _ignoreRegistry.releasePointer(pointer);
     if (pointer != _activePointer) return;
     final wasHorizontal = _lock == 'horizontal';
     final vx = canceled
         ? 0.0
         : (_velocityTracker?.getVelocity().pixelsPerSecond.dx ?? 0.0) *
-            (isLeft ? 1 : -1);
+              (isLeft ? 1 : -1);
     _resetGesture();
 
     if (!wasHorizontal) return;
@@ -1506,10 +1581,30 @@ class _VlPushDrawerState extends State<VlPushDrawer>
           LayoutBuilder(
             builder: (context, constraints) {
               final w = constraints.maxWidth;
-              final drawerW = math.min(
-                400.0,
-                math.max(276.0, (w * 0.86).roundToDouble()),
-              );
+              final predictiveActive =
+                  (widget.backProgress?.value ?? 0.0) > 0.0001;
+              // Lock geometry for the entire open/drag session, not only
+              // after the first predictive-back event arrives. Android can
+              // report the transient viewport change one frame before the
+              // gesture progress reaches Flutter.
+              final geometryLocked =
+                  predictiveActive || _dragging || _progress.value > 0.002;
+              final hostChanged =
+                  _stableHostWidth == null ||
+                  (_stableHostWidth! - w).abs() > 0.5;
+              if (_stableDrawerWidth == null ||
+                  (!geometryLocked && hostChanged)) {
+                _stableHostWidth = w;
+                _stableDrawerWidth = math.min(
+                  400.0,
+                  math.max(276.0, (w * 0.86).roundToDouble()),
+                );
+              }
+              // Freeze the drawer content width for the whole predictive-back
+              // gesture. A one-pixel viewport change is enough to reflow text
+              // and palette cards; the visual translation must never relayout
+              // the sidebar.
+              final drawerW = _stableDrawerWidth!;
               _dragWidth = drawerW;
               final isLeft = widget.placement == Alignment.centerLeft;
 
@@ -1522,30 +1617,64 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                 onPointerCancel: (e) =>
                     _onPointerUpOrCancel(e.pointer, isLeft, canceled: true),
                 child: AnimatedBuilder(
-                  animation: _progress,
+                  animation: widget.backProgress == null
+                      ? _progress
+                      : Listenable.merge([_progress, widget.backProgress!]),
                   builder: (context, _) {
-                    final p = _progress.value.clamp(0.0, 1.0);
+                    final bp = widget.backProgress?.value ?? 0.0;
+                    final p = (_progress.value * (1.0 - bp)).clamp(0.0, 1.0);
                     final shift = drawerW * p * (isLeft ? 1 : -1);
+                    // Ease the corner radius toward zero with a quadratic
+                    // response: 50% gesture progress only changes 25% of the
+                    // radius, while both endpoints remain exact. Do not tween
+                    // from zero on the first opening frame: the first visible
+                    // frame must already use the device radius.
+                    final cornerR = p > 0.002
+                        ? widget.contentCornerRadius.clamp(0.0, 200.0) *
+                              (1.0 - p * p)
+                        : 0.0;
+                    final hasRoundedEdge = cornerR > 0.5;
                     return Stack(
                       fit: StackFit.expand,
                       children: [
+                        if (p > 0.002)
+                          Positioned.fill(
+                            child: ColoredBox(color: t.bgSurface),
+                          ),
                         // Main surface pushed aside
                         Transform.translate(
                           offset: Offset(shift, 0),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              cachedChild,
-                              if (p > 0.01)
-                                GestureDetector(
-                                  onTap: () => widget.onOpenChanged(false),
-                                  child: Container(
-                                    color: Colors.black.withValues(
-                                      alpha: 0.24 * p,
+                          child: ClipRRect(
+                            borderRadius: hasRoundedEdge
+                                ? BorderRadius.horizontal(
+                                    left: isLeft
+                                        ? Radius.circular(cornerR)
+                                        : Radius.zero,
+                                    right: !isLeft
+                                        ? Radius.circular(cornerR)
+                                        : Radius.zero,
+                                  )
+                                : BorderRadius.zero,
+                            clipBehavior: hasRoundedEdge
+                                ? Clip.antiAlias
+                                : Clip.none,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                cachedChild,
+                                if (p > 0.01)
+                                  GestureDetector(
+                                    onTap: () => widget.onOpenChanged(false),
+                                    child: Container(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.24 * p,
+                                      ),
                                     ),
                                   ),
-                                ),
-                            ],
+                                // The drawer deliberately has no border; the
+                                // rounded clip alone separates it from content.
+                              ],
+                            ),
                           ),
                         ),
                         // Sliding drawer anchored off-edge, pre-mounted offstage so opening has zero cold-build jank
@@ -1555,28 +1684,21 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                           left: isLeft ? 0 : null,
                           right: isLeft ? null : 0,
                           width: drawerW,
-                          child: Offstage(
-                            offstage: p <= 0.002,
-                            child: TickerMode(
-                              enabled: p > 0.002,
-                              child: Transform.translate(
-                                offset: Offset(
-                                  (isLeft ? -1.0 : 1.0) * drawerW * (1.0 - p),
-                                  0,
-                                ),
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: t.bgSurface,
-                                    border: Border(
-                                      right: isLeft
-                                          ? BorderSide(color: t.dividerStrong)
-                                          : BorderSide.none,
-                                      left: !isLeft
-                                          ? BorderSide(color: t.dividerStrong)
-                                          : BorderSide.none,
-                                    ),
+                          child: SizedBox(
+                            width: drawerW,
+                            child: Offstage(
+                              offstage: p <= 0.002,
+                              child: TickerMode(
+                                enabled: p > 0.002,
+                                child: Transform.translate(
+                                  offset: Offset(
+                                    (isLeft ? -1.0 : 1.0) * drawerW * (1.0 - p),
+                                    0,
                                   ),
-                                  child: cachedDrawer,
+                                  child: Container(
+                                    color: t.bgSurface,
+                                    child: cachedDrawer,
+                                  ),
                                 ),
                               ),
                             ),
@@ -1741,20 +1863,7 @@ class _VlSplitPaneState extends State<VlSplitPane>
             opacity: op,
             child: Transform.translate(
               offset: Offset(dx, 0),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: tokens.bgSurface,
-                  border: Border(
-                    right: isLeft
-                        ? BorderSide(color: tokens.dividerHairline)
-                        : BorderSide.none,
-                    left: !isLeft
-                        ? BorderSide(color: tokens.dividerHairline)
-                        : BorderSide.none,
-                  ),
-                ),
-                child: child,
-              ),
+              child: Container(color: tokens.bgSurface, child: child),
             ),
           ),
         ),
@@ -2060,7 +2169,7 @@ class _SashState extends State<_Sash> {
           duration: const Duration(milliseconds: 200),
           curve: VlMotion.decel,
           width: 10,
-          color: active ? t.primary.soft : t.bgActivity,
+          color: active ? t.primary.soft : t.bgTitlebar,
           alignment: Alignment.center,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 260),
@@ -2084,6 +2193,8 @@ class VlWorkbenchShell extends StatelessWidget {
     required this.isMobile,
     this.mobileDrawerOpen = false,
     this.mobileDrawerDisabled = false,
+    this.mobileDrawerCornerRadius = 0.0,
+    this.mobileBackProgress,
     this.onMobileDrawerChanged,
     this.dualMode = false,
     this.leftVisible = true,
@@ -2108,6 +2219,8 @@ class VlWorkbenchShell extends StatelessWidget {
   final bool isMobile;
   final bool mobileDrawerOpen;
   final bool mobileDrawerDisabled;
+  final double mobileDrawerCornerRadius;
+  final ValueListenable<double>? mobileBackProgress;
   final ValueChanged<bool>? onMobileDrawerChanged;
   final bool dualMode;
   final bool leftVisible;
@@ -2136,27 +2249,31 @@ class VlWorkbenchShell extends StatelessWidget {
       return VlPushDrawer(
         open: mobileDrawerOpen,
         disabled: mobileDrawerDisabled,
+        contentCornerRadius: mobileDrawerCornerRadius,
+        backProgress: mobileBackProgress,
         onOpenChanged: onMobileDrawerChanged ?? (_) {},
         drawer: mobileDrawer ?? const SizedBox.shrink(),
         overlay: mobileOverlay,
         child: Container(
           color: t.bgBase,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              ?titlebar,
-              Expanded(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [center, ?mobileDock],
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ?titlebar,
+                  Expanded(child: center),
+                ],
               ),
+              ?mobileDock,
             ],
           ),
         ),
       );
     }
 
+    final safePadding = MediaQuery.paddingOf(context);
     return Container(
       color: t.bgBase,
       child: Column(
@@ -2164,20 +2281,26 @@ class VlWorkbenchShell extends StatelessWidget {
         children: [
           ?titlebar,
           Expanded(
-            child: VlSplitPane(
-              activity: activity,
-              left: left,
-              center: center,
-              right: right,
-              leftVisible: leftVisible,
-              rightVisible: rightVisible,
-              leftWidth: leftWidth,
-              rightWidth: rightWidth,
-              dualMode: dualMode,
-              dualSideRatio: dualSideRatio,
-              onLeftWidthChanged: onLeftWidthChanged,
-              onRightWidthChanged: onRightWidthChanged,
-              onDualSideRatioChanged: onDualSideRatioChanged,
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: safePadding.left,
+                right: safePadding.right,
+              ),
+              child: VlSplitPane(
+                activity: activity,
+                left: left,
+                center: center,
+                right: right,
+                leftVisible: leftVisible,
+                rightVisible: rightVisible,
+                leftWidth: leftWidth,
+                rightWidth: rightWidth,
+                dualMode: dualMode,
+                dualSideRatio: dualSideRatio,
+                onLeftWidthChanged: onLeftWidthChanged,
+                onRightWidthChanged: onRightWidthChanged,
+                onDualSideRatioChanged: onDualSideRatioChanged,
+              ),
             ),
           ),
           ?statusbar,

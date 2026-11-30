@@ -638,14 +638,20 @@ ThemeData buildValanceMaterialTheme(VlThemeTokens tokens) {
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+      },
+    ),
     colorScheme: scheme,
     scaffoldBackgroundColor: tokens.bgBase,
     canvasColor: tokens.bgElevated,
     cardColor: tokens.bgSurface,
     dividerColor: tokens.dividerHairline,
     shadowColor: Colors.transparent,
-    splashFactory: NoSplash.splashFactory,
-    highlightColor: tokens.bgHover.withValues(alpha: 0.45),
+    splashFactory: InkRipple.splashFactory,
+    splashColor: tokens.primary.base.withValues(alpha: 0.18),
+    highlightColor: tokens.primary.base.withValues(alpha: 0.08),
     hoverColor: tokens.bgHover.withValues(alpha: 0.55),
     focusColor: tokens.primary.soft.withValues(alpha: 0.55),
     textSelectionTheme: TextSelectionThemeData(

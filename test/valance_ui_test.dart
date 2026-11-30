@@ -57,6 +57,16 @@ void main() {
       },
     );
 
+    test('secondary strategy applies to preset palettes', () {
+      final ctrl = VlThemeController();
+      ctrl.setPalette('valance');
+      final baseSecondary = ctrl.activePalette.secondaryHex;
+      ctrl.setSecondaryStrategy(MonetHarmonyMode.botanical);
+      expect(ctrl.paletteId, 'valance');
+      expect(ctrl.activePalette.secondaryHex, isNot(baseSecondary));
+      expect(ctrl.activePalette.harmonyMode, MonetHarmonyMode.botanical);
+    });
+
     test(
       'presets and monet generate distinct accessible ramps for light and dark',
       () {
@@ -468,53 +478,57 @@ void main() {
       },
     );
 
-    testWidgets('VlSpring preserves velocity on mid-flight retarget and converges', (
-      tester,
-    ) async {
-      final vsync = tester;
-      final spring = VlSpring(vsync, 0.0);
-      addTearDown(spring.dispose);
+    testWidgets(
+      'VlSpring preserves velocity on mid-flight retarget and converges',
+      (tester) async {
+        final vsync = tester;
+        final spring = VlSpring(vsync, 0.0);
+        addTearDown(spring.dispose);
 
-      spring.springTo(3.0, VlSprings.travel);
-      await tester.pump(const Duration(milliseconds: 16));
-      await tester.pump(const Duration(milliseconds: 64));
-      final midValue = spring.value;
-      final midVelocity = spring.velocity;
-      expect(midValue, greaterThan(0.1));
-      expect(midVelocity, greaterThan(0.5));
+        spring.springTo(3.0, VlSprings.travel);
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 64));
+        final midValue = spring.value;
+        final midVelocity = spring.velocity;
+        expect(midValue, greaterThan(0.1));
+        expect(midVelocity, greaterThan(0.5));
 
-      // Retarget mid-flight: must preserve momentum smoothly without zeroing position.
-      spring.springTo(2.0, VlSprings.travel);
-      expect(spring.value, closeTo(midValue, 1e-6));
+        // Retarget mid-flight: must preserve momentum smoothly without zeroing position.
+        spring.springTo(2.0, VlSprings.travel);
+        expect(spring.value, closeTo(midValue, 1e-6));
 
-      await tester.pumpAndSettle();
-      expect(spring.value, closeTo(2.0, 1e-3));
-      expect(spring.isAnimating, isFalse);
-    });
+        await tester.pumpAndSettle();
+        expect(spring.value, closeTo(2.0, 1e-3));
+        expect(spring.isAnimating, isFalse);
+      },
+    );
 
-    test('VlSheetSpring and vlRubberBand satisfy momentum & asymptotic bounds', () {
-      final launch = vlLaunchSheetSpring(300.0, 900.0, overshoots: true);
-      expect(launch.velocity, greaterThan(0.0));
-      expect(launch.ratio, lessThan(1.0));
+    test(
+      'VlSheetSpring and vlRubberBand satisfy momentum & asymptotic bounds',
+      () {
+        final launch = vlLaunchSheetSpring(300.0, 900.0, overshoots: true);
+        expect(launch.velocity, greaterThan(0.0));
+        expect(launch.ratio, lessThan(1.0));
 
-      final spring = VlSheetSpring(
-        from: 100.0,
-        to: 400.0,
-        velocity: launch.velocity,
-        ratio: launch.ratio,
-      );
-      expect(spring.x(0.0), closeTo(100.0, 1e-3));
-      expect(spring.x(0.05), greaterThan(100.0));
-      expect(spring.isDone(2.0), isTrue);
-      expect(spring.x(2.0), 400.0);
+        final spring = VlSheetSpring(
+          from: 100.0,
+          to: 400.0,
+          velocity: launch.velocity,
+          ratio: launch.ratio,
+        );
+        expect(spring.x(0.0), closeTo(100.0, 1e-3));
+        expect(spring.x(0.05), greaterThan(100.0));
+        expect(spring.isDone(2.0), isTrue);
+        expect(spring.x(2.0), 400.0);
 
-      final small = vlRubberBand(10.0, 42.0);
-      final huge = vlRubberBand(5000.0, 42.0);
-      expect(small, greaterThan(0.0));
-      expect(huge, greaterThan(small));
-      expect(huge, lessThan(42.0));
-      expect(vlRubberBand(-5000.0, 42.0), greaterThan(-42.0));
-    });
+        final small = vlRubberBand(10.0, 42.0);
+        final huge = vlRubberBand(5000.0, 42.0);
+        expect(small, greaterThan(0.0));
+        expect(huge, greaterThan(small));
+        expect(huge, lessThan(42.0));
+        expect(vlRubberBand(-5000.0, 42.0), greaterThan(-42.0));
+      },
+    );
 
     testWidgets(
       'VlSegmentedControl dragging past bounds commits to boundary option',
@@ -676,16 +690,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final halfBoxHeight =
-            tester.getSize(find.byKey(const ValueKey('sheet-fill-box'))).height;
+        final halfBoxHeight = tester
+            .getSize(find.byKey(const ValueKey('sheet-fill-box')))
+            .height;
         final handleCenter = tester.getCenter(find.text('新增自訂物質'));
         final gesture = await tester.startGesture(handleCenter);
         await gesture.moveBy(const Offset(0, -180));
         await tester.pump();
 
         // During upward drag, the child container itself grows beyond half height immediately
-        final midDragHeight =
-            tester.getSize(find.byKey(const ValueKey('sheet-fill-box'))).height;
+        final midDragHeight = tester
+            .getSize(find.byKey(const ValueKey('sheet-fill-box')))
+            .height;
         expect(midDragHeight, greaterThan(halfBoxHeight + 100));
 
         await gesture.up();
@@ -764,52 +780,53 @@ void main() {
       },
     );
 
-    testWidgets(
-      'VlPalettePicker hides preset and pride names and supports system accent Monet',
-      (tester) async {
-        final themeCtrl = VlThemeController();
-        themeCtrl.updateSystemAccentColor('#3366CC');
+    testWidgets('VlPalettePicker exposes system and custom palette entries', (
+      tester,
+    ) async {
+      final themeCtrl = VlThemeController();
+      themeCtrl.updateSystemAccentColor('#3366CC');
 
-        await tester.pumpWidget(
-          _wrapApp(
-            SingleChildScrollView(
-              child: VlPalettePicker(
-                themeController: themeCtrl,
-                locale: VlLocale.zhCN,
-                compact: true,
-              ),
+      await tester.pumpWidget(
+        _wrapApp(
+          SingleChildScrollView(
+            child: VlPalettePicker(
+              themeController: themeCtrl,
+              locale: VlLocale.zhCN,
+              compact: true,
             ),
           ),
-        );
-        await tester.pumpAndSettle();
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        expect(find.text('暖橙青碧'), findsNothing);
-        expect(find.text('Rainbow 彩虹'), findsNothing);
-        expect(find.text('Transgender 跨性别'), findsNothing);
-        expect(find.text('跟随系统强调色'), findsOneWidget);
+      expect(find.text('暖橙青碧'), findsNothing);
+      expect(find.text('Rainbow 彩虹'), findsNothing);
+      expect(find.text('Transgender 跨性别'), findsNothing);
+      expect(find.text('系统配色'), findsOneWidget);
+      expect(find.text('自定义配色'), findsOneWidget);
+      expect(find.text('副色策略'), findsOneWidget);
 
-        await tester.tap(find.text('跟随系统强调色'));
-        await tester.pumpAndSettle();
+      await tester.tap(find.text('系统配色'));
+      await tester.pumpAndSettle();
 
-        expect(themeCtrl.paletteId, 'monet');
-        expect(themeCtrl.monetFollowSystem, isTrue);
-        expect(themeCtrl.effectiveMonetSeed, '#3366CC');
+      expect(themeCtrl.paletteId, 'monet');
+      expect(themeCtrl.monetFollowSystem, isTrue);
+      expect(themeCtrl.effectiveMonetSeed, '#3366CC');
 
-        final expected = VlThemeTokens.resolve(
-          theme: themeCtrl.resolvedTheme,
-          accentScheme: themeCtrl.accentScheme,
-          paletteId: 'monet',
-          monetSeed: '#3366CC',
-          monetHarmony: themeCtrl.monetHarmony,
-        );
-        expect(themeCtrl.tokens.primary.base, expected.primary.base);
-        expect(themeCtrl.tokens.secondary.base, expected.secondary.base);
+      final expected = VlThemeTokens.resolve(
+        theme: themeCtrl.resolvedTheme,
+        accentScheme: themeCtrl.accentScheme,
+        paletteId: 'monet',
+        monetSeed: '#3366CC',
+        monetHarmony: themeCtrl.monetHarmony,
+      );
+      expect(themeCtrl.tokens.primary.base, expected.primary.base);
+      expect(themeCtrl.tokens.secondary.base, expected.secondary.base);
 
-        themeCtrl.setMonetSeed('#E35B69');
-        expect(themeCtrl.monetFollowSystem, isFalse);
-        expect(themeCtrl.effectiveMonetSeed, '#E35B69');
-      },
-    );
+      themeCtrl.setMonetSeed('#E35B69');
+      expect(themeCtrl.monetFollowSystem, isFalse);
+      expect(themeCtrl.effectiveMonetSeed, '#E35B69');
+    });
   });
 }
 

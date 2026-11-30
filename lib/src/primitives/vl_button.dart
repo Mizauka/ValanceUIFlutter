@@ -1,5 +1,6 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import '../icons/vl_icon.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
@@ -52,6 +53,7 @@ class _VlButtonState extends State<VlButton> {
   bool _hovering = false;
   bool _pressing = false;
   bool _focused = false;
+  Offset? _lastTapGlobalPosition;
 
   bool get _isDisabled =>
       widget.disabled ||
@@ -199,16 +201,29 @@ class _VlButtonState extends State<VlButton> {
       ],
     );
 
+    final Color rippleBase = switch (widget.variant) {
+      VlButtonVariant.primary => t.primary.ink,
+      VlButtonVariant.secondary =>
+        (widget.active || (!_isDisabled && _hovering))
+            ? t.secondary.ink
+            : t.secondary.base,
+      VlButtonVariant.danger =>
+        (widget.active || (!_isDisabled && _hovering))
+            ? t.danger.ink
+            : t.danger.base,
+      VlButtonVariant.neutral =>
+        widget.active ? t.primary.ink : t.primary.base,
+      VlButtonVariant.outline || VlButtonVariant.ghost => t.primary.base,
+    };
+
     Widget btn = AnimatedContainer(
       duration: VlMotion.morph,
       curve: VlMotion.standard,
+      clipBehavior: Clip.antiAlias,
       height: h,
       width: widget.shape == VlButtonShape.circle
           ? h
           : (widget.block ? double.infinity : null),
-      padding: widget.shape == VlButtonShape.circle
-          ? EdgeInsets.zero
-          : EdgeInsets.symmetric(horizontal: _hPad()),
       decoration: BoxDecoration(
         color: colors.bg,
         borderRadius: BorderRadius.circular(radius),
@@ -223,7 +238,38 @@ class _VlButtonState extends State<VlButton> {
             ? Border.all(color: colors.border!, width: 1)
             : null,
       ),
-      child: Center(widthFactor: widget.block ? null : 1.0, child: row),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          splashFactory: InkRipple.splashFactory,
+          splashColor: rippleBase.withValues(alpha: 0.20),
+          highlightColor: rippleBase.withValues(alpha: 0.08),
+          hoverColor: Colors.transparent,
+          focusColor: Colors.transparent,
+          borderRadius: BorderRadius.circular(radius),
+          onTapDown: _isDisabled
+              ? null
+              : (d) {
+                  _lastTapGlobalPosition = d.globalPosition;
+                  setState(() => _pressing = true);
+                },
+          onTapCancel: () => setState(() => _pressing = false),
+          onTap: _isDisabled
+              ? null
+              : () {
+                  final pos = _lastTapGlobalPosition;
+                  if (pos != null) widget.onPressedWithOrigin?.call(pos);
+                  widget.onPressed?.call();
+                  if (mounted && _pressing) setState(() => _pressing = false);
+                },
+          child: Padding(
+            padding: widget.shape == VlButtonShape.circle
+                ? EdgeInsets.zero
+                : EdgeInsets.symmetric(horizontal: _hPad()),
+            child: Center(widthFactor: widget.block ? null : 1.0, child: row),
+          ),
+        ),
+      ),
     );
 
     if (_isDisabled) {
@@ -233,28 +279,18 @@ class _VlButtonState extends State<VlButton> {
     btn = MouseRegion(
       cursor:
           _isDisabled ? SystemMouseCursors.forbidden : SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovering = true),
+      onEnter: (e) {
+        if (e.kind == PointerDeviceKind.mouse) setState(() => _hovering = true);
+      },
       onExit: (_) => setState(() {
         _hovering = false;
         _pressing = false;
       }),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: _isDisabled ? null : (_) => setState(() => _pressing = true),
-        onTapCancel: () => setState(() => _pressing = false),
-        onTapUp: _isDisabled
-            ? null
-            : (details) {
-                widget.onPressedWithOrigin?.call(details.globalPosition);
-                widget.onPressed?.call();
-                if (mounted && _pressing) setState(() => _pressing = false);
-              },
-        child: Semantics(
-          button: true,
-          enabled: !_isDisabled,
-          label: widget.tooltip,
-          child: btn,
-        ),
+      child: Semantics(
+        button: true,
+        enabled: !_isDisabled,
+        label: widget.tooltip,
+        child: btn,
       ),
     );
 

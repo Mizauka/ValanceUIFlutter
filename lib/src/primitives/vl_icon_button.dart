@@ -1,5 +1,6 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import '../icons/vl_icon.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
@@ -47,6 +48,7 @@ class _VlIconButtonState extends State<VlIconButton> {
   bool _hovering = false;
   bool _pressing = false;
   bool _focused = false;
+  Offset? _lastTapGlobalPosition;
 
   bool get _isDisabled =>
       widget.disabled ||
@@ -106,14 +108,26 @@ class _VlIconButtonState extends State<VlIconButton> {
         !_isDisabled &&
         (widget.active || _pressing || (_hovering && widget.morphOnHover));
 
+    final radius = isCircle ? s / 2.0 : 0.0;
+    final bool isSolidAccent =
+        widget.active || (!_isDisabled && _hovering && widget.morphOnHover);
+    final Color rippleBase = isSolidAccent
+        ? colors.fg
+        : switch (widget.tone) {
+            VlIconButtonTone.secondary => t.secondary.base,
+            VlIconButtonTone.danger => t.danger.base,
+            VlIconButtonTone.primary ||
+            VlIconButtonTone.neutral => t.primary.base,
+          };
     Widget content = AnimatedContainer(
       duration: VlMotion.morph,
       curve: VlMotion.standard,
+      clipBehavior: Clip.antiAlias,
       width: s,
       height: s,
       decoration: BoxDecoration(
         color: colors.bg,
-        borderRadius: BorderRadius.circular(isCircle ? s / 2.0 : 0.0),
+        borderRadius: BorderRadius.circular(radius),
         border: _focused && !_isDisabled
             ? Border.all(
                 color: colors.bg == t.primary.base || colors.bg == t.secondary.base
@@ -123,22 +137,48 @@ class _VlIconButtonState extends State<VlIconButton> {
               )
             : null,
       ),
-      child: Center(
-        child: TweenAnimationBuilder<Color?>(
-          tween: ColorTween(end: colors.fg),
-          duration: VlMotion.morph,
-          curve: VlMotion.standard,
-          builder: (context, animatedFg, _) {
-            final fg = animatedFg ?? colors.fg;
-            return widget.child != null
-                ? IconTheme.merge(
-                    data: IconThemeData(color: fg, size: _iconSize()),
-                    child: widget.child!,
-                  )
-                : (widget.icon != null
-                    ? VlIcon(widget.icon!, size: _iconSize(), color: fg)
-                    : const SizedBox.shrink());
-          },
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          splashFactory: InkRipple.splashFactory,
+          splashColor: rippleBase.withValues(alpha: 0.20),
+          highlightColor: rippleBase.withValues(alpha: 0.08),
+          hoverColor: Colors.transparent,
+          focusColor: Colors.transparent,
+          borderRadius: BorderRadius.circular(radius),
+          onTapDown: _isDisabled
+              ? null
+              : (d) {
+                  _lastTapGlobalPosition = d.globalPosition;
+                  setState(() => _pressing = true);
+                },
+          onTapCancel: () => setState(() => _pressing = false),
+          onTap: _isDisabled
+              ? null
+              : () {
+                  if (mounted && _pressing) setState(() => _pressing = false);
+                  final pos = _lastTapGlobalPosition;
+                  if (pos != null) widget.onPressedWithOrigin?.call(pos);
+                  widget.onPressed?.call();
+                },
+          child: Center(
+            child: TweenAnimationBuilder<Color?>(
+              tween: ColorTween(end: colors.fg),
+              duration: VlMotion.morph,
+              curve: VlMotion.standard,
+              builder: (context, animatedFg, _) {
+                final fg = animatedFg ?? colors.fg;
+                return widget.child != null
+                    ? IconTheme.merge(
+                        data: IconThemeData(color: fg, size: _iconSize()),
+                        child: widget.child!,
+                      )
+                    : (widget.icon != null
+                        ? VlIcon(widget.icon!, size: _iconSize(), color: fg)
+                        : const SizedBox.shrink());
+              },
+            ),
+          ),
         ),
       ),
     );
@@ -150,28 +190,18 @@ class _VlIconButtonState extends State<VlIconButton> {
     final button = MouseRegion(
       cursor:
           _isDisabled ? SystemMouseCursors.forbidden : SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovering = true),
+      onEnter: (e) {
+        if (e.kind == PointerDeviceKind.mouse) setState(() => _hovering = true);
+      },
       onExit: (_) => setState(() {
         _hovering = false;
         _pressing = false;
       }),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: _isDisabled ? null : (_) => setState(() => _pressing = true),
-        onTapCancel: () => setState(() => _pressing = false),
-        onTapUp: _isDisabled
-            ? null
-            : (details) {
-                setState(() => _pressing = false);
-                widget.onPressedWithOrigin?.call(details.globalPosition);
-                widget.onPressed?.call();
-              },
-        child: Semantics(
-          button: true,
-          enabled: !_isDisabled,
-          label: widget.tooltip,
-          child: content,
-        ),
+      child: Semantics(
+        button: true,
+        enabled: !_isDisabled,
+        label: widget.tooltip,
+        child: content,
       ),
     );
 

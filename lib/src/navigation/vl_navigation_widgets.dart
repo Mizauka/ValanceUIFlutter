@@ -5,7 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../icons/vl_icon.dart';
-import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
+import '../layout/vl_layout_widgets.dart'
+    show VlGestureIgnoreZone, VlScrollArea;
 import '../overlays/vl_dock_sheet.dart' show VlDockSheetNavBridge;
 import '../primitives/vl_focusable.dart';
 import '../theme/motion.dart';
@@ -34,6 +35,7 @@ class VlTitleBar extends StatelessWidget {
     this.center,
     this.right,
     this.rightPadding,
+    this.transparent = false,
   });
 
   final VlTitleBarMode mode;
@@ -53,31 +55,32 @@ class VlTitleBar extends StatelessWidget {
   final Widget? center;
   final Widget? right;
   final double? rightPadding;
+  final bool transparent;
 
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
-    final safeTop = mode == VlTitleBarMode.mobile
-        ? MediaQuery.paddingOf(context).top
-        : 0.0;
+    final safePadding = MediaQuery.paddingOf(context);
+    final safeTop = safePadding.top;
     final barH =
-        (mode == VlTitleBarMode.mobile ? scale.titlebarHeight : 42.0) + safeTop;
-    final btnSize = mode == VlTitleBarMode.mobile
-        ? scale.titlebarBtnSize
-        : 28.0;
-    final iconSize = mode == VlTitleBarMode.mobile
-        ? scale.titlebarIconSize
-        : 15.0;
+        (mode == VlTitleBarMode.mobile
+            ? scale.rowHeight + scale.panePad * 2
+            : 42.0) +
+        safeTop;
+    final btnSize = mode == VlTitleBarMode.mobile ? scale.rowHeight : 28.0;
+    final iconSize = mode == VlTitleBarMode.mobile ? 18.0 : 15.0;
 
-    return Container(
+    return AnimatedContainer(
+      duration: VlMotion.fast,
+      curve: VlMotion.standard,
       height: barH,
       padding: EdgeInsets.only(
         top: safeTop,
-        left: scale.panePad,
-        right: rightPadding ?? scale.panePad,
+        left: scale.panePad + safePadding.left,
+        right: (rightPadding ?? scale.panePad) + safePadding.right,
       ),
-      color: t.bgTitlebar,
+      color: transparent ? t.bgTitlebar.withValues(alpha: 0) : t.bgTitlebar,
       child: Row(
         children: [
           if (left != null)
@@ -141,57 +144,71 @@ class VlTitleBar extends StatelessWidget {
             ),
           const SizedBox(width: 10),
           Expanded(
-            child: Center(
-              child:
-                  center ??
-                  (centerText != null
-                      ? Container(
-                          height: mode == VlTitleBarMode.mobile
-                              ? scale.titlebarPillHeight
-                              : 28,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: mode == VlTitleBarMode.mobile ? 16 : 14,
-                          ),
-                          decoration: ShapeDecoration(
-                            color: t.bgBase,
-                            shape: const StadiumBorder(),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: mode == VlTitleBarMode.mobile ? 8.5 : 7,
-                                height: mode == VlTitleBarMode.mobile ? 8.5 : 7,
-                                decoration: BoxDecoration(
-                                  color: centerActive
-                                      ? t.primary.base
-                                      : t.textMuted,
-                                  shape: BoxShape.circle,
+            child: mode == VlTitleBarMode.mobile
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child:
+                        center ??
+                        (centerText != null
+                            ? Text(
+                                centerText!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: t.textPrimary,
+                                  fontSize: scale.fontLg,
+                                  fontWeight: FontWeight.w800,
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  centerText!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: t.textSecondary,
-                                    fontSize: mode == VlTitleBarMode.mobile
-                                        ? scale.fontBase
-                                        : scale.fontMd,
-                                    fontWeight: FontWeight.w600,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
+                              )
+                            : const SizedBox.shrink()),
+                  )
+                : Center(
+                    child:
+                        center ??
+                        (centerText != null
+                            ? Container(
+                                height: 28,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
                                 ),
-                              ),
-                            ],
-                          ),
-                        )
-                      : const SizedBox.shrink()),
-            ),
+                                decoration: ShapeDecoration(
+                                  color: t.bgBase,
+                                  shape: const StadiumBorder(),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: BoxDecoration(
+                                        color: centerActive
+                                            ? t.primary.base
+                                            : t.textMuted,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      child: Text(
+                                        centerText!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: t.textSecondary,
+                                          fontSize: scale.fontMd,
+                                          fontWeight: FontWeight.w600,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : const SizedBox.shrink()),
+                  ),
           ),
           const SizedBox(width: 10),
           if (right != null)
@@ -268,32 +285,48 @@ class _TitleToggleButtonState extends State<_TitleToggleButton> {
         : (_hover || _pressing ? t.textPrimary : t.textSecondary);
     final round = widget.active || _pressing;
 
+    final radius = round ? widget.size / 2 : 0.0;
+    final rippleBase = widget.active
+        ? fg
+        : (widget.secondary ? t.secondary.base : t.primary.base);
+
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
+      onEnter: (e) {
+        if (e.kind == PointerDeviceKind.mouse) setState(() => _hover = true);
+      },
       onExit: (_) => setState(() {
         _hover = false;
         _pressing = false;
       }),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _pressing = true),
-        onTapCancel: () => setState(() => _pressing = false),
-        onTapUp: (_) {
-          setState(() => _pressing = false);
-          widget.onTap?.call();
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: VlMotion.decel,
-          width: widget.size,
-          height: widget.size,
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(round ? widget.size / 2 : 0),
-          ),
-          child: Center(
-            child: VlIcon(widget.icon, size: widget.iconSize, color: fg),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: VlMotion.decel,
+        clipBehavior: Clip.antiAlias,
+        width: widget.size,
+        height: widget.size,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(radius),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            splashFactory: InkRipple.splashFactory,
+            splashColor: rippleBase.withValues(alpha: 0.20),
+            highlightColor: rippleBase.withValues(alpha: 0.08),
+            hoverColor: Colors.transparent,
+            focusColor: Colors.transparent,
+            borderRadius: BorderRadius.circular(radius),
+            onTapDown: (_) => setState(() => _pressing = true),
+            onTapCancel: () => setState(() => _pressing = false),
+            onTap: () {
+              if (mounted && _pressing) setState(() => _pressing = false);
+              widget.onTap?.call();
+            },
+            child: Center(
+              child: VlIcon(widget.icon, size: widget.iconSize, color: fg),
+            ),
           ),
         ),
       ),
@@ -343,9 +376,11 @@ class VlActivityBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
-    final w = expanded ? 156.0 : scale.activityBarWidth;
     final btnSize = scale.activityBtnSize;
     final iconSize = scale.activityIconSize;
+    final w = expanded
+        ? 156.0
+        : math.max(scale.activityBarWidth, btnSize + 18.0);
 
     Widget buildTopColumn() => Column(
       mainAxisSize: MainAxisSize.min,
@@ -383,19 +418,41 @@ class VlActivityBar extends StatelessWidget {
       ],
     );
 
+    final mediaPad = mobile ? MediaQuery.paddingOf(context) : EdgeInsets.zero;
+    final padY = math.max(scale.activityPadY, 12.0);
+    final padX = expanded ? 8.0 : 0.0;
+
     return Container(
       width: w,
-      padding: EdgeInsets.symmetric(
-        vertical: scale.activityPadY,
-        horizontal: expanded ? 7 : 0,
-      ),
       color: t.bgActivity,
-      child: Column(
-        children: [
-          buildTopColumn(),
-          const Spacer(),
-          buildBottomColumn(),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) => VlScrollArea(
+          padding: EdgeInsets.fromLTRB(
+            padX,
+            padY + mediaPad.top,
+            padX,
+            padY + mediaPad.bottom,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: math.max(
+                0.0,
+                constraints.maxHeight -
+                    (padY * 2 + mediaPad.top + mediaPad.bottom),
+              ),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                buildTopColumn(),
+                if (bottomItems.isNotEmpty) ...[
+                  SizedBox(height: scale.activityGap),
+                  buildBottomColumn(),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -434,132 +491,152 @@ class _ActivityRailButtonState extends State<_ActivityRailButton> {
     final scale = context.vlScale;
     final bg = widget.isActive
         ? (widget.item.secondaryTone
-            ? (_hover ? t.secondary.hover : t.secondary.base)
-            : (_hover ? t.primary.hover : t.primary.base))
+              ? (_hover ? t.secondary.hover : t.secondary.base)
+              : (_hover ? t.primary.hover : t.primary.base))
         : ((_hover || _pressing) ? t.bgHover : t.bgHover.withValues(alpha: 0));
     final fg = widget.isActive
         ? (widget.item.secondaryTone ? t.secondary.ink : t.primary.ink)
         : ((_hover || _pressing) ? t.textPrimary : t.textSecondary);
     final round = widget.isActive || _pressing;
 
-    final stripOffsetX =
-        widget.expanded ? -7.0 : -((widget.railWidth - widget.btnSize) / 2);
-    final stripColor =
-        widget.item.secondaryTone ? t.secondary.base : t.primary.base;
+    final stripOffsetX = widget.expanded
+        ? -8.0
+        : -((widget.railWidth - widget.btnSize) / 2);
+    final stripColor = widget.item.secondaryTone
+        ? t.secondary.base
+        : t.primary.base;
+    final radius = BorderRadius.circular(round ? widget.btnSize / 2 : 0);
 
     return VlFocusable(
       onActivate: widget.onTap,
       builder: (context, focused) => MouseRegion(
         cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() {
-          _hover = false;
-          _pressing = false;
-        }),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (_) => setState(() => _pressing = true),
-          onTapCancel: () => setState(() => _pressing = false),
-          onTapUp: (_) {
-            setState(() => _pressing = false);
-            widget.onTap();
-          },
-          child: Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.centerLeft,
-            children: [
-              Positioned(
-                left: stripOffsetX,
-                top: (widget.btnSize - 22.0) / 2,
-                bottom: (widget.btnSize - 22.0) / 2,
-                child: IgnorePointer(
-                  child: Center(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      curve: VlMotion.decel,
-                      width: 3.5,
-                      height: widget.isActive ? 22.0 : 0.0,
-                      color: stripColor,
-                    ),
+        onEnter: (e) {
+          if (e.kind == PointerDeviceKind.touch) return;
+          if (!_hover) setState(() => _hover = true);
+        },
+        onExit: (_) {
+          if (_hover || _pressing) {
+            setState(() {
+              _hover = false;
+              _pressing = false;
+            });
+          }
+        },
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.centerLeft,
+          children: [
+            Positioned(
+              left: stripOffsetX,
+              top: (widget.btnSize - 22.0) / 2,
+              bottom: (widget.btnSize - 22.0) / 2,
+              child: IgnorePointer(
+                child: Center(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: VlMotion.decel,
+                    width: 3.5,
+                    height: widget.isActive ? 22.0 : 0.0,
+                    color: stripColor,
                   ),
                 ),
               ),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 240),
-                curve: VlMotion.decel,
-                width: widget.expanded ? double.infinity : widget.btnSize,
-                height: widget.btnSize,
-                padding: widget.expanded
-                    ? const EdgeInsets.symmetric(horizontal: 11)
-                    : EdgeInsets.zero,
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(
-                    round ? widget.btnSize / 2 : 0,
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: widget.expanded
-                      ? MainAxisAlignment.start
-                      : MainAxisAlignment.center,
-                  children: [
-                    VlIcon(widget.item.icon, size: widget.iconSize, color: fg),
-                    if (widget.expanded) ...[
-                      const SizedBox(width: 9),
-                      Expanded(
-                        child: Text(
-                          widget.item.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: fg,
-                            fontSize: scale.fontMd,
-                            fontWeight: FontWeight.w700,
+            ),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 240),
+              curve: VlMotion.decel,
+              width: widget.expanded ? double.infinity : widget.btnSize,
+              height: widget.btnSize,
+              decoration: BoxDecoration(color: bg, borderRadius: radius),
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: widget.onTap,
+                  onHighlightChanged: (v) {
+                    if (_pressing != v) setState(() => _pressing = v);
+                  },
+                  borderRadius: BorderRadius.circular(widget.btnSize / 2),
+                  splashFactory: InkRipple.splashFactory,
+                  splashColor: widget.isActive
+                      ? fg.withValues(alpha: 0.22)
+                      : stripColor.withValues(alpha: 0.20),
+                  highlightColor: widget.isActive
+                      ? fg.withValues(alpha: 0.10)
+                      : stripColor.withValues(alpha: 0.08),
+                  hoverColor: Colors.transparent,
+                  child: Padding(
+                    padding: widget.expanded
+                        ? const EdgeInsets.symmetric(horizontal: 11)
+                        : EdgeInsets.zero,
+                    child: Row(
+                      mainAxisAlignment: widget.expanded
+                          ? MainAxisAlignment.start
+                          : MainAxisAlignment.center,
+                      children: [
+                        VlIcon(
+                          widget.item.icon,
+                          size: widget.iconSize,
+                          color: fg,
+                        ),
+                        if (widget.expanded) ...[
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              widget.item.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: fg,
+                                fontSize: scale.fontMd,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    ],
-                  ],
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
-              if (widget.item.badge != null)
-                Positioned(
-                  top: -4,
-                  right: -6,
+            ),
+            if (widget.item.badge != null)
+              Positioned(
+                top: -4,
+                right: -6,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 1,
+                  ),
+                  decoration: ShapeDecoration(
+                    color: t.secondary.base,
+                    shape: const StadiumBorder(),
+                  ),
+                  child: Text(
+                    widget.item.badge!,
+                    style: TextStyle(
+                      color: t.secondary.ink,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            if (focused)
+              Positioned.fill(
+                child: IgnorePointer(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 1,
-                    ),
-                    decoration: ShapeDecoration(
-                      color: t.secondary.base,
-                      shape: const StadiumBorder(),
-                    ),
-                    child: Text(
-                      widget.item.badge!,
-                      style: TextStyle(
-                        color: t.secondary.ink,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: t.primary.base, width: 2),
+                      borderRadius: BorderRadius.circular(
+                        widget.expanded ? 0 : (round ? widget.btnSize / 2 : 0),
                       ),
                     ),
                   ),
                 ),
-              if (focused)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        border: Border.all(color: t.primary.base, width: 2),
-                        borderRadius: BorderRadius.circular(
-                          widget.expanded ? 0 : (round ? widget.btnSize / 2 : 0),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
@@ -592,6 +669,7 @@ class VlTabBar extends StatelessWidget {
     required this.onSelect,
     this.onClose,
     this.actions,
+    this.actionsRightPadding = 6.0,
     this.emptyText = '暂无打开的标签页',
   });
 
@@ -600,6 +678,7 @@ class VlTabBar extends StatelessWidget {
   final ValueChanged<String> onSelect;
   final ValueChanged<String>? onClose;
   final Widget? actions;
+  final double actionsRightPadding;
   final String emptyText;
 
   @override
@@ -628,31 +707,32 @@ class VlTabBar extends StatelessWidget {
                       ),
                     ),
                   )
-                : ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.only(bottom: 4),
-                    itemCount: tabs.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 2),
-                    itemBuilder: (_, i) {
-                      final tab = tabs[i];
-                      return _VlTabTile(
-                        tab: tab,
-                        active: tab.id == activeId,
-                        onSelect: () => onSelect(tab.id),
-                        onClose: (!tab.pinned && onClose != null)
-                            ? () => onClose!(tab.id)
-                            : null,
-                      );
-                    },
+                : VlScrollArea.scrollable(
+                    axis: Axis.horizontal,
+                    builder: (context, controller) => ListView.separated(
+                      controller: controller,
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.only(bottom: 4),
+                      itemCount: tabs.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 2),
+                      itemBuilder: (_, i) {
+                        final tab = tabs[i];
+                        return _VlTabTile(
+                          tab: tab,
+                          active: tab.id == activeId,
+                          onSelect: () => onSelect(tab.id),
+                          onClose: (!tab.pinned && onClose != null)
+                              ? () => onClose!(tab.id)
+                              : null,
+                        );
+                      },
+                    ),
                   ),
           ),
           if (actions != null)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              decoration: BoxDecoration(
-                color: t.bgSurface,
-                border: Border(left: BorderSide(color: t.dividerHairline)),
-              ),
+              padding: EdgeInsets.fromLTRB(6, 0, actionsRightPadding, 4),
+              color: t.bgSurface,
               alignment: Alignment.center,
               child: actions!,
             ),
@@ -687,12 +767,15 @@ class _VlTabTileState extends State<_VlTabTile> {
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
-    final accentColor =
-        widget.tab.secondaryTone ? t.secondary.base : t.primary.base;
-    final accentSoft =
-        widget.tab.secondaryTone ? t.secondary.soft : t.primary.soft;
-    final accentText =
-        widget.tab.secondaryTone ? t.secondary.text : t.primary.text;
+    final accentColor = widget.tab.secondaryTone
+        ? t.secondary.base
+        : t.primary.base;
+    final accentSoft = widget.tab.secondaryTone
+        ? t.secondary.soft
+        : t.primary.soft;
+    final accentText = widget.tab.secondaryTone
+        ? t.secondary.text
+        : t.primary.text;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -864,12 +947,14 @@ class VlBottomDock extends StatefulWidget {
     required this.activeId,
     required this.onSelect,
     this.embedded = false,
+    this.embeddedTrackColor,
   });
 
   final List<VlDockItem> items;
   final String activeId;
   final ValueChanged<String> onSelect;
   final bool embedded;
+  final Color? embeddedTrackColor;
 
   @override
   State<VlBottomDock> createState() => _VlBottomDockState();
@@ -903,8 +988,9 @@ class _VlBottomDockState extends State<VlBottomDock>
   VelocityTracker? _tracker;
 
   int get _lastIndex => math.max(0, widget.items.length - 1);
-  int get _activeIndex =>
-      widget.items.indexWhere((i) => i.id == widget.activeId).clamp(0, _lastIndex);
+  int get _activeIndex => widget.items
+      .indexWhere((i) => i.id == widget.activeId)
+      .clamp(0, _lastIndex);
 
   @override
   void initState() {
@@ -971,7 +1057,7 @@ class _VlBottomDockState extends State<VlBottomDock>
     final target = overshot
         ? 0.0
         : (0.09 * vlSaturate(v.abs() / 3.8) -
-            0.06 * vlSaturate(braking / 28.0));
+              0.06 * vlSaturate(braking / 28.0));
     if ((target - _jelly.target).abs() > 1e-4) {
       _jelly.springTo(target, VlSprings.jelly);
     }
@@ -1002,8 +1088,7 @@ class _VlBottomDockState extends State<VlBottomDock>
   }
 
   double _positionAtGlobal(Offset globalPosition) {
-    final trackBox =
-        _trackKey.currentContext?.findRenderObject() as RenderBox?;
+    final trackBox = _trackKey.currentContext?.findRenderObject() as RenderBox?;
     if (trackBox == null || !trackBox.hasSize || widget.items.isEmpty) {
       return _activeIndex.toDouble();
     }
@@ -1084,8 +1169,7 @@ class _VlBottomDockState extends State<VlBottomDock>
 
     var target = pressed ?? _activeIndex;
     var indexVel = 0.0;
-    final trackBox =
-        _trackKey.currentContext?.findRenderObject() as RenderBox?;
+    final trackBox = _trackKey.currentContext?.findRenderObject() as RenderBox?;
     if (trackBox != null && trackBox.hasSize && widget.items.isNotEmpty) {
       final innerW = math.max(1.0, trackBox.size.width - 12.0);
       final cellW = innerW / widget.items.length;
@@ -1096,8 +1180,7 @@ class _VlBottomDockState extends State<VlBottomDock>
         final fingerIdx = fingerPos.round().clamp(0, _lastIndex);
         target = fingerIdx;
         final outwardAtEdge =
-            (fingerIdx == 0 && vx < 0) ||
-            (fingerIdx == _lastIndex && vx > 0);
+            (fingerIdx == 0 && vx < 0) || (fingerIdx == _lastIndex && vx > 0);
         if (vx.abs() > 160 && !outwardAtEdge) {
           final lead = indexVel * 0.1; // FlClash 100ms fling projection
           target = (fingerPos + lead)
@@ -1106,10 +1189,9 @@ class _VlBottomDockState extends State<VlBottomDock>
               .clamp(0, _lastIndex);
         }
       } else if (commit && !wasDragging) {
-        final inside =
-            (Offset.zero & trackBox.size).inflate(20.0).contains(
-              trackBox.globalToLocal(globalPosition),
-            );
+        final inside = (Offset.zero & trackBox.size)
+            .inflate(20.0)
+            .contains(trackBox.globalToLocal(globalPosition));
         if (!inside) {
           target = _activeIndex;
           commit = false;
@@ -1125,11 +1207,7 @@ class _VlBottomDockState extends State<VlBottomDock>
         (finalIdx == _lastIndex && indexVel > 0);
     final settleVel = (wasOvershot || outwardAtEdge) ? 0.0 : indexVel;
     final settleSpring = wasOvershot ? VlSprings.edgeReturn : VlSprings.travel;
-    _pos.springTo(
-      finalIdx.toDouble(),
-      settleSpring,
-      velocity: settleVel,
-    );
+    _pos.springTo(finalIdx.toDouble(), settleSpring, velocity: settleVel);
     _followX.springTo(0.0, VlSprings.edgeReturn);
     _followY.springTo(0.0, VlSprings.edgeReturn);
     _swell.springTo(0.0, VlSprings.edgeReturn);
@@ -1175,16 +1253,22 @@ class _VlBottomDockState extends State<VlBottomDock>
               onPointerMove: _onPointerMove,
               onPointerUp: _onPointerUp,
               onPointerCancel: _onPointerCancel,
-              child: Container(
+              child: AnimatedContainer(
                 key: _trackKey,
+                duration: const Duration(milliseconds: 220),
+                curve: VlMotion.decel,
                 width: w,
                 height: h,
                 padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
-                  color: widget.embedded ? t.bgChip : t.bgActivity,
+                  color: widget.embedded
+                      ? (widget.embeddedTrackColor ?? t.bgElevated)
+                      : t.bgActivity,
                   borderRadius: BorderRadius.circular(h / 2),
                   border: Border.all(
-                    color: widget.embedded ? t.dividerHairline : t.dividerStrong,
+                    color: widget.embedded
+                        ? t.dividerHairline
+                        : t.dividerStrong,
                   ),
                 ),
                 clipBehavior: Clip.none,
@@ -1202,7 +1286,7 @@ class _VlBottomDockState extends State<VlBottomDock>
                         final left = _pos.value * cellW;
                         final color =
                             Color.lerp(t.primary.base, t.primary.hover, lift) ??
-                                t.primary.base;
+                            t.primary.base;
                         return Positioned(
                           left: left,
                           top: 0,
@@ -1235,11 +1319,8 @@ class _VlBottomDockState extends State<VlBottomDock>
                                 onActivate: () =>
                                     widget.onSelect(widget.items[i].id),
                                 builder: (context, focused) {
-                                  final overlap =
-                                      (1.0 - (_pos.value - i).abs()).clamp(
-                                        0.0,
-                                        1.0,
-                                      );
+                                  final overlap = (1.0 - (_pos.value - i).abs())
+                                      .clamp(0.0, 1.0);
                                   final colorT = Curves.easeInOut.transform(
                                     ((overlap - 0.15) / 0.70).clamp(0.0, 1.0),
                                   );
@@ -1276,11 +1357,11 @@ class _VlBottomDockState extends State<VlBottomDock>
                                                 top: -4,
                                                 right: -8,
                                                 child: Container(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                    horizontal: 4,
-                                                    vertical: 1,
-                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 4,
+                                                        vertical: 1,
+                                                      ),
                                                   decoration: ShapeDecoration(
                                                     color: t.secondary.base,
                                                     shape:
@@ -1366,11 +1447,17 @@ class VlStatusBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
+    final safePadding = MediaQuery.paddingOf(context);
+    final safeBottom = safePadding.bottom;
 
     return Container(
-      height: 26,
+      height: 26 + safeBottom,
       color: t.bgStatusbar,
-      padding: EdgeInsets.only(right: scale.panePad),
+      padding: EdgeInsets.only(
+        left: safePadding.left,
+        right: scale.panePad + safePadding.right,
+        bottom: safeBottom,
+      ),
       child: DefaultTextStyle.merge(
         style: TextStyle(
           color: t.textStatusbar,
@@ -1537,13 +1624,11 @@ class _VlTabsState extends State<VlTabs> with TickerProviderStateMixin {
   }
 
   void _collectCells() {
-    final trackBox =
-        _trackKey.currentContext?.findRenderObject() as RenderBox?;
+    final trackBox = _trackKey.currentContext?.findRenderObject() as RenderBox?;
     if (trackBox == null || !trackBox.hasSize) return;
     final next = <({double start, double width})>[];
     for (var i = 0; i < _tabKeys.length; i++) {
-      final box =
-          _tabKeys[i].currentContext?.findRenderObject() as RenderBox?;
+      final box = _tabKeys[i].currentContext?.findRenderObject() as RenderBox?;
       if (box == null || !box.hasSize) continue;
       final origin = trackBox.globalToLocal(box.localToGlobal(Offset.zero));
       next.add((start: origin.dx, width: box.size.width));
@@ -1607,8 +1692,7 @@ class _VlTabsState extends State<VlTabs> with TickerProviderStateMixin {
     if (_pointer != null || widget.items.isEmpty) return;
     _collectCells();
     if (_cells.isEmpty) return;
-    final trackBox =
-        _trackKey.currentContext?.findRenderObject() as RenderBox?;
+    final trackBox = _trackKey.currentContext?.findRenderObject() as RenderBox?;
     if (trackBox == null || !trackBox.hasSize) return;
     final localDx = trackBox.globalToLocal(e.position).dx;
     final idx = _cellIndexAtLocalX(localDx);
@@ -1633,8 +1717,7 @@ class _VlTabsState extends State<VlTabs> with TickerProviderStateMixin {
       if ((e.position.dx - _pressDownGlobal.dx).abs() < 8.0) return;
       _dragging = true;
     }
-    final trackBox =
-        _trackKey.currentContext?.findRenderObject() as RenderBox?;
+    final trackBox = _trackKey.currentContext?.findRenderObject() as RenderBox?;
     if (trackBox == null || !trackBox.hasSize) return;
     final localDx = trackBox.globalToLocal(e.position).dx;
     final idx = _cellIndexAtLocalX(localDx);
@@ -1660,8 +1743,7 @@ class _VlTabsState extends State<VlTabs> with TickerProviderStateMixin {
     _tracker = null;
 
     var target = pressed;
-    final trackBox =
-        _trackKey.currentContext?.findRenderObject() as RenderBox?;
+    final trackBox = _trackKey.currentContext?.findRenderObject() as RenderBox?;
     var inside = true;
     if (trackBox != null && trackBox.hasSize && _cells.isNotEmpty) {
       inside = (Offset.zero & trackBox.size)
@@ -1678,10 +1760,9 @@ class _VlTabsState extends State<VlTabs> with TickerProviderStateMixin {
         if ((projected - (_cells[pressed].start + _cells[pressed].width / 2))
                 .abs() >
             avgW * 0.35) {
-          target = _cellIndexAtLocalX(projected).clamp(
-            math.max(0, pressed - 1),
-            math.min(_lastIndex, pressed + 1),
-          );
+          target = _cellIndexAtLocalX(
+            projected,
+          ).clamp(math.max(0, pressed - 1), math.min(_lastIndex, pressed + 1));
         }
       }
     }

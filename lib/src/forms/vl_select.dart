@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../icons/vl_icon.dart';
+import '../layout/vl_layout_widgets.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import 'vl_input_and_textarea.dart';
@@ -251,30 +252,34 @@ class _VlSelectState<T> extends State<VlSelect<T>>
                       } else if (filtered.length > 40) {
                         listBody = SizedBox(
                           height: maxListH,
-                          child: ListView.builder(
-                            padding: const EdgeInsets.all(5),
-                            itemCount: filtered.length,
-                            itemBuilder: (_, i) {
-                              final opt = filtered[i];
-                              return _SelectOptionTile(
-                                label: opt.label,
-                                description: opt.description,
-                                icon: opt.icon,
-                                badge: opt.badge,
-                                selected: opt.value == widget.value,
-                                disabled: opt.disabled,
-                                onTap: () {
-                                  widget.onChanged(opt.value);
-                                  _close();
-                                },
-                              );
-                            },
+                          child: VlScrollArea.scrollable(
+                            builder: (_, controller) => ListView.builder(
+                              controller: controller,
+                              primary: false,
+                              padding: const EdgeInsets.all(5),
+                              itemCount: filtered.length,
+                              itemBuilder: (_, i) {
+                                final opt = filtered[i];
+                                return _SelectOptionTile(
+                                  label: opt.label,
+                                  description: opt.description,
+                                  icon: opt.icon,
+                                  badge: opt.badge,
+                                  selected: opt.value == widget.value,
+                                  disabled: opt.disabled,
+                                  onTap: () {
+                                    widget.onChanged(opt.value);
+                                    _close();
+                                  },
+                                );
+                              },
+                            ),
                           ),
                         );
                       } else {
                         listBody = ConstrainedBox(
                           constraints: BoxConstraints(maxHeight: maxListH),
-                          child: SingleChildScrollView(
+                          child: VlScrollArea(
                             padding: const EdgeInsets.all(5),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,

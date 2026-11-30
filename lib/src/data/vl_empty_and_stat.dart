@@ -48,9 +48,10 @@ class VlEmptyState extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 12 : 22,
-        vertical: compact ? 24 : 36,
+        vertical: compact ? 12 : 36,
       ),
       child: Center(
+        heightFactor: compact ? 1.0 : null,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -62,7 +63,7 @@ class VlEmptyState extends StatelessWidget {
               morphDuration: const Duration(milliseconds: 720),
               tone: tone,
               variant: VlShapeVariant.soft,
-              size: compact ? 56 : 68,
+              size: compact ? 48 : 68,
               interactive: true,
               // The Vue cascade paints nested descendant paths with the
               // outer soft tone, so the inner mark reads as a same-tone glyph

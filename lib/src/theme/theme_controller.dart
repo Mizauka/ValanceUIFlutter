@@ -1,16 +1,15 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+
 import 'color_engine.dart';
 import 'motion.dart';
 import 'valance_theme.dart';
 
-typedef VlRippleCommit = void Function(
-  Offset? origin,
-  VoidCallback commit,
-);
+typedef VlRippleCommit = void Function(Offset? origin, VoidCallback commit);
 
 /// Manages light/dark/system theme preference, accent swap, palette preset,
 /// Monet dynamic seed & harmony mode, and circular reveal transitions.
@@ -22,12 +21,12 @@ class VlThemeController extends ChangeNotifier {
     String defaultMonetSeed = '#FA871E',
     MonetHarmonyMode defaultMonetHarmony = MonetHarmonyMode.counterpoint,
     bool defaultMonetFollowSystem = false,
-  })  : _themePreference = defaultTheme,
-        _accentScheme = defaultAccent,
-        _paletteId = defaultPalette,
-        _monetSeed = normalizeHex(defaultMonetSeed),
-        _monetHarmony = defaultMonetHarmony,
-        _monetFollowSystem = defaultMonetFollowSystem;
+  }) : _themePreference = defaultTheme,
+       _accentScheme = defaultAccent,
+       _paletteId = defaultPalette,
+       _monetSeed = normalizeHex(defaultMonetSeed),
+       _monetHarmony = defaultMonetHarmony,
+       _monetFollowSystem = defaultMonetFollowSystem;
 
   VlThemePreference _themePreference;
   VlAccentScheme _accentScheme;
@@ -49,30 +48,34 @@ class VlThemeController extends ChangeNotifier {
   String? get systemAccentHex => _systemAccentHex;
   String get effectiveMonetSeed =>
       (_monetFollowSystem && _systemAccentHex != null)
-          ? _systemAccentHex!
-          : _monetSeed;
+      ? _systemAccentHex!
+      : _monetSeed;
 
   VlResolvedTheme get resolvedTheme {
-    if (_themePreference == VlThemePreference.dark) return VlResolvedTheme.dark;
-    if (_themePreference == VlThemePreference.light) return VlResolvedTheme.light;
+    if (_themePreference == VlThemePreference.dark) {
+      return VlResolvedTheme.dark;
+    }
+    if (_themePreference == VlThemePreference.light) {
+      return VlResolvedTheme.light;
+    }
     return _platformBrightness == Brightness.dark
         ? VlResolvedTheme.dark
         : VlResolvedTheme.light;
   }
 
   PaletteDefinition get activePalette => getPaletteById(
-        _paletteId,
-        monetSeed: effectiveMonetSeed,
-        monetHarmonyOrShift: _monetHarmony,
-      );
+    _paletteId,
+    monetSeed: effectiveMonetSeed,
+    monetHarmonyOrShift: _monetHarmony,
+  );
 
   VlThemeTokens get tokens => VlThemeTokens.resolve(
-        theme: resolvedTheme,
-        accentScheme: _accentScheme,
-        paletteId: _paletteId,
-        monetSeed: effectiveMonetSeed,
-        monetHarmony: _monetHarmony,
-      );
+    theme: resolvedTheme,
+    accentScheme: _accentScheme,
+    paletteId: _paletteId,
+    monetSeed: effectiveMonetSeed,
+    monetHarmony: _monetHarmony,
+  );
 
   ThemeData get materialTheme => buildValanceMaterialTheme(tokens);
 
@@ -96,6 +99,17 @@ class VlThemeController extends ChangeNotifier {
     _platformBrightness = brightness;
     if (_themePreference == VlThemePreference.system) {
       notifyListeners();
+    }
+  }
+
+  /// Runs an arbitrary UI mutation behind the same circular reveal used by
+  /// theme switches. Used by language selection.
+  void runRipple(Offset? origin, VoidCallback mutate) {
+    final handler = _rippleHandler;
+    if (handler != null && origin != null) {
+      handler(origin, mutate);
+    } else {
+      mutate();
     }
   }
 
@@ -158,11 +172,7 @@ class VlThemeController extends ChangeNotifier {
     });
   }
 
-  void setMonetSeed(
-    String hex, {
-    MonetHarmonyMode? harmony,
-    Offset? origin,
-  }) {
+  void setMonetSeed(String hex, {MonetHarmonyMode? harmony, Offset? origin}) {
     final clean = normalizeHex(hex);
     final nextHarmony = harmony ?? _monetHarmony;
     _runWithRipple(origin, () {
@@ -197,6 +207,15 @@ class VlThemeController extends ChangeNotifier {
     _runWithRipple(origin, () {
       _monetHarmony = mode;
       _paletteId = 'monet';
+    });
+  }
+
+  /// Changes the secondary pairing strategy without forcing the Monet palette,
+  /// so standard and Pride presets can use the same three rules.
+  void setSecondaryStrategy(MonetHarmonyMode mode, {Offset? origin}) {
+    if (_monetHarmony == mode) return;
+    _runWithRipple(origin, () {
+      _monetHarmony = mode;
     });
   }
 
@@ -250,14 +269,13 @@ class VlThemeRippleHostState extends State<VlThemeRippleHost>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _rippleCtrl = AnimationController(
-      vsync: this,
-      duration: VlMotion.rippleDuration,
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed) {
-          _clearSnapshot();
-        }
-      });
+    _rippleCtrl =
+        AnimationController(vsync: this, duration: VlMotion.rippleDuration)
+          ..addStatusListener((status) {
+            if (status == AnimationStatus.completed) {
+              _clearSnapshot();
+            }
+          });
     widget.controller.attachRippleHandler(_handleRippleCommit);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -309,7 +327,8 @@ class VlThemeRippleHostState extends State<VlThemeRippleHost>
   }
 
   void _handleRippleCommit(Offset? origin, VoidCallback commit) {
-    if (MediaQuery.maybeDisableAnimationsOf(context) == true || origin == null) {
+    if (MediaQuery.maybeDisableAnimationsOf(context) == true ||
+        origin == null) {
       commit();
       return;
     }
@@ -392,13 +411,12 @@ class _VlThemeRippleLayer extends SingleChildRenderObjectWidget {
   final Animation<double> progress;
 
   @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderVlThemeRipple(
-        snapshot: snapshot,
-        snapshotSize: snapshotSize,
-        origin: origin,
-        progress: progress,
-      );
+  RenderObject createRenderObject(BuildContext context) => _RenderVlThemeRipple(
+    snapshot: snapshot,
+    snapshotSize: snapshotSize,
+    origin: origin,
+    progress: progress,
+  );
 
   @override
   void updateRenderObject(
@@ -498,7 +516,9 @@ class _RenderVlThemeRipple extends RenderProxyBox {
     final masked = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(rect)
-      ..addOval(Rect.fromCircle(center: offset + origin, radius: currentRadius));
+      ..addOval(
+        Rect.fromCircle(center: offset + origin, radius: currentRadius),
+      );
 
     context.canvas
       ..save()

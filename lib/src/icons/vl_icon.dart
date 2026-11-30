@@ -322,8 +322,11 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
     VlIconNode.path('M4 8.5L8 12.5L12 8.5', strokeWidth: 1.45),
   ],
   'reset': const [
-    VlIconNode.path('M12.5 8A4.5 4.5 0 1 1 11.2 4.8'),
-    VlIconNode.path('M11.5 2V5.2H8.3'),
+    VlIconNode.path('M2.5 5.5V2.5H5.5'),
+    VlIconNode.path('M10.5 2.5H13.5V5.5'),
+    VlIconNode.path('M13.5 10.5V13.5H10.5'),
+    VlIconNode.path('M5.5 13.5H2.5V10.5'),
+    VlIconNode.circle(8, 8, 1.5),
   ],
   'refresh': const [
     VlIconNode.path('M12.5 8A4.5 4.5 0 1 1 11.2 4.8'),

@@ -40,41 +40,6 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
     '#E06388',
   ];
 
-  late TextEditingController _hexCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _hexCtrl = TextEditingController(
-      text: widget.themeController.effectiveMonetSeed,
-    );
-    widget.themeController.addListener(_syncHexFromController);
-  }
-
-  @override
-  void didUpdateWidget(covariant VlPalettePicker oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.themeController != widget.themeController) {
-      oldWidget.themeController.removeListener(_syncHexFromController);
-      widget.themeController.addListener(_syncHexFromController);
-    }
-    _syncHexFromController();
-  }
-
-  void _syncHexFromController() {
-    final next = widget.themeController.effectiveMonetSeed;
-    if (_hexCtrl.text != next) {
-      _hexCtrl.text = next;
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.themeController.removeListener(_syncHexFromController);
-    _hexCtrl.dispose();
-    super.dispose();
-  }
-
   Future<void> _openSeedDialog(VlThemeController ctrl) async {
     final msgs = kVlMessages[widget.locale]!;
     final draft = TextEditingController(text: ctrl.effectiveMonetSeed);
@@ -139,24 +104,15 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
         ],
       ),
     );
+    // The input remains mounted for the dialog's reverse transition after
+    // showVlDialog's future completes. Disposing immediately lets the closing
+    // dialog touch a disposed TextEditingController.
+    await Future<void>.delayed(const Duration(milliseconds: 400));
     draft.dispose();
-  }
-
-  void _applyHex() {
-    final clean = _hexCtrl.text.trim();
-    if (RegExp(r'^#?[0-9a-fA-F]{3,6}$').hasMatch(clean)) {
-      final norm = normalizeHex(clean);
-      _hexCtrl.text = norm;
-      widget.themeController.setMonetSeed(norm);
-    } else {
-      _hexCtrl.text = widget.themeController.monetSeed;
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final t = context.vl;
-    final scale = context.vlScale;
     final msgs = kVlMessages[widget.locale]!;
 
     return ListenableBuilder(
@@ -171,337 +127,38 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
             _SectionHeader(title: msgs.standardTitle),
             const SizedBox(height: 8),
             _buildPaletteGrid(
-              palettes: kStandardPalettes,
+              palettes: [
+                for (final p in kStandardPalettes)
+                  getPaletteById(p.id, monetHarmonyOrShift: ctrl.monetHarmony),
+              ],
               activeId: ctrl.paletteId,
               msgs: msgs,
               isPride: false,
+              columns: 2,
               onSelect: (id, origin) => ctrl.setPalette(id, origin: origin),
             ),
-            if (widget.showMonet) ...[
-              const SizedBox(height: 14),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  Text(
-                    msgs.monetTitle,
-                    style: TextStyle(
-                      color: t.textPrimary,
-                      fontSize: scale.fontSm,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      _HoverTapTarget(
-                        onTapUp: (d) => ctrl.setMonetFollowSystem(
-                          !(ctrl.paletteId == 'monet' && ctrl.monetFollowSystem),
-                          origin: d.globalPosition,
-                        ),
-                        builder: (hover) {
-                          final active =
-                              ctrl.paletteId == 'monet' && ctrl.monetFollowSystem;
-                          final sysHex = ctrl.systemAccentHex;
-                          return AnimatedContainer(
-                            duration: const Duration(milliseconds: 160),
-                            curve: VlMotion.decel,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: ShapeDecoration(
-                              color: active
-                                  ? t.primary.soft
-                                  : (hover ? t.bgHover : t.bgChip),
-                              shape: StadiumBorder(
-                                side: BorderSide(
-                                  color: active
-                                      ? t.primary.base
-                                      : Colors.transparent,
-                                ),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (sysHex != null) ...[
-                                  Container(
-                                    width: 8,
-                                    height: 8,
-                                    decoration: BoxDecoration(
-                                      color: hexToColor(sysHex),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: t.dividerStrong),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 5),
-                                ],
-                                Text(
-                                  msgs.monetFollowSystem,
-                                  style: TextStyle(
-                                    color: active
-                                        ? t.primary.text
-                                        : (hover
-                                            ? t.textPrimary
-                                            : t.textSecondary),
-                                    fontSize: scale.fontXs,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                      _HoverTapTarget(
-                        onTapUp: (d) =>
-                            ctrl.setPalette('monet', origin: d.globalPosition),
-                        builder: (hover) => AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          curve: VlMotion.decel,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: ShapeDecoration(
-                            color: ctrl.paletteId == 'monet'
-                                ? t.primary.base
-                                : (hover ? t.bgHover : t.bgChip),
-                            shape: const StadiumBorder(),
-                          ),
-                          child: Text(
-                            ctrl.paletteId == 'monet'
-                                ? msgs.monetActive
-                                : msgs.enableMonet,
-                            style: TextStyle(
-                              color: ctrl.paletteId == 'monet'
-                                  ? t.primary.ink
-                                  : (hover ? t.textPrimary : t.textSecondary),
-                              fontSize: scale.fontXs,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: t.bgSurface,
-                  border: Border.all(
-                    color: ctrl.paletteId == 'monet'
-                        ? t.primary.base
-                        : t.dividerHairline,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final seedChip = GestureDetector(
-                          onTap: () => _openSeedDialog(ctrl),
-                          child: Container(
-                            height: 32,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            color: t.bgChip,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                  Container(
-                                  width: 14,
-                                  height: 14,
-                                  decoration: BoxDecoration(
-                                    color: hexToColor(ctrl.effectiveMonetSeed),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: t.dividerStrong),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  msgs.seedLabel,
-                                  style: TextStyle(
-                                    color: t.textPrimary,
-                                    fontSize: scale.fontSm,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                        final hexInput = VlInput(
-                          controller: _hexCtrl,
-                          placeholder: '#FA871E',
-                          onSubmitted: (_) => _applyHex(),
-                        );
-                        final swatches = Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (var i = 0; i < _monetSwatches.length; i++) ...[
-                              if (i > 0) const SizedBox(width: 4),
-                              _HoverTapTarget(
-                                onTapUp: (d) => ctrl.setMonetSeed(
-                                  _monetSwatches[i],
-                                  origin: d.globalPosition,
-                                ),
-                                builder: (hover) => AnimatedContainer(
-                                  duration: const Duration(milliseconds: 160),
-                                  curve: VlMotion.decel,
-                                  width: 18,
-                                  height: 18,
-                                  decoration: BoxDecoration(
-                                    color: hexToColor(_monetSwatches[i]),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: !ctrl.monetFollowSystem &&
-                                              ctrl.monetSeed ==
-                                                  _monetSwatches[i]
-                                          ? t.textPrimary
-                                          : (hover
-                                                ? t.dividerStrong
-                                                : Colors.transparent),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        );
-                        if (constraints.maxWidth < 280) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                children: [
-                                  seedChip,
-                                  const SizedBox(width: 8),
-                                  Expanded(child: hexInput),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: swatches,
-                              ),
-                            ],
-                          );
-                        }
-                        return Row(
-                          children: [
-                            seedChip,
-                            const SizedBox(width: 8),
-                            Expanded(child: hexInput),
-                            const SizedBox(width: 8),
-                            swatches,
-                          ],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Text(
-                          msgs.harmonyLabel,
-                          style: TextStyle(
-                            color: t.textMuted,
-                            fontSize: scale.fontXs,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: t.bgSurface,
-                              border: Border.all(color: t.dividerHairline),
-                            ),
-                            child: Row(
-                              children: [
-                                for (
-                                  var i = 0;
-                                  i < kMonetHarmonyOptions.length;
-                                  i++
-                                ) ...[
-                                  if (i > 0)
-                                    Container(
-                                      width: 1,
-                                      height: 28,
-                                      color: t.dividerHairline,
-                                    ),
-                                  Expanded(
-                                    child: _HoverTapTarget(
-                                      onTapUp: (d) => ctrl.setMonetHarmony(
-                                        kMonetHarmonyOptions[i].id,
-                                        origin: d.globalPosition,
-                                      ),
-                                      builder: (hover) {
-                                        final selected =
-                                            ctrl.monetHarmony ==
-                                            kMonetHarmonyOptions[i].id;
-                                        return AnimatedContainer(
-                                          duration: const Duration(
-                                            milliseconds: 160,
-                                          ),
-                                          curve: VlMotion.decel,
-                                          height: 28,
-                                          alignment: Alignment.center,
-                                          color: selected
-                                              ? t.secondary.base
-                                              : (hover
-                                                    ? t.bgHover
-                                                    : Colors.transparent),
-                                          child: Text(
-                                            msgs
-                                                    .harmonies[kMonetHarmonyOptions[i]
-                                                        .id]
-                                                    ?.label ??
-                                                kMonetHarmonyOptions[i].label,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: selected
-                                                  ? t.secondary.ink
-                                                  : (hover
-                                                        ? t.textPrimary
-                                                        : t.textSecondary),
-                                              fontSize: scale.fontXs,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
+            const SizedBox(height: 8),
+            _buildSpecialCards(ctrl, msgs),
+            const SizedBox(height: 14),
+            _SectionHeader(title: msgs.secondaryStrategyTitle),
+            const SizedBox(height: 8),
+            _buildStrategyButtons(ctrl, msgs),
             if (widget.showPride) ...[
               const SizedBox(height: 14),
               _SectionHeader(title: msgs.prideTitle),
               const SizedBox(height: 8),
               _buildPaletteGrid(
-                palettes: kPridePalettes,
+                palettes: [
+                  for (final p in kPridePalettes)
+                    getPaletteById(
+                      p.id,
+                      monetHarmonyOrShift: ctrl.monetHarmony,
+                    ),
+                ],
                 activeId: ctrl.paletteId,
                 msgs: msgs,
                 isPride: true,
+                columns: 3,
                 onSelect: (id, origin) => ctrl.setPalette(id, origin: origin),
               ),
             ],
@@ -511,95 +168,235 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
     );
   }
 
+  Widget _buildSpecialCards(VlThemeController ctrl, VlMessages msgs) {
+    final t = context.vl;
+    final systemActive = ctrl.paletteId == 'monet' && ctrl.monetFollowSystem;
+    final customActive = ctrl.paletteId == 'monet' && !ctrl.monetFollowSystem;
+
+    Widget card({
+      required String keyName,
+      required String label,
+      required String icon,
+      required Color swatch,
+      required bool active,
+      required VoidCallback onTap,
+    }) {
+      return _HoverTapTarget(
+        onTapUp: (_) => onTap(),
+        builder: (hover) => AnimatedContainer(
+          key: ValueKey<String>(keyName),
+          duration: const Duration(milliseconds: 160),
+          curve: VlMotion.decel,
+          height: widget.compact ? 38 : 42,
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.compact ? 8 : 10,
+            vertical: widget.compact ? 4 : 6,
+          ),
+          decoration: BoxDecoration(
+            color: active ? t.primary.soft : (hover ? t.bgHover : t.bgElevated),
+            border: Border.all(
+              color: active
+                  ? t.primary.base
+                  : (hover ? t.dividerStrong : t.dividerHairline),
+            ),
+          ),
+          child: Row(
+            children: [
+              VlIcon(icon, size: 13, color: t.textSecondary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: t.textPrimary,
+                    fontSize: widget.compact ? 11 : 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              _Dot(swatch),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        Expanded(
+          child: card(
+            keyName: 'palette-system',
+            label: msgs.systemPaletteTitle,
+            icon: 'monitor',
+            swatch: hexToColor(ctrl.systemAccentHex ?? ctrl.effectiveMonetSeed),
+            active: systemActive,
+            onTap: () => ctrl.setMonetFollowSystem(true),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: card(
+            keyName: 'palette-custom',
+            label: msgs.customPaletteTitle,
+            icon: 'palette',
+            swatch: hexToColor(ctrl.effectiveMonetSeed),
+            active: customActive,
+            onTap: () => _openSeedDialog(ctrl),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStrategyButtons(VlThemeController ctrl, VlMessages msgs) {
+    return Row(
+      children: [
+        for (var i = 0; i < kMonetHarmonyOptions.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          Expanded(
+            child: VlButton(
+              size: VlButtonSize.md,
+              variant: ctrl.monetHarmony == kMonetHarmonyOptions[i].id
+                  ? VlButtonVariant.primary
+                  : VlButtonVariant.outline,
+              shape: VlButtonShape.morph,
+              block: true,
+              onPressedWithOrigin: (origin) => ctrl.setSecondaryStrategy(
+                kMonetHarmonyOptions[i].id,
+                origin: origin,
+              ),
+              child: Text(
+                msgs.harmonies[kMonetHarmonyOptions[i].id]?.label ??
+                    kMonetHarmonyOptions[i].label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildPaletteGrid({
     required List<PaletteDefinition> palettes,
     required String activeId,
     required VlMessages msgs,
     required bool isPride,
     required void Function(String id, Offset origin) onSelect,
+    int? columns,
   }) {
     final t = context.vl;
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cols = widget.compact || constraints.maxWidth < 460 ? 2 : 3;
-        final w = (constraints.maxWidth - (cols - 1) * 8) / cols;
+        // Keep the grid measurable even if a transient transition lays the
+        // panel out without a bounded width. An unbounded width previously
+        // let the Wrap collapse to one full-width card per row.
+        final width = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final cols = columns ?? (widget.compact || width < 460 ? 2 : 3);
 
-        return Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final pal in palettes)
-              Semantics(
-                label: msgs.palettes[pal.id]?.name ?? pal.name,
-                button: true,
-                selected: activeId == pal.id,
-                child: _HoverTapTarget(
-                  onTapUp: (d) => onSelect(pal.id, d.globalPosition),
-                  builder: (hover) => AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    curve: VlMotion.decel,
-                    width: w,
-                    height: isPride
-                        ? (widget.compact ? 40 : 44)
-                        : (widget.compact ? 38 : 42),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: widget.compact ? 8 : 10,
-                      vertical: widget.compact ? 4 : 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: activeId == pal.id
-                          ? t.primary.soft
-                          : (hover ? t.bgHover : t.bgElevated),
-                      border: Border.all(
-                        color: activeId == pal.id
-                            ? t.primary.base
-                            : (hover ? t.dividerStrong : t.dividerHairline),
-                      ),
-                    ),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        if (isPride)
-                          _FlagStrip(
-                            hexes: pal.swatches,
-                            width: widget.compact ? 40 : 48,
-                          )
-                        else
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 3,
-                                height: widget.compact ? 16 : 20,
-                                color: hexToColor(pal.primaryHex),
-                              ),
-                              SizedBox(width: widget.compact ? 6 : 8),
-                              _Dot(hexToColor(pal.primaryHex)),
-                              SizedBox(width: widget.compact ? 4 : 5),
-                              _Dot(hexToColor(pal.secondaryHex)),
-                              SizedBox(width: widget.compact ? 4 : 5),
-                              _Dot(
-                                hexToColor(pal.light.surfaces.base),
-                                border: t.dividerStrong,
-                              ),
-                            ],
-                          ),
-                        if (activeId == pal.id)
-                          Positioned(
-                            right: 0,
-                            child: VlIcon(
-                              'check',
-                              size: 12,
-                              color: t.primary.text,
-                            ),
-                          ),
-                      ],
-                    ),
+        Widget buildPalette(PaletteDefinition pal) {
+          return Semantics(
+            label: msgs.palettes[pal.id]?.name ?? pal.name,
+            button: true,
+            selected: activeId == pal.id,
+            child: _HoverTapTarget(
+              onTapUp: (d) => onSelect(pal.id, d.globalPosition),
+              builder: (hover) => AnimatedContainer(
+                key: ValueKey<String>('palette-${pal.id}'),
+                duration: const Duration(milliseconds: 160),
+                curve: VlMotion.decel,
+                height: isPride
+                    ? (widget.compact ? 40 : 44)
+                    : (widget.compact ? 38 : 42),
+                padding: EdgeInsets.symmetric(
+                  horizontal: widget.compact ? 8 : 10,
+                  vertical: widget.compact ? 4 : 6,
+                ),
+                decoration: BoxDecoration(
+                  color: activeId == pal.id
+                      ? t.primary.soft
+                      : (hover ? t.bgHover : t.bgElevated),
+                  border: Border.all(
+                    color: activeId == pal.id
+                        ? t.primary.base
+                        : (hover ? t.dividerStrong : t.dividerHairline),
                   ),
                 ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (isPride)
+                      _FlagStrip(
+                        hexes: pal.swatches,
+                        width: widget.compact ? 40 : 48,
+                      )
+                    else
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 3,
+                            height: widget.compact ? 16 : 20,
+                            color: hexToColor(pal.primaryHex),
+                          ),
+                          SizedBox(width: widget.compact ? 6 : 8),
+                          _Dot(hexToColor(pal.primaryHex)),
+                          SizedBox(width: widget.compact ? 4 : 5),
+                          _Dot(hexToColor(pal.secondaryHex)),
+                          SizedBox(width: widget.compact ? 4 : 5),
+                          _Dot(
+                            hexToColor(pal.light.surfaces.base),
+                            border: t.dividerStrong,
+                          ),
+                        ],
+                      ),
+                    if (activeId == pal.id)
+                      Positioned(
+                        right: 0,
+                        child: VlIcon('check', size: 12, color: t.primary.text),
+                      ),
+                  ],
+                ),
               ),
-          ],
+            ),
+          );
+        }
+
+        // Build explicit rows instead of a Wrap. A Wrap can collapse to one
+        // card per run for a single frame if a predictive-back transition
+        // reports a transient width; rows keep the column count stable.
+        final rows = <Widget>[];
+        for (var start = 0; start < palettes.length; start += cols) {
+          final cells = <Widget>[];
+          for (var column = 0; column < cols; column++) {
+            if (column > 0) cells.add(const SizedBox(width: 8));
+            final index = start + column;
+            cells.add(
+              Expanded(
+                child: index < palettes.length
+                    ? buildPalette(palettes[index])
+                    : const SizedBox.shrink(),
+              ),
+            );
+          }
+          if (rows.isNotEmpty) rows.add(const SizedBox(height: 8));
+          rows.add(
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: cells),
+          );
+        }
+
+        return SizedBox(
+          width: width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: rows,
+          ),
         );
       },
     );

@@ -1,8 +1,11 @@
 import 'dart:async' show unawaited;
 import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:material_ui/material_ui.dart';
+
 import '../icons/vl_icon.dart';
 import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
 import '../theme/motion.dart';
@@ -49,6 +52,8 @@ class VlDockSheet extends StatefulWidget {
     this.collapsePillText = '收起',
     this.halfRatio = 0.58,
     this.fullRatio = 0.88,
+    this.expandedBottomRadius = 0.0,
+    this.backProgress,
     this.navBar,
     required this.child,
   });
@@ -63,6 +68,11 @@ class VlDockSheet extends StatefulWidget {
   final String collapsePillText;
   final double halfRatio;
   final double fullRatio;
+  final double expandedBottomRadius;
+
+  /// Android predictive-back progress (0..1). Seeks the same height track as
+  /// the normal detent spring so the sheet follows the finger directly.
+  final ValueListenable<double>? backProgress;
   final Widget? navBar;
   final Widget child;
 
@@ -138,11 +148,45 @@ class _VlDockSheetState extends State<VlDockSheet>
   double _halfH = 420;
   double _fullH = 660;
 
+  // Predictive back seeks the real sheet height track (the same one used by
+  // the normal detent spring) rather than adding a separate translate/scale.
+  bool _backDriving = false;
+  double? _backBaseH;
+
   @override
   void initState() {
     super.initState();
     _ticker = createTicker(_onTick);
     _navMotion.addListener(_onNavMotionChanged);
+    widget.backProgress?.addListener(_onBackProgress);
+  }
+
+  void _onBackProgress() {
+    final progress = (widget.backProgress?.value ?? 0.0).clamp(0.0, 1.0);
+    if (widget.detent == VlDockDetent.docked) {
+      _backDriving = false;
+      _backBaseH = null;
+      return;
+    }
+    if (progress <= 0.0001) {
+      if (_backDriving && _backBaseH != null) {
+        _height.value = _backBaseH!;
+      }
+      _backDriving = false;
+      _backBaseH = null;
+      return;
+    }
+    if (_isDragging) return;
+    if (!_backDriving) {
+      _backDriving = true;
+      _backBaseH = _height.value;
+      _stopSpring();
+    }
+    final base = _backBaseH ?? _height.value;
+    _height.value = (base + (_dockedH - base) * progress).clamp(
+      _dockedH,
+      _fullH,
+    );
   }
 
   void _onNavMotionChanged() {
@@ -161,6 +205,7 @@ class _VlDockSheetState extends State<VlDockSheet>
 
   @override
   void dispose() {
+    widget.backProgress?.removeListener(_onBackProgress);
     _navMotion.removeListener(_onNavMotionChanged);
     _ticker.dispose();
     _navScaleSpring.dispose();
@@ -175,18 +220,13 @@ class _VlDockSheetState extends State<VlDockSheet>
     double dockedH,
     double halfH,
     double fullH,
-  ) =>
-      switch (detent) {
-        VlDockDetent.docked => dockedH,
-        VlDockDetent.half => halfH,
-        VlDockDetent.full => fullH,
-      };
+  ) => switch (detent) {
+    VlDockDetent.docked => dockedH,
+    VlDockDetent.half => halfH,
+    VlDockDetent.full => fullH,
+  };
 
-  void _settleTo(
-    double target, {
-    double? velocity,
-    required bool overshoots,
-  }) {
+  void _settleTo(double target, {double? velocity, required bool overshoots}) {
     final current = _height.value;
     final currentVel = (_spring != null && _ticker.isActive)
         ? _spring!.dx(_now - _start)
@@ -256,9 +296,17 @@ class _VlDockSheetState extends State<VlDockSheet>
   @override
   void didUpdateWidget(covariant VlDockSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.backProgress != widget.backProgress) {
+      oldWidget.backProgress?.removeListener(_onBackProgress);
+      widget.backProgress?.addListener(_onBackProgress);
+    }
     if (oldWidget.detent != VlDockDetent.docked &&
         widget.detent == VlDockDetent.docked) {
       _dismissKeyboard();
+    }
+    if (oldWidget.detent != widget.detent) {
+      _backDriving = false;
+      _backBaseH = null;
     }
     if (oldWidget.detent != widget.detent && _hasHeightInit && !_isDragging) {
       final nextTarget = _targetForDetent(
@@ -364,7 +412,9 @@ class _VlDockSheetState extends State<VlDockSheet>
         final floatingBottomLift = VlDockSheet.floatingSafeLift(safeBottom);
 
         final dockedH =
-            headerH + (hasNav ? navH + navFramePad : 0.0) + outerBorderW * 2;
+            headerH +
+            (hasNav ? navH + navFramePad * 2 : 0.0) +
+            outerBorderW * 2;
         final maxAllowedH = math.max(dockedH, hostH - safeBottom);
         final baseHalfH = math
             .max(dockedH + 120.0, (hostH * widget.halfRatio).roundToDouble())
@@ -381,7 +431,7 @@ class _VlDockSheetState extends State<VlDockSheet>
             .clamp(baseHalfH, maxAllowedH)
             .toDouble();
         final expandedNavBottomH =
-            (hasNav ? navH + navFramePad * 2 : 0.0) + safeBottom + outerBorderW;
+            (hasNav ? navH + safeBottom * 1.5 : 0.0) + outerBorderW;
         final expandedBodyIme = math.max(0.0, imeBottom - expandedNavBottomH);
         final fullH = imeBottom > 0
             ? math.max(baseFullH, maxAllowedH)
@@ -398,12 +448,16 @@ class _VlDockSheetState extends State<VlDockSheet>
         _halfH = halfH;
         _fullH = fullH;
 
-        final detentTarget =
-            _targetForDetent(widget.detent, dockedH, halfH, fullH);
+        final detentTarget = _targetForDetent(
+          widget.detent,
+          dockedH,
+          halfH,
+          fullH,
+        );
         if (!_hasHeightInit) {
           _hasHeightInit = true;
           _height.value = detentTarget;
-        } else if (!_isDragging) {
+        } else if (!_isDragging && !_backDriving) {
           if (_spring == null) {
             if ((_height.value - detentTarget).abs() > 0.5) {
               _height.value = detentTarget;
@@ -413,28 +467,24 @@ class _VlDockSheetState extends State<VlDockSheet>
           }
         }
 
-        final dockRadius =
-            hasNav ? navH / 2 + navFramePad + outerBorderW : 28.0;
+        final dockRadius = hasNav
+            ? navH / 2 + navFramePad + outerBorderW
+            : 28.0;
         final targetW = math.min(380.0, math.max(220.0, hostW - 24.0));
         final dockedInsetX = math.max(12.0, (hostW - targetW) / 2);
         final isExpanded = widget.detent != VlDockDetent.docked;
 
         final navWidget = hasNav
-            ? VlDockSheetNavBridge(
-                motion: _navMotion,
-                child: widget.navBar!,
-              )
+            ? VlDockSheetNavBridge(motion: _navMotion, child: widget.navBar!)
             : null;
 
         return AnimatedBuilder(
-          animation: Listenable.merge([
-            _height,
-            _handleHover,
-          ]),
+          animation: Listenable.merge([_height, _handleHover]),
           builder: (context, bodyChild) {
             final rawActiveH = _isDragging ? _dragRawH : _height.value;
-            final rubberDownOffset =
-                rawActiveH < dockedH ? (dockedH - rawActiveH) : 0.0;
+            final rubberDownOffset = rawActiveH < dockedH
+                ? (dockedH - rawActiveH)
+                : 0.0;
             final boxH = math.max(dockedH, rawActiveH);
 
             final span = math.max(1.0, fullH - dockedH);
@@ -447,17 +497,33 @@ class _VlDockSheetState extends State<VlDockSheet>
             final bottomOffset =
                 (1.0 - morphFactor) *
                 (scale.dockFloatingInset + floatingBottomLift);
-            final radius = (1.0 - morphFactor) * dockRadius;
-            final safePadBottom = morphFactor * safeBottom;
-            final navPadX =
-                hasNav ? navFramePad + morphFactor * dockedInsetX : 0.0;
-            final navTopPad = hasNav
-                ? math.min(math.max(0.0, boxH - dockedH), navFramePad * morphFactor)
+            final topRadius = (1.0 - morphFactor) * dockRadius;
+            final bottomRadius =
+                dockRadius +
+                (widget.expandedBottomRadius - dockRadius) * morphFactor;
+            // The card's 1px border is drawn inside its bounds; subtract it
+            // from the safe padding so the nav capsule lands exactly on the
+            // top edge of the gesture safe area, not one pixel above it.
+            final safePadBottom = math.max(
+              0.0,
+              morphFactor * safeBottom - outerBorderW * morphFactor,
+            );
+            final navPadX = hasNav
+                ? navFramePad + morphFactor * dockedInsetX
+                : 0.0;
+            // Expanded: the capsule sits directly on the gesture safe area
+            // (zero bottom margin) with half of the safe-area height above it.
+            // Docked: keep the balanced frame padding.
+            final navPadTop = hasNav
+                ? navFramePad + morphFactor * (safeBottom / 2 - navFramePad)
+                : 0.0;
+            final navPadBottom = hasNav
+                ? navFramePad * (1.0 - morphFactor)
                 : 0.0;
             final navBottomH =
                 bottomOffset +
                 safePadBottom +
-                (hasNav ? navH + navTopPad + navFramePad : 0.0) +
+                (hasNav ? navH + navPadTop + navPadBottom : 0.0) +
                 outerBorderW;
             final bodyKeyboardInset = math.max(0.0, imeBottom - navBottomH);
 
@@ -466,11 +532,20 @@ class _VlDockSheetState extends State<VlDockSheet>
 
             final cardBg =
                 Color.lerp(t.bgActivity, t.bgSurface, morphFactor) ??
-                    t.bgActivity;
-            final headerPadX =
-                18.0 + (scale.panePad - 18.0) * morphFactor;
+                t.bgActivity;
+            final headerPadX = 18.0 + (scale.panePad - 18.0) * morphFactor;
             final headerPadTop = 8.0 - 2.0 * morphFactor;
-            final isFlushBorder = radius <= 0.5;
+            final isFlushBorder = topRadius <= 0.5 && bottomRadius <= 0.5;
+            final isExpandedBottomRounded =
+                topRadius <= 0.5 && bottomRadius > 0.5;
+            final useNonUniformBorder =
+                isFlushBorder || isExpandedBottomRounded;
+            final effectiveBorderRadius = isFlushBorder
+                ? null
+                : BorderRadius.vertical(
+                    top: Radius.circular(topRadius.clamp(0.0, 200.0)),
+                    bottom: Radius.circular(bottomRadius.clamp(0.0, 200.0)),
+                  );
             final sideBorderColor =
                 Color.lerp(
                   t.dividerStrong,
@@ -483,10 +558,10 @@ class _VlDockSheetState extends State<VlDockSheet>
               padding: EdgeInsets.only(bottom: safePadBottom),
               decoration: BoxDecoration(
                 color: cardBg,
-                borderRadius: isFlushBorder
+                borderRadius: useNonUniformBorder
                     ? null
-                    : BorderRadius.circular(radius),
-                border: isFlushBorder
+                    : effectiveBorderRadius,
+                border: useNonUniformBorder
                     ? Border(
                         top: BorderSide(
                           color: t.dividerStrong,
@@ -505,355 +580,308 @@ class _VlDockSheetState extends State<VlDockSheet>
                           width: outerBorderW,
                         ),
                       )
-                    : Border.all(
-                        color: t.dividerStrong,
-                        width: outerBorderW,
-                      ),
+                    : Border.all(color: t.dividerStrong, width: outerBorderW),
               ),
-              clipBehavior: Clip.none,
+              clipBehavior: Clip.antiAlias,
               child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        MouseRegion(
-                          cursor: _isDragging
-                              ? SystemMouseCursors.grabbing
-                              : SystemMouseCursors.grab,
-                          onEnter: (_) => _handleHover.value = true,
-                          onExit: (_) => _handleHover.value = false,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _toggleHeaderDetent,
-                            onVerticalDragStart: (d) {
-                              _stopSpring();
-                              _navScaleSpring.jumpTo(1.0);
-                              _isDragging = true;
-                              _dragStartGlobalY = d.globalPosition.dy;
-                              _dragStartH = _height.value;
-                              _dragRawH = _height.value;
-                              setState(() {});
-                            },
-                            onVerticalDragUpdate: (d) {
-                              final dy = d.globalPosition.dy - _dragStartGlobalY;
-                              _dragRawH = _applyRubberBand(
-                                _dragStartH - dy,
-                                dockedH,
-                                fullH,
-                              );
-                              _height.value = _dragRawH;
-                            },
-                            onVerticalDragEnd: (d) {
-                              final finalH =
-                                  _dragRawH.clamp(dockedH, fullH + 42.0);
-                              final velH = -(d.primaryVelocity ?? 0.0);
-                              final next = _resolveTargetDetent(
-                                height: finalH,
-                                velocityHeight: velH,
-                                dockedH: dockedH,
-                                halfH: halfH,
-                                fullH: fullH,
-                              );
-                              _isDragging = false;
-                              _height.value = finalH;
-                              final nextTarget =
-                                  _targetForDetent(next, dockedH, halfH, fullH);
-                              _settleTo(
-                                nextTarget,
-                                velocity: velH,
-                                overshoots: false,
-                              );
-                              if (next == VlDockDetent.docked &&
-                                  widget.detent != VlDockDetent.docked) {
-                                _dismissKeyboard();
-                              }
-                              if (next != widget.detent) {
-                                widget.onDetentChanged(next);
-                              } else {
-                                setState(() {});
-                              }
-                            },
-                            onVerticalDragCancel: () {
-                              _isDragging = false;
-                              _settleTo(detentTarget, overshoots: false);
-                              setState(() {});
-                            },
-                            child: SizedBox(
-                              height: headerH,
-                              child: Stack(
-                                  children: [
-                                    Positioned(
-                                      top: 5,
-                                      left: 0,
-                                      right: 0,
-                                      child: Center(
-                                        child: AnimatedContainer(
-                                          duration:
-                                              const Duration(milliseconds: 220),
-                                          curve: VlMotion.decel,
-                                          width: handleActive
-                                              ? 64
-                                              : (hasNav ? 48 : 38),
-                                          height: handleActive ? 5 : 4,
-                                          decoration: BoxDecoration(
-                                            color: (handleActive || hasNav)
-                                                ? t.primary.base
-                                                : t.sashHandle,
-                                            borderRadius: BorderRadius.circular(
-                                              handleActive ? 0 : 2,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  MouseRegion(
+                    cursor: _isDragging
+                        ? SystemMouseCursors.grabbing
+                        : SystemMouseCursors.grab,
+                    onEnter: (_) => _handleHover.value = true,
+                    onExit: (_) => _handleHover.value = false,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _toggleHeaderDetent,
+                      onVerticalDragStart: (d) {
+                        _stopSpring();
+                        _navScaleSpring.jumpTo(1.0);
+                        _isDragging = true;
+                        _dragStartGlobalY = d.globalPosition.dy;
+                        _dragStartH = _height.value;
+                        _dragRawH = _height.value;
+                        setState(() {});
+                      },
+                      onVerticalDragUpdate: (d) {
+                        final dy = d.globalPosition.dy - _dragStartGlobalY;
+                        _dragRawH = _applyRubberBand(
+                          _dragStartH - dy,
+                          dockedH,
+                          fullH,
+                        );
+                        _height.value = _dragRawH;
+                      },
+                      onVerticalDragEnd: (d) {
+                        final finalH = _dragRawH.clamp(
+                          dockedH - 42.0,
+                          fullH + 42.0,
+                        );
+                        final velH = -(d.primaryVelocity ?? 0.0);
+                        final next = _resolveTargetDetent(
+                          height: finalH,
+                          velocityHeight: velH,
+                          dockedH: dockedH,
+                          halfH: halfH,
+                          fullH: fullH,
+                        );
+                        _isDragging = false;
+                        _height.value = finalH;
+                        final nextTarget = _targetForDetent(
+                          next,
+                          dockedH,
+                          halfH,
+                          fullH,
+                        );
+                        _settleTo(
+                          nextTarget,
+                          velocity: velH,
+                          overshoots: false,
+                        );
+                        if (next == VlDockDetent.docked &&
+                            widget.detent != VlDockDetent.docked) {
+                          _dismissKeyboard();
+                        }
+                        if (next != widget.detent) {
+                          widget.onDetentChanged(next);
+                        } else {
+                          setState(() {});
+                        }
+                      },
+                      onVerticalDragCancel: () {
+                        _isDragging = false;
+                        _settleTo(detentTarget, overshoots: false);
+                        setState(() {});
+                      },
+                      child: SizedBox(
+                        height: headerH,
+                        child: Stack(
+                          children: [
+                            Positioned(
+                              top: 5,
+                              left: 0,
+                              right: 0,
+                              child: Center(
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: VlMotion.decel,
+                                  width: handleActive ? 64 : (hasNav ? 48 : 38),
+                                  height: handleActive ? 5 : 4,
+                                  decoration: BoxDecoration(
+                                    color: (handleActive || hasNav)
+                                        ? t.primary.base
+                                        : t.sashHandle,
+                                    borderRadius: BorderRadius.circular(
+                                      handleActive ? 0 : 2,
                                     ),
-                                    Positioned.fill(
-                                      child: Padding(
-                                        padding: EdgeInsets.fromLTRB(
-                                          headerPadX,
-                                          headerPadTop,
-                                          headerPadX,
-                                          2,
-                                        ),
-                                        child: Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.center,
-                                          children: [
-                                            Expanded(
-                                              child: Row(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.center,
-                                                children: [
-                                                  AnimatedContainer(
-                                                    duration: VlMotion.normal,
-                                                    curve: VlMotion.decel,
-                                                    width: 28,
-                                                    height: 28,
-                                                    decoration: BoxDecoration(
-                                                      color: isExpanded
-                                                          ? t.secondary.base
-                                                          : t.primary.base,
-                                                      shape: BoxShape.circle,
-                                                    ),
-                                                    child: Center(
-                                                      child: VlIcon(
-                                                        widget.actionIcon,
-                                                        size: 13,
-                                                        color: isExpanded
-                                                            ? t.secondary.ink
-                                                            : t.primary.ink,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 9),
-                                                  Flexible(
-                                                    child: Text(
-                                                      widget.title,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        color: t.textPrimary,
-                                                        fontSize:
-                                                            scale.fontBase,
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  if (widget.badge != null) ...[
-                                                    const SizedBox(width: 8),
-                                                    Container(
-                                                      padding:
-                                                          const EdgeInsets
-                                                              .symmetric(
-                                                            horizontal: 9,
-                                                            vertical: 2,
-                                                          ),
-                                                      decoration:
-                                                          ShapeDecoration(
-                                                            color:
-                                                                t.secondary.soft,
-                                                            shape:
-                                                                const StadiumBorder(),
-                                                          ),
-                                                      child: Text(
-                                                        widget.badge!,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: TextStyle(
-                                                          color:
-                                                              t.secondary.text,
-                                                          fontSize:
-                                                              scale.fontXs,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Positioned.fill(
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  headerPadX,
+                                  headerPadTop,
+                                  headerPadX,
+                                  2,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Expanded(
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                          AnimatedContainer(
+                                            duration: VlMotion.normal,
+                                            curve: VlMotion.decel,
+                                            width: 28,
+                                            height: 28,
+                                            decoration: BoxDecoration(
+                                              color: isExpanded
+                                                  ? t.secondary.base
+                                                  : t.primary.base,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: Center(
+                                              child: VlIcon(
+                                                widget.actionIcon,
+                                                size: 13,
+                                                color: isExpanded
+                                                    ? t.secondary.ink
+                                                    : t.primary.ink,
                                               ),
                                             ),
+                                          ),
+                                          const SizedBox(width: 9),
+                                          Flexible(
+                                            child: Text(
+                                              widget.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: t.textPrimary,
+                                                fontSize: scale.fontBase,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                          if (widget.badge != null) ...[
                                             const SizedBox(width: 8),
-                                            MouseRegion(
-                                              cursor: SystemMouseCursors.click,
-                                              child: GestureDetector(
-                                                behavior:
-                                                    HitTestBehavior.opaque,
-                                                onTap: _cycleDetent,
-                                                child: AnimatedContainer(
-                                                  duration: VlMotion.normal,
-                                                  curve: VlMotion.decel,
-                                                  height: 26,
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                    horizontal: 12,
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 9,
+                                                    vertical: 2,
                                                   ),
-                                                  decoration: ShapeDecoration(
-                                                    color: isExpanded
-                                                        ? t.primary.base
-                                                        : t.bgElevated,
-                                                    shape:
-                                                        const StadiumBorder(),
-                                                  ),
-                                                  alignment: Alignment.center,
-                                                  child: Text(
-                                                    widget.detent ==
-                                                            VlDockDetent.docked
-                                                        ? widget.expandPillText
-                                                        : (widget.detent ==
-                                                                VlDockDetent
-                                                                    .half
-                                                            ? widget
-                                                                .fullPillText
-                                                            : widget
-                                                                .collapsePillText),
-                                                    style: TextStyle(
-                                                      color: isExpanded
-                                                          ? t.primary.ink
-                                                          : t.textPrimary,
-                                                      fontSize: scale.fontSm,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                    ),
-                                                  ),
+                                              decoration: ShapeDecoration(
+                                                color: t.secondary.soft,
+                                                shape: const StadiumBorder(),
+                                              ),
+                                              child: Text(
+                                                widget.badge!,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: t.secondary.text,
+                                                  fontSize: scale.fontXs,
+                                                  fontWeight: FontWeight.w700,
                                                 ),
                                               ),
                                             ),
                                           ],
-                                        ),
+                                        ],
                                       ),
                                     ),
-                                    if (showExpandedChrome)
-                                      Positioned(
-                                        left: 0,
-                                        right: 0,
-                                        bottom: 0,
-                                        child: IgnorePointer(
-                                          child: Container(
-                                            height: 1,
-                                            color: t.dividerHairline
-                                                .withValues(alpha: morphFactor),
+                                    const SizedBox(width: 8),
+                                    MouseRegion(
+                                      cursor: SystemMouseCursors.click,
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: _cycleDetent,
+                                        child: AnimatedContainer(
+                                          key: const ValueKey(
+                                            'vl-dock-detent-btn',
+                                          ),
+                                          duration: VlMotion.normal,
+                                          curve: VlMotion.decel,
+                                          height: 26,
+                                          width: 34,
+                                          decoration: ShapeDecoration(
+                                            color: isExpanded
+                                                ? t.primary.base
+                                                : t.bgElevated,
+                                            shape: const StadiumBorder(),
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: VlIcon(
+                                            widget.detent == VlDockDetent.docked
+                                                ? 'chevron-up'
+                                                : (widget.detent ==
+                                                          VlDockDetent.half
+                                                      ? 'expand'
+                                                      : 'chevron-down'),
+                                            size: 13,
+                                            color: isExpanded
+                                                ? t.primary.ink
+                                                : t.textPrimary,
                                           ),
                                         ),
                                       ),
+                                    ),
                                   ],
                                 ),
                               ),
                             ),
-                          ),
-                          Expanded(
-                            child: ClipRect(
-                              child: ExcludeFocus(
-                                excluding: morphFactor < 0.05,
+                            if (showExpandedChrome)
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
                                 child: IgnorePointer(
-                                  ignoring: morphFactor < 0.05,
-                                  child: Opacity(
-                                    opacity: morphFactor,
-                                    child: TickerMode(
-                                      enabled: morphFactor > 0.02,
-                                      child: ColoredBox(
-                                        color: t.bgBase,
-                                        child: LayoutBuilder(
-                                          builder: (context, bodyConstraints) {
-                                            final availH =
-                                                bodyConstraints.maxHeight;
-                                            final padB = availH < 120.0
-                                                ? 0.0
-                                                : math.min(
-                                                    bodyKeyboardInset,
-                                                    math.max(
-                                                      0.0,
-                                                      availH - 80.0,
-                                                    ),
-                                                  );
-                                            final targetH = math.max(
-                                              120.0,
-                                              availH - padB,
-                                            );
-                                            return Padding(
-                                              padding: EdgeInsets.only(
-                                                bottom: padB,
-                                              ),
-                                              child: OverflowBox(
-                                                alignment: Alignment.topCenter,
-                                                minWidth:
-                                                    bodyConstraints.maxWidth,
-                                                maxWidth:
-                                                    bodyConstraints.maxWidth,
-                                                minHeight: targetH,
-                                                maxHeight: targetH,
-                                                child: bodyChild!,
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                      ),
+                                  child: Container(
+                                    height: 1,
+                                    color: t.dividerHairline.withValues(
+                                      alpha: morphFactor,
                                     ),
                                   ),
                                 ),
                               ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: ClipRect(
+                      child: ExcludeFocus(
+                        excluding: morphFactor < 0.05,
+                        child: IgnorePointer(
+                          ignoring: morphFactor < 0.05,
+                          child: Opacity(
+                            opacity: morphFactor,
+                            child: TickerMode(
+                              enabled: morphFactor > 0.02,
+                              child: ColoredBox(
+                                color: t.bgBase,
+                                child: LayoutBuilder(
+                                  builder: (context, bodyConstraints) {
+                                    final availH = bodyConstraints.maxHeight;
+                                    final padB = availH < 120.0
+                                        ? 0.0
+                                        : math.min(
+                                            bodyKeyboardInset,
+                                            math.max(0.0, availH - 80.0),
+                                          );
+                                    final targetH = math.max(
+                                      120.0,
+                                      availH - padB,
+                                    );
+                                    return Padding(
+                                      padding: EdgeInsets.only(bottom: padB),
+                                      child: OverflowBox(
+                                        alignment: Alignment.topCenter,
+                                        minWidth: bodyConstraints.maxWidth,
+                                        maxWidth: bodyConstraints.maxWidth,
+                                        minHeight: targetH,
+                                        maxHeight: targetH,
+                                        child: bodyChild!,
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
                             ),
                           ),
-                          if (navWidget != null)
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Padding(
-                                  padding: EdgeInsets.fromLTRB(
-                                    navPadX,
-                                    navTopPad,
-                                    navPadX,
-                                    navFramePad,
-                                  ),
-                                  child: navWidget,
-                                ),
-                                if (showExpandedChrome)
-                                  Positioned(
-                                    top: 0,
-                                    left: 0,
-                                    right: 0,
-                                    child: IgnorePointer(
-                                      child: Container(
-                                        height: 1,
-                                        color: t.dividerHairline
-                                            .withValues(alpha: morphFactor),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                        ],
+                        ),
                       ),
+                    ),
+                  ),
+                  if (navWidget != null)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        navPadX,
+                        navPadTop,
+                        navPadX,
+                        navPadBottom,
+                      ),
+                      child: navWidget,
+                    ),
+                ],
+              ),
             );
 
             final sheetCard = VlGestureIgnoreZone(
               child: AnimatedBuilder(
                 animation: Listenable.merge([_navMotion, _navScaleSpring]),
                 builder: (context, card) {
-                  final followOffset =
-                      applyNavFollow ? _navMotion.value.follow : Offset.zero;
-                  final navScale =
-                      applyNavFollow ? _navScaleSpring.value : 1.0;
+                  final followOffset = applyNavFollow
+                      ? _navMotion.value.follow
+                      : Offset.zero;
+                  final navScale = applyNavFollow ? _navScaleSpring.value : 1.0;
                   return Transform.translate(
                     offset: Offset(
                       followOffset.dx,
@@ -866,7 +894,15 @@ class _VlDockSheetState extends State<VlDockSheet>
                     ),
                   );
                 },
-                child: cardContainer,
+                child: ClipRRect(
+                  borderRadius: isExpandedBottomRounded
+                      ? effectiveBorderRadius!
+                      : BorderRadius.zero,
+                  clipBehavior: isExpandedBottomRounded
+                      ? Clip.antiAlias
+                      : Clip.none,
+                  child: cardContainer,
+                ),
               ),
             );
 

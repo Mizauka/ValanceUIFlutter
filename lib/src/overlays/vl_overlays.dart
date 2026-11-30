@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart' show Ticker;
-import 'package:flutter/services.dart' show SystemChannels;
+import 'package:flutter/services.dart' show PredictiveBackEvent, SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
 import '../forms/vl_input_and_textarea.dart';
@@ -15,6 +16,25 @@ import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
 
 enum VlDialogTone { primary, secondary, danger }
+
+Widget vlDialogTransitionBuilder(
+  BuildContext ctx,
+  Animation<double> anim,
+  Animation<double> secondaryAnim,
+  Widget child,
+) {
+  final curved = CurvedAnimation(parent: anim, curve: VlMotion.decel);
+  return FadeTransition(
+    opacity: curved,
+    child: SlideTransition(
+      position: Tween<Offset>(
+        begin: const Offset(0, 0.04),
+        end: Offset.zero,
+      ).animate(curved),
+      child: child,
+    ),
+  );
+}
 
 Future<T?> showVlDialog<T>({
   required BuildContext context,
@@ -33,47 +53,38 @@ Future<T?> showVlDialog<T>({
     barrierLabel: title,
     barrierColor: Colors.black.withValues(alpha: 0.42),
     transitionDuration: VlMotion.medium,
-    transitionBuilder: (ctx, anim, _, child) {
-      final curved = CurvedAnimation(parent: anim, curve: VlMotion.decel);
-      return FadeTransition(
-        opacity: curved,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0, 0.04),
-            end: Offset.zero,
-          ).animate(curved),
-          child: child,
-        ),
-      );
-    },
+    transitionBuilder: vlDialogTransitionBuilder,
     pageBuilder: (ctx, _, _) {
       final viewInsets = MediaQuery.viewInsetsOf(ctx);
-      return PopScope(
-        canPop: closeOnBackdrop && viewInsets.bottom <= 0,
-        onPopInvokedWithResult: (didPop, _) {
-          if (didPop) return;
-          if (MediaQuery.viewInsetsOf(ctx).bottom > 0) {
-            FocusManager.instance.primaryFocus?.unfocus();
-            unawaited(
-              SystemChannels.textInput.invokeMethod<void>('TextInput.hide'),
-            );
-          }
-        },
-        child: Center(
-          child: Padding(
-            padding: viewInsets + const EdgeInsets.all(16),
-            child: Material(
-              color: Colors.transparent,
-              child: RepaintBoundary(
-                child: VlDialogCard(
-                  title: title,
-                  description: description,
-                  tone: tone,
-                  maxWidth: maxWidth,
-                  showCloseButton: showCloseButton,
-                  onClose: () => Navigator.of(ctx).pop(),
-                  footer: footerBuilder?.call(ctx),
-                  child: builder(ctx),
+      return VlPredictiveDialogHost(
+        enabled: closeOnBackdrop,
+        child: PopScope(
+          canPop: closeOnBackdrop && viewInsets.bottom <= 0,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            if (MediaQuery.viewInsetsOf(ctx).bottom > 0) {
+              FocusManager.instance.primaryFocus?.unfocus();
+              unawaited(
+                SystemChannels.textInput.invokeMethod<void>('TextInput.hide'),
+              );
+            }
+          },
+          child: Center(
+            child: Padding(
+              padding: viewInsets + const EdgeInsets.all(16),
+              child: Material(
+                color: Colors.transparent,
+                child: RepaintBoundary(
+                  child: VlDialogCard(
+                    title: title,
+                    description: description,
+                    tone: tone,
+                    maxWidth: maxWidth,
+                    showCloseButton: showCloseButton,
+                    onClose: () => Navigator.of(ctx).pop(),
+                    footer: footerBuilder?.call(ctx),
+                    child: builder(ctx),
+                  ),
                 ),
               ),
             ),
@@ -82,6 +93,113 @@ Future<T?> showVlDialog<T>({
       );
     },
   );
+}
+
+/// Gives [showVlDialog] the same follow-the-finger predictive-back behavior as
+/// the mobile sheets. The dialog card tracks the system gesture directly and
+/// the route is only popped after a successful commit.
+class VlPredictiveDialogHost extends StatefulWidget {
+  const VlPredictiveDialogHost({
+    super.key,
+    required this.enabled,
+    required this.child,
+  });
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  State<VlPredictiveDialogHost> createState() => VlPredictiveDialogHostState();
+}
+
+class VlPredictiveDialogHostState extends State<VlPredictiveDialogHost>
+    with WidgetsBindingObserver, TickerProviderStateMixin {
+  final ValueNotifier<double> _progress = ValueNotifier<double>(0.0);
+  late final AnimationController _cancel;
+  bool _active = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _cancel =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 200),
+        )..addListener(() {
+          if (!_active) _progress.value = _cancel.value;
+        });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _cancel.dispose();
+    _progress.dispose();
+    super.dispose();
+  }
+
+  @override
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
+    if (!widget.enabled || backEvent.isButtonEvent) return false;
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
+    if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
+    _cancel.stop();
+    _active = true;
+    _progress.value = backEvent.progress;
+    return true;
+  }
+
+  @override
+  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
+    if (!_active) return;
+    _progress.value = backEvent.progress;
+  }
+
+  @override
+  void handleCommitBackGesture() {
+    if (!_active) return;
+    _active = false;
+    _cancel.stop();
+    _progress.value = 1.0;
+    Navigator.of(context).pop();
+  }
+
+  @override
+  void handleCancelBackGesture() {
+    if (!_active) return;
+    _active = false;
+    final from = _progress.value;
+    if (from <= 0.001) {
+      _progress.value = 0.0;
+      return;
+    }
+    _cancel
+      ..value = from
+      ..animateBack(
+        0.0,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<double>(
+      valueListenable: _progress,
+      child: widget.child,
+      builder: (context, value, child) {
+        final p = value.clamp(0.0, 1.0);
+        return Opacity(
+          opacity: (1.0 - 0.18 * p).clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, 18 * p),
+            child: Transform.scale(scale: 1.0 - 0.04 * p, child: child),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class VlDialogCard extends StatelessWidget {
@@ -269,16 +387,17 @@ class _VlToastOverlayState extends State<VlToastOverlay>
   void initState() {
     super.initState();
     _displayed = widget.controller.current;
-    _anim = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 220),
-      reverseDuration: const Duration(milliseconds: 180),
-      value: _displayed != null ? 1.0 : 0.0,
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.dismissed && _displayed != null) {
-          setState(() => _displayed = null);
-        }
-      });
+    _anim =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 220),
+          reverseDuration: const Duration(milliseconds: 180),
+          value: _displayed != null ? 1.0 : 0.0,
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.dismissed && _displayed != null) {
+            setState(() => _displayed = null);
+          }
+        });
     widget.controller.addListener(_onToastChanged);
   }
 
@@ -1068,6 +1187,7 @@ class VlSheet extends StatefulWidget {
     this.expandable = false,
     this.full = false,
     this.onToggleDetent,
+    this.backProgress,
     required this.child,
   });
 
@@ -1080,6 +1200,10 @@ class VlSheet extends StatefulWidget {
   final bool expandable;
   final bool full;
   final VoidCallback? onToggleDetent;
+
+  /// Android predictive-back gesture progress (0..1). Seeks the normal sheet
+  /// close track so the sheet follows the finger directly.
+  final ValueListenable<double>? backProgress;
   final Widget child;
 
   @override
@@ -1111,6 +1235,11 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
   double _dragStartY = 0;
   double _dragY = 0;
 
+  // Predictive back seeks the exact same _y track used by the normal
+  // open/close spring, instead of layering an unrelated transform on top.
+  bool _backDriving = false;
+  double? _backBaseY;
+
   _SheetPosTarget _restingTarget(bool full) =>
       full ? _SheetPosTarget.full : _SheetPosTarget.half;
 
@@ -1119,13 +1248,12 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
     double fullH,
     double halfH,
     double customY,
-  ) =>
-      switch (target) {
-        _SheetPosTarget.closed => fullH,
-        _SheetPosTarget.half => math.max(0.0, fullH - halfH),
-        _SheetPosTarget.full => 0.0,
-        _SheetPosTarget.customY => customY,
-      };
+  ) => switch (target) {
+    _SheetPosTarget.closed => fullH,
+    _SheetPosTarget.half => math.max(0.0, fullH - halfH),
+    _SheetPosTarget.full => 0.0,
+    _SheetPosTarget.customY => customY,
+  };
 
   @override
   void initState() {
@@ -1134,6 +1262,34 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
     _cachedTitle = widget.title;
     _cachedChild = widget.child;
     _ticker = createTicker(_onTick);
+    widget.backProgress?.addListener(_onBackProgress);
+  }
+
+  void _onBackProgress() {
+    final progress = (widget.backProgress?.value ?? 0.0).clamp(0.0, 1.0);
+    if (!widget.open) {
+      _backDriving = false;
+      _backBaseY = null;
+      return;
+    }
+    if (progress <= 0.0001) {
+      if (_backDriving) {
+        final base = _backBaseY;
+        if (base != null) _y.value = base;
+        _backDriving = false;
+        _backBaseY = null;
+      }
+      return;
+    }
+    if (_dragging) return;
+    if (!_backDriving) {
+      _backDriving = true;
+      _backBaseY = _y.value;
+      _stopSpring();
+    }
+    final base = _backBaseY ?? _y.value;
+    final target = _lastFullH;
+    _y.value = (base + (target - base) * progress).clamp(0.0, target);
   }
 
   void _stopSpring() {
@@ -1226,6 +1382,10 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(covariant VlSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.backProgress != widget.backProgress) {
+      oldWidget.backProgress?.removeListener(_onBackProgress);
+      widget.backProgress?.addListener(_onBackProgress);
+    }
     if (widget.open) {
       _cachedTitle = widget.title;
       _cachedChild = widget.child;
@@ -1238,22 +1398,14 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
         if (wasHidden) {
           _y.value = _lastFullH;
         }
-        _settleY(
-          targetY,
-          targetState: rest,
-          closing: false,
-          overshoots: false,
-        );
+        _settleY(targetY, targetState: rest, closing: false, overshoots: false);
       } else if (oldWidget.full != widget.full && !_dragging) {
-        _settleY(
-          targetY,
-          targetState: rest,
-          closing: false,
-          overshoots: true,
-        );
+        _settleY(targetY, targetState: rest, closing: false, overshoots: true);
       }
     } else if (oldWidget.open && !widget.open) {
       _dragging = false;
+      _backDriving = false;
+      _backBaseY = null;
       _dismissKeyboard();
       _settleY(
         _lastFullH,
@@ -1266,6 +1418,7 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    widget.backProgress?.removeListener(_onBackProgress);
     _ticker.dispose();
     _y.dispose();
     _handleHover.dispose();
@@ -1352,7 +1505,9 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
               height: fullH,
               decoration: BoxDecoration(
                 color: t.bgBase,
-                border: Border(top: BorderSide(color: t.primary.base, width: 2)),
+                border: Border(
+                  top: BorderSide(color: t.primary.base, width: 2),
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1452,8 +1607,9 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
                       },
                       onVerticalDragCancel: () {
                         _dragging = false;
-                        final rest =
-                            _restingTarget(widget.expandable && widget.full);
+                        final rest = _restingTarget(
+                          widget.expandable && widget.full,
+                        );
                         _settleY(
                           _resolveTargetY(rest, fullH, halfH, _dragY),
                           targetState: rest,
@@ -1489,8 +1645,9 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
                                           color: (_dragging || hovered)
                                               ? t.primary.base
                                               : t.sashHandle,
-                                          borderRadius:
-                                              BorderRadius.circular(2),
+                                          borderRadius: BorderRadius.circular(
+                                            2,
+                                          ),
                                         ),
                                       ),
                                 ),
@@ -1516,26 +1673,52 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
                                     ),
                                   ),
                                 ),
-                                if (widget.expandable &&
-                                    widget.onToggleDetent != null) ...[
-                                  VlButton(
-                                    size: VlButtonSize.xs,
-                                    variant: widget.full
-                                        ? VlButtonVariant.primary
-                                        : VlButtonVariant.neutral,
-                                    shape: VlButtonShape.pill,
-                                    onPressed: widget.onToggleDetent,
-                                    child: Text(widget.full ? '半屏' : '全高'),
-                                  ),
-                                  const SizedBox(width: 6),
-                                ],
-                                VlIconButton(
-                                  icon: 'close',
-                                  size: VlIconButtonSize.sm,
-                                  morphOnHover: true,
-                                  onPressed: () {
-                                    _dismissKeyboard();
-                                    widget.onClose();
+                                Builder(
+                                  builder: (context) {
+                                    final canExpand =
+                                        widget.expandable &&
+                                        widget.onToggleDetent != null;
+                                    final isFull = canExpand && widget.full;
+                                    final pillIcon = canExpand
+                                        ? (isFull ? 'chevron-down' : 'expand')
+                                        : 'close';
+                                    return MouseRegion(
+                                      cursor: SystemMouseCursors.click,
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () {
+                                          if (canExpand && !isFull) {
+                                            widget.onToggleDetent!();
+                                          } else {
+                                            _dismissKeyboard();
+                                            widget.onClose();
+                                          }
+                                        },
+                                        child: AnimatedContainer(
+                                          key: const ValueKey(
+                                            'vl-sheet-detent-btn',
+                                          ),
+                                          duration: VlMotion.normal,
+                                          curve: VlMotion.decel,
+                                          height: 26,
+                                          width: 34,
+                                          decoration: ShapeDecoration(
+                                            color: isFull
+                                                ? t.primary.base
+                                                : t.bgElevated,
+                                            shape: const StadiumBorder(),
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: VlIcon(
+                                            pillIcon,
+                                            size: 13,
+                                            color: isFull
+                                                ? t.primary.ink
+                                                : t.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    );
                                   },
                                 ),
                               ],
@@ -1571,15 +1754,21 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
                 animation: _y,
                 builder: (context, child) {
                   final curY = _dragging ? _dragY : _y.value;
-                  final progress =
-                      (1.0 - (curY / math.max(1.0, fullH))).clamp(0.0, 1.0);
+                  final progress = (1.0 - (curY / math.max(1.0, fullH))).clamp(
+                    0.0,
+                    1.0,
+                  );
                   final downPastHalf = math.max(0.0, curY - halfOffY);
                   final dragFade = _dragging && downPastHalf > 0
-                      ? (1.0 - downPastHalf / math.max(1.0, halfH))
-                          .clamp(0.05, 1.0)
+                      ? (1.0 - downPastHalf / math.max(1.0, halfH)).clamp(
+                          0.05,
+                          1.0,
+                        )
                       : 1.0;
-                  final backdropAlpha =
-                      (0.36 * progress * dragFade).clamp(0.0, 0.36);
+                  final backdropAlpha = (0.36 * progress * dragFade).clamp(
+                    0.0,
+                    0.36,
+                  );
 
                   final double boxH;
                   final double translateY;

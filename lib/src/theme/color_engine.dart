@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 /// Valance UI — Editorial High-Clarity Color Engine
@@ -311,7 +312,9 @@ SurfacePalette _makeLightSurfaces(double hue, [double tintSat = 20]) {
   String safeNotWhite(String hex) => hex == '#FFFFFF' ? '#FDFCF9' : hex;
 
   return SurfacePalette(
-    elevated: safeNotWhite(hslToHex(h, clampDouble(sBase * 0.85, 10, 28), 99.1)),
+    elevated: safeNotWhite(
+      hslToHex(h, clampDouble(sBase * 0.85, 10, 28), 99.1),
+    ),
     base: safeNotWhite(hslToHex(h, clampDouble(sBase, 14, 32), 98.2)),
     editor: safeNotWhite(hslToHex(h, clampDouble(sBase, 14, 32), 98.2)),
     surface: hslToHex(h, clampDouble(sBase * 0.75, 10, 26), 96.0),
@@ -356,18 +359,16 @@ SurfacePalette _makeDarkSurfaces(double hue, [double tintSat = 15]) {
 
 double _targetLightAccentL(double h, double seedL) {
   final hue = normalizeHue(h);
-  final bandFloor =
-      hue >= 132 && hue <= 198
-          ? 42.0
-          : hue >= 200 && hue <= 268
-              ? 53.0
-              : 52.0;
-  final bandCeil =
-      hue >= 132 && hue <= 198
-          ? 52.0
-          : hue >= 200 && hue <= 268
-              ? 63.0
-              : 62.0;
+  final bandFloor = hue >= 132 && hue <= 198
+      ? 42.0
+      : hue >= 200 && hue <= 268
+      ? 53.0
+      : 52.0;
+  final bandCeil = hue >= 132 && hue <= 198
+      ? 52.0
+      : hue >= 200 && hue <= 268
+      ? 63.0
+      : 62.0;
   return clampDouble(math.max(seedL, bandFloor + 2), bandFloor, bandCeil);
 }
 
@@ -396,7 +397,11 @@ AccentRamp _buildLightRamp(String accentHex, String lightBaseHex) {
     lightBaseHex,
     true,
   );
-  final ink = pickInkForBackground(base, darkInk: '#161B1D', lightInk: '#FFFFFF');
+  final ink = pickInkForBackground(
+    base,
+    darkInk: '#161B1D',
+    lightInk: '#FFFFFF',
+  );
   return AccentRamp(
     base: base,
     hover: hover,
@@ -426,7 +431,11 @@ AccentRamp _buildDarkRamp(String accentHex, String darkBaseHex) {
     darkBaseHex,
     false,
   );
-  final ink = pickInkForBackground(base, darkInk: '#12181B', lightInk: '#FFFFFF');
+  final ink = pickInkForBackground(
+    base,
+    darkInk: '#12181B',
+    lightInk: '#FFFFFF',
+  );
   return AccentRamp(
     base: base,
     hover: hover,
@@ -545,7 +554,9 @@ int pickHarmoniousSecondaryHue(
     final aH = stops[i][0].toDouble();
     final aTarget = stops[i][1].toDouble();
     final next = stops[(i + 1) % stops.length];
-    final bH = i == stops.length - 1 ? next[0].toDouble() + 360 : next[0].toDouble();
+    final bH = i == stops.length - 1
+        ? next[0].toDouble() + 360
+        : next[0].toDouble();
     final cmpH = h < stops[0][0] ? h + 360 : h;
     if (cmpH >= aH && cmpH <= bH) {
       final span = math.max(1.0, bH - aH);
@@ -605,8 +616,7 @@ PaletteDefinition generateMonetPalette(
   final harmonyMode = resolveMonetHarmony(harmonyOrShift);
   final seedHsl = hexToHsl(cleanSeed);
 
-  final effectiveSat =
-      seedHsl.s < 16 ? 76.0 : clampDouble(seedHsl.s, 58, 90);
+  final effectiveSat = seedHsl.s < 16 ? 76.0 : clampDouble(seedHsl.s, 58, 90);
   final primaryL = _targetLightAccentL(seedHsl.h, seedHsl.l);
   final primaryHex = hslToHex(seedHsl.h, effectiveSat, primaryL);
 
@@ -625,8 +635,9 @@ PaletteDefinition generateMonetPalette(
     darkSat: 14,
   );
 
-  final harmonyLabel =
-      kMonetHarmonyOptions.firstWhere((m) => m.id == harmonyMode).label;
+  final harmonyLabel = kMonetHarmonyOptions
+      .firstWhere((m) => m.id == harmonyMode)
+      .label;
 
   return PaletteDefinition(
     id: 'monet',
@@ -758,7 +769,14 @@ final List<PaletteDefinition> kPridePalettes = [
     PaletteGroup.pride,
     '#F05044',
     '#3B82F6',
-    flagColors: ['#FF453A', '#FF9F0A', '#FFD60A', '#30D158', '#3B82F6', '#9B5DE5'],
+    flagColors: [
+      '#FF453A',
+      '#FF9F0A',
+      '#FFD60A',
+      '#30D158',
+      '#3B82F6',
+      '#9B5DE5',
+    ],
     surfaceHue: 36,
     lightSat: 18,
     chartExtras: ['#F5A623', '#30B87B', '#9B5DE5', '#FF8533'],
@@ -782,7 +800,15 @@ final List<PaletteDefinition> kPridePalettes = [
     PaletteGroup.pride,
     '#F06A3E',
     '#C45396',
-    flagColors: ['#E5461E', '#F78442', '#FFA86A', '#FDFCF9', '#DC74B2', '#C45396', '#A8266E'],
+    flagColors: [
+      '#E5461E',
+      '#F78442',
+      '#FFA86A',
+      '#FDFCF9',
+      '#DC74B2',
+      '#C45396',
+      '#A8266E',
+    ],
     surfaceHue: 20,
     lightSat: 20,
     chartExtras: ['#F78442', '#DC74B2', '#FFA86A', '#B53D80'],
@@ -854,7 +880,15 @@ final List<PaletteDefinition> kPridePalettes = [
     PaletteGroup.pride,
     '#1EB89A',
     '#5D66E6',
-    flagColors: ['#16A888', '#38D6B4', '#A2F0CE', '#FDFCF9', '#84B8EA', '#6368E8', '#5034A6'],
+    flagColors: [
+      '#16A888',
+      '#38D6B4',
+      '#A2F0CE',
+      '#FDFCF9',
+      '#84B8EA',
+      '#6368E8',
+      '#5034A6',
+    ],
     surfaceHue: 174,
     lightSat: 22,
     chartExtras: ['#38D6B4', '#69A0EB', '#8064DC', '#3296D4'],
@@ -866,6 +900,26 @@ final List<PaletteDefinition> kAllPresetPalettes = [
   ...kPridePalettes,
 ];
 
+PaletteDefinition _withSecondaryStrategy(
+  PaletteDefinition base,
+  MonetHarmonyMode strategy,
+) {
+  final generated = generateMonetPalette(base.primaryHex, strategy);
+  return PaletteDefinition(
+    id: base.id,
+    name: base.name,
+    subtitle: base.subtitle,
+    group: base.group,
+    primaryHex: base.primaryHex,
+    secondaryHex: generated.secondaryHex,
+    swatches: base.swatches,
+    hueShift: base.hueShift,
+    harmonyMode: strategy,
+    light: generated.light,
+    dark: generated.dark,
+  );
+}
+
 PaletteDefinition getPaletteById(
   String id, {
   String monetSeed = kDefaultPrimaryHex,
@@ -874,10 +928,17 @@ PaletteDefinition getPaletteById(
   if (id == 'monet') {
     return generateMonetPalette(monetSeed, monetHarmonyOrShift);
   }
-  return kAllPresetPalettes.firstWhere(
+  final base = kAllPresetPalettes.firstWhere(
     (p) => p.id == id,
     orElse: () => kStandardPalettes.first,
   );
+  // Counterpoint keeps each preset's curated secondary pairing. The other
+  // two strategies regenerate the secondary ramp from the preset primary.
+  if (monetHarmonyOrShift is MonetHarmonyMode &&
+      monetHarmonyOrShift != MonetHarmonyMode.counterpoint) {
+    return _withSecondaryStrategy(base, monetHarmonyOrShift);
+  }
+  return base;
 }
 
 Map<String, String>? resolvePaletteTokens(
@@ -929,13 +990,17 @@ Map<String, String>? resolvePaletteTokens(
     '--accent-secondary-ink': secondary.ink,
     '--chart-series-1': primary.base,
     '--chart-series-2': secondary.base,
-    '--chart-series-3':
-        mode.chartPalette.length > 2 ? mode.chartPalette[2] : primary.hover,
-    '--chart-series-4':
-        mode.chartPalette.length > 3 ? mode.chartPalette[3] : secondary.hover,
-    '--chart-series-5':
-        mode.chartPalette.length > 4 ? mode.chartPalette[4] : primary.text,
-    '--chart-series-6':
-        mode.chartPalette.length > 5 ? mode.chartPalette[5] : secondary.text,
+    '--chart-series-3': mode.chartPalette.length > 2
+        ? mode.chartPalette[2]
+        : primary.hover,
+    '--chart-series-4': mode.chartPalette.length > 3
+        ? mode.chartPalette[3]
+        : secondary.hover,
+    '--chart-series-5': mode.chartPalette.length > 4
+        ? mode.chartPalette[4]
+        : primary.text,
+    '--chart-series-6': mode.chartPalette.length > 5
+        ? mode.chartPalette[5]
+        : secondary.text,
   };
 }

@@ -88,6 +88,9 @@ class VlMessages {
     required this.surfaceLabel,
     required this.harmonyLabel,
     required this.prideTitle,
+    required this.systemPaletteTitle,
+    required this.customPaletteTitle,
+    required this.secondaryStrategyTitle,
     required this.harmonies,
     required this.palettes,
     required this.iconGroups,
@@ -160,6 +163,9 @@ class VlMessages {
   final String surfaceLabel;
   final String harmonyLabel;
   final String prideTitle;
+  final String systemPaletteTitle;
+  final String customPaletteTitle;
+  final String secondaryStrategyTitle;
   final Map<MonetHarmonyMode, ({String label, String hint})> harmonies;
   final Map<String, ({String name, String subtitle})> palettes;
   final Map<String, String> iconGroups;
@@ -265,6 +271,9 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     surfaceLabel: '高明度底',
     harmonyLabel: '副色策略',
     prideTitle: 'Pride 配色',
+    systemPaletteTitle: '系统配色',
+    customPaletteTitle: '自定义配色',
+    secondaryStrategyTitle: '副色策略',
     harmonies: {
       MonetHarmonyMode.counterpoint: (
         label: '冷暖矿石',
@@ -426,6 +435,9 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     surfaceLabel: '高明度底',
     harmonyLabel: '副色策略',
     prideTitle: 'Pride 配色',
+    systemPaletteTitle: '系統配色',
+    customPaletteTitle: '自訂配色',
+    secondaryStrategyTitle: '副色策略',
     harmonies: {
       MonetHarmonyMode.counterpoint: (
         label: '冷暖礦石',
@@ -587,6 +599,9 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     surfaceLabel: 'Surface',
     harmonyLabel: 'Harmony',
     prideTitle: 'Pride Palettes',
+    systemPaletteTitle: 'System color',
+    customPaletteTitle: 'Custom color',
+    secondaryStrategyTitle: 'Secondary strategy',
     harmonies: {
       MonetHarmonyMode.counterpoint: (
         label: 'Mineral',
@@ -787,6 +802,9 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     surfaceLabel: '背景色',
     harmonyLabel: '調和ルール',
     prideTitle: 'Pride 配色',
+    systemPaletteTitle: 'システム配色',
+    customPaletteTitle: 'カスタム配色',
+    secondaryStrategyTitle: 'サブカラー戦略',
     harmonies: {
       MonetHarmonyMode.counterpoint: (
         label: 'ミネラル',
