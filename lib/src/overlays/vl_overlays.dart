@@ -1625,7 +1625,7 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
                         setState(() {});
                       },
                       child: Container(
-                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
                         decoration: BoxDecoration(
                           color: t.bgSurface,
                           border: Border(
@@ -1645,7 +1645,7 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
                                       AnimatedContainer(
                                         duration: VlMotion.normal,
                                         curve: VlMotion.decel,
-                                        width: (_dragging || hovered) ? 72 : 44,
+                                        width: (_dragging || hovered) ? 72 : 48,
                                         height: 4,
                                         decoration: BoxDecoration(
                                           color: (_dragging || hovered)

@@ -568,8 +568,8 @@ class _VlDockSheetState extends State<VlDockSheet>
                 (VlDockSheet._expandedHeaderHeight -
                         VlDockSheet._dockedHeaderHeight) *
                     morphFactor;
-            final headerPadX = 18.0 - 4.0 * morphFactor;
-            final headerPadTop = 18.0 - 4.0 * morphFactor;
+            final headerPadX = 20.0 - 4.0 * morphFactor;
+            final headerPadTop = 16.0 - 4.0 * morphFactor;
             final headerPadBottom = 14.0 * morphFactor;
             final isFlushBorder = topRadius <= 0.5 && bottomRadius <= 0.5;
             final isExpandedBottomRounded =
@@ -719,9 +719,7 @@ class _VlDockSheetState extends State<VlDockSheet>
                                         color: (handleActive || hasNav)
                                             ? t.primary.base
                                             : t.sashHandle,
-                                        borderRadius: BorderRadius.circular(
-                                          handleActive ? 0 : 2,
-                                        ),
+                                        borderRadius: BorderRadius.circular(2),
                                       ),
                                     ),
                                   ),
