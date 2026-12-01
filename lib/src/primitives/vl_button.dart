@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
 import '../icons/vl_icon.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
@@ -61,39 +62,39 @@ class _VlButtonState extends State<VlButton> {
       (widget.onPressed == null && widget.onPressedWithOrigin == null);
 
   double _height(VlScaleMetrics scale) => switch (widget.size) {
-        VlButtonSize.xs => 22.0,
-        VlButtonSize.sm => 26.0,
-        VlButtonSize.md => scale.rowHeight,
-        VlButtonSize.lg => 38.0,
-      };
+    VlButtonSize.xs => 22.0,
+    VlButtonSize.sm => 26.0,
+    VlButtonSize.md => scale.rowHeight,
+    VlButtonSize.lg => 38.0,
+  };
 
   double _hPad() => switch (widget.size) {
-        VlButtonSize.xs => 9.0,
-        VlButtonSize.sm => 11.0,
-        VlButtonSize.md => 14.0,
-        VlButtonSize.lg => 18.0,
-      };
+    VlButtonSize.xs => 9.0,
+    VlButtonSize.sm => 11.0,
+    VlButtonSize.md => 14.0,
+    VlButtonSize.lg => 18.0,
+  };
 
   double _gap() => switch (widget.size) {
-        VlButtonSize.xs => 4.0,
-        VlButtonSize.sm => 5.0,
-        VlButtonSize.md => 6.0,
-        VlButtonSize.lg => 7.0,
-      };
+    VlButtonSize.xs => 4.0,
+    VlButtonSize.sm => 5.0,
+    VlButtonSize.md => 6.0,
+    VlButtonSize.lg => 7.0,
+  };
 
   double _iconSize() => switch (widget.size) {
-        VlButtonSize.xs => 11.0,
-        VlButtonSize.sm => 12.0,
-        VlButtonSize.md => 14.0,
-        VlButtonSize.lg => 15.0,
-      };
+    VlButtonSize.xs => 11.0,
+    VlButtonSize.sm => 12.0,
+    VlButtonSize.md => 14.0,
+    VlButtonSize.lg => 15.0,
+  };
 
   double _fontSize(VlScaleMetrics scale) => switch (widget.size) {
-        VlButtonSize.xs => scale.fontXs,
-        VlButtonSize.sm => scale.fontSm,
-        VlButtonSize.md => scale.fontMd,
-        VlButtonSize.lg => scale.fontBase,
-      };
+    VlButtonSize.xs => scale.fontXs,
+    VlButtonSize.sm => scale.fontSm,
+    VlButtonSize.md => scale.fontMd,
+    VlButtonSize.lg => scale.fontBase,
+  };
 
   ({Color bg, Color fg, Color? border}) _colors(VlThemeTokens t) {
     final hovered = !_isDisabled && _hovering;
@@ -122,13 +123,17 @@ class _VlButtonState extends State<VlButton> {
         );
       case VlButtonVariant.outline:
         if (active) {
-          return (bg: t.primary.soft, fg: t.primary.text, border: t.primary.base);
+          return (
+            bg: t.primary.soft,
+            fg: t.primary.text,
+            border: t.primary.base,
+          );
         }
         if (hovered) {
           return (bg: t.bgHover, fg: t.primary.text, border: t.primary.base);
         }
         return (
-          bg: const Color(0x00000000),
+          bg: t.bgHover.withValues(alpha: 0),
           fg: t.textPrimary,
           border: t.dividerStrong,
         );
@@ -140,7 +145,7 @@ class _VlButtonState extends State<VlButton> {
           return (bg: t.bgHover, fg: t.textPrimary, border: null);
         }
         return (
-          bg: const Color(0x00000000),
+          bg: t.bgHover.withValues(alpha: 0),
           fg: t.textSecondary,
           border: null,
         );
@@ -188,7 +193,7 @@ class _VlButtonState extends State<VlButton> {
               style: TextStyle(
                 color: colors.fg,
                 fontSize: _fontSize(scale),
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
                 height: 1.15,
               ),
               child: widget.child!,
@@ -211,8 +216,7 @@ class _VlButtonState extends State<VlButton> {
         (widget.active || (!_isDisabled && _hovering))
             ? t.danger.ink
             : t.danger.base,
-      VlButtonVariant.neutral =>
-        widget.active ? t.primary.ink : t.primary.base,
+      VlButtonVariant.neutral => widget.active ? t.primary.ink : t.primary.base,
       VlButtonVariant.outline || VlButtonVariant.ghost => t.primary.base,
     };
 
@@ -277,8 +281,9 @@ class _VlButtonState extends State<VlButton> {
     }
 
     btn = MouseRegion(
-      cursor:
-          _isDisabled ? SystemMouseCursors.forbidden : SystemMouseCursors.click,
+      cursor: _isDisabled
+          ? SystemMouseCursors.forbidden
+          : SystemMouseCursors.click,
       onEnter: (e) {
         if (e.kind == PointerDeviceKind.mouse) setState(() => _hovering = true);
       },

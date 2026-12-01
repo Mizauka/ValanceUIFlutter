@@ -276,14 +276,14 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     secondaryStrategyTitle: '副色策略',
     harmonies: {
       MonetHarmonyMode.counterpoint: (
-        label: '冷暖矿石',
+        label: '冷暖',
         hint: '以沉稳矿石冷暖副色衬托主色，彻底避开红绿/紫绿俗艳撞色',
       ),
       MonetHarmonyMode.botanical: (
-        label: '茶木柔搭',
+        label: '茶木',
         hint: '温润低饱和陶杏、雾蓝、鼠尾草搭配，耐看舒缓',
       ),
-      MonetHarmonyMode.prism: (label: '晴空邻阶', hint: '同一清澄象限的阶梯邻色对位，多曲线图表高度协调'),
+      MonetHarmonyMode.prism: (label: '晴空', hint: '同一清澄象限的阶梯邻色对位，多曲线图表高度协调'),
     },
     palettes: {
       'monet': (name: '莫奈动态取色', subtitle: '动态种子协调方案'),
@@ -440,14 +440,14 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     secondaryStrategyTitle: '副色策略',
     harmonies: {
       MonetHarmonyMode.counterpoint: (
-        label: '冷暖礦石',
+        label: '冷暖',
         hint: '以沉穩礦石冷暖副色襯托主色，徹底避開紅綠/紫綠俗豔撞色',
       ),
       MonetHarmonyMode.botanical: (
-        label: '茶木柔搭',
+        label: '茶木',
         hint: '溫潤低飽和陶杏、霧藍、鼠尾草搭配，耐看舒緩',
       ),
-      MonetHarmonyMode.prism: (label: '晴空鄰階', hint: '同一清澄象限的階梯鄰色對位，多曲線圖表高度協調'),
+      MonetHarmonyMode.prism: (label: '晴空', hint: '同一清澄象限的階梯鄰色對位，多曲線圖表高度協調'),
     },
     palettes: {
       'monet': (name: '莫內動態取色', subtitle: '動態種子協調方案'),

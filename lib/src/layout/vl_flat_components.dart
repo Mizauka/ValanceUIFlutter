@@ -386,9 +386,11 @@ class _VlTimelineEntryRowState extends State<VlTimelineEntryRow> {
                       child: Row(
                         children: [
                           SizedBox(
-                            width: 44,
+                            width: scale.isPhone ? 60 : 52,
                             child: Text(
                               widget.timeText,
+                              maxLines: 1,
+                              softWrap: false,
                               style: TextStyle(
                                 color: t.secondary.text,
                                 fontSize: scale.fontSm,

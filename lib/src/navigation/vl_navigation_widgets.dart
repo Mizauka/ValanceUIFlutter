@@ -114,7 +114,7 @@ class VlTitleBar extends StatelessWidget {
                   style: TextStyle(
                     color: t.textPrimary,
                     fontSize: 13,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
                     letterSpacing: 0.5,
                   ),
                 ),
@@ -134,7 +134,7 @@ class VlTitleBar extends StatelessWidget {
                       style: TextStyle(
                         color: t.primary.text,
                         fontSize: 10,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                         letterSpacing: 0.8,
                       ),
                     ),
@@ -157,7 +157,7 @@ class VlTitleBar extends StatelessWidget {
                                 style: TextStyle(
                                   color: t.textPrimary,
                                   fontSize: scale.fontLg,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               )
                             : const SizedBox.shrink()),
@@ -589,7 +589,7 @@ class _ActivityRailButtonState extends State<_ActivityRailButton> {
                               style: TextStyle(
                                 color: fg,
                                 fontSize: scale.fontMd,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
@@ -618,7 +618,7 @@ class _ActivityRailButtonState extends State<_ActivityRailButton> {
                     style: TextStyle(
                       color: t.secondary.ink,
                       fontSize: 9,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -856,7 +856,7 @@ class _VlTabTileState extends State<_VlTabTile> {
                             style: TextStyle(
                               color: t.textMuted,
                               fontSize: 10,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(width: 6),
@@ -871,9 +871,7 @@ class _VlTabTileState extends State<_VlTabTile> {
                                   ? t.textPrimary
                                   : t.textMuted,
                               fontSize: scale.fontMd,
-                              fontWeight: widget.active
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
@@ -1373,7 +1371,7 @@ class _VlBottomDockState extends State<VlBottomDock>
                                                       color: t.secondary.ink,
                                                       fontSize: 9,
                                                       fontWeight:
-                                                          FontWeight.w800,
+                                                          FontWeight.w600,
                                                     ),
                                                   ),
                                                 ),
@@ -1388,7 +1386,7 @@ class _VlBottomDockState extends State<VlBottomDock>
                                           style: TextStyle(
                                             color: fg,
                                             fontSize: scale.dockLabelSize,
-                                            fontWeight: FontWeight.w800,
+                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
                                       ],
@@ -1477,7 +1475,7 @@ class VlStatusBar extends StatelessWidget {
                   style: TextStyle(
                     color: secondaryBrand ? t.secondary.ink : t.primary.ink,
                     fontSize: 11,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
                     letterSpacing: 0.6,
                   ),
                 ),
@@ -1943,9 +1941,7 @@ class _VlUnderlinedTabState extends State<_VlUnderlinedTab> {
                         ? t.textPrimary
                         : t.textSecondary,
                     fontSize: scale.fontMd,
-                    fontWeight: widget.active
-                        ? FontWeight.w800
-                        : FontWeight.w600,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -2011,9 +2007,7 @@ class VlSideNav extends StatelessWidget {
                               ? t.primary.text
                               : t.textPrimary,
                           fontSize: scale.fontMd,
-                          fontWeight: item.id == activeId
-                              ? FontWeight.w800
-                              : FontWeight.w600,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -2023,7 +2017,7 @@ class VlSideNav extends StatelessWidget {
                         style: TextStyle(
                           color: t.textMuted,
                           fontSize: scale.fontXs,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                   ],
@@ -2088,7 +2082,7 @@ class VlBreadcrumb extends StatelessWidget {
                 color: i == items.length - 1 ? t.textPrimary : t.textSecondary,
                 fontSize: scale.fontSm,
                 fontWeight: i == items.length - 1
-                    ? FontWeight.w800
+                    ? FontWeight.w600
                     : FontWeight.w600,
               ),
             ),
@@ -2160,7 +2154,7 @@ class VlPagination extends StatelessWidget {
                 style: TextStyle(
                   color: foreground,
                   fontSize: scale.fontSm,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                 ),
                 child: child,
               ),
@@ -2236,7 +2230,7 @@ class VlSteps extends StatelessWidget {
                         style: TextStyle(
                           color: i == current ? t.primary.ink : t.textMuted,
                           fontSize: scale.fontXs,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
               ),
@@ -2246,7 +2240,7 @@ class VlSteps extends StatelessWidget {
                 style: TextStyle(
                   color: i <= current ? t.textPrimary : t.textMuted,
                   fontSize: scale.fontSm,
-                  fontWeight: i == current ? FontWeight.w800 : FontWeight.w600,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],

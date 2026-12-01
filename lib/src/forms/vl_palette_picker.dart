@@ -9,6 +9,7 @@ import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/theme_controller.dart';
 import 'vl_input_and_textarea.dart';
+import 'vl_selection_controls.dart';
 
 class VlPalettePicker extends StatefulWidget {
   const VlPalettePicker({
@@ -264,32 +265,21 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
   }
 
   Widget _buildStrategyButtons(VlThemeController ctrl, VlMessages msgs) {
-    return Row(
-      children: [
-        for (var i = 0; i < kMonetHarmonyOptions.length; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Expanded(
-            child: VlButton(
-              size: VlButtonSize.md,
-              variant: ctrl.monetHarmony == kMonetHarmonyOptions[i].id
-                  ? VlButtonVariant.primary
-                  : VlButtonVariant.outline,
-              shape: VlButtonShape.morph,
-              block: true,
-              onPressedWithOrigin: (origin) => ctrl.setSecondaryStrategy(
-                kMonetHarmonyOptions[i].id,
-                origin: origin,
-              ),
-              child: Text(
-                msgs.harmonies[kMonetHarmonyOptions[i].id]?.label ??
-                    kMonetHarmonyOptions[i].label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+    return VlSegmentedControl<MonetHarmonyMode>(
+      value: ctrl.monetHarmony,
+      variant: VlSegmentVariant.morphGrid,
+      columns: 3,
+      fullWidth: true,
+      options: [
+        for (final option in kMonetHarmonyOptions)
+          VlSegmentOption(
+            value: option.id,
+            label: msgs.harmonies[option.id]?.label ?? option.label,
           ),
-        ],
       ],
+      onSelectWithOrigin: (mode, origin) =>
+          ctrl.setSecondaryStrategy(mode, origin: origin),
+      onChanged: (_) {},
     );
   }
 

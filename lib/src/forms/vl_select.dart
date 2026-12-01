@@ -474,7 +474,7 @@ class _VlSelectState<T> extends State<VlSelect<T>>
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: sel != null ? t.textPrimary : t.textMuted,
-                          fontSize: scale.fontMd,
+                          fontSize: scale.isPhone ? scale.fontMd : 13,
                           fontWeight: sel != null
                               ? FontWeight.w600
                               : FontWeight.w400,
@@ -635,7 +635,7 @@ class _SelectOptionTileState extends State<_SelectOptionTile> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: fg,
-                          fontSize: scale.fontMd,
+                          fontSize: scale.isPhone ? scale.fontMd : 13,
                           fontWeight: FontWeight.w600,
                         ),
                       ),

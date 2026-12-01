@@ -28,17 +28,17 @@ class MonetHarmonyOption {
 const List<MonetHarmonyOption> kMonetHarmonyOptions = [
   MonetHarmonyOption(
     id: MonetHarmonyMode.counterpoint,
-    label: '冷暖矿石',
+    label: '冷暖',
     hint: '以沉稳矿石冷暖副色衬托主色，彻底避开红绿/紫绿俗艳撞色',
   ),
   MonetHarmonyOption(
     id: MonetHarmonyMode.botanical,
-    label: '茶木柔搭',
+    label: '茶木',
     hint: '温润低饱和陶杏、雾蓝、鼠尾草搭配，耐看舒缓',
   ),
   MonetHarmonyOption(
     id: MonetHarmonyMode.prism,
-    label: '晴空邻阶',
+    label: '晴空',
     hint: '同一清澄象限的阶梯邻色对位，多曲线图表高度协调',
   ),
 ];
