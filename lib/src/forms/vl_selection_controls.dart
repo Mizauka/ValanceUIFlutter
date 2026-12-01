@@ -972,7 +972,7 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
                           final lift = _lift.value.clamp(0.0, 1.0);
                           final jelly = _jelly.value;
                           final sx = (1.0 + 0.08 * lift) * (1.0 + jelly);
-                          final sy = (1.0 + 0.20 * lift) * (1.0 - jelly * 1.1);
+                          final sy = (1.0 + 0.08 * lift) * (1.0 - jelly * 0.8);
                           return Positioned(
                             left: _thumbX.value,
                             top: 0,

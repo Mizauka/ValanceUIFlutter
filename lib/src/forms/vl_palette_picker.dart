@@ -125,8 +125,6 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            _SectionHeader(title: msgs.standardTitle),
-            const SizedBox(height: 8),
             _buildPaletteGrid(
               palettes: [
                 for (final p in kStandardPalettes)
@@ -140,13 +138,13 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
             ),
             const SizedBox(height: 8),
             _buildSpecialCards(ctrl, msgs),
-            const SizedBox(height: 14),
-            _SectionHeader(title: msgs.secondaryStrategyTitle),
-            const SizedBox(height: 8),
-            _buildStrategyButtons(ctrl, msgs),
-            if (widget.showPride) ...[
+            if (ctrl.paletteId == 'monet') ...[
               const SizedBox(height: 14),
-              _SectionHeader(title: msgs.prideTitle),
+              _SectionHeader(title: msgs.secondaryStrategyTitle),
+              const SizedBox(height: 8),
+              _buildStrategyButtons(ctrl, msgs),
+            ],
+            if (widget.showPride) ...[
               const SizedBox(height: 8),
               _buildPaletteGrid(
                 palettes: [
@@ -188,7 +186,7 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
           key: ValueKey<String>(keyName),
           duration: const Duration(milliseconds: 160),
           curve: VlMotion.decel,
-          height: widget.compact ? 38 : 42,
+          height: widget.compact ? 40 : 44,
           padding: EdgeInsets.symmetric(
             horizontal: widget.compact ? 8 : 10,
             vertical: widget.compact ? 4 : 6,
@@ -314,9 +312,7 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                 key: ValueKey<String>('palette-${pal.id}'),
                 duration: const Duration(milliseconds: 160),
                 curve: VlMotion.decel,
-                height: isPride
-                    ? (widget.compact ? 40 : 44)
-                    : (widget.compact ? 38 : 42),
+                height: widget.compact ? 40 : 44,
                 padding: EdgeInsets.symmetric(
                   horizontal: widget.compact ? 8 : 10,
                   vertical: widget.compact ? 4 : 6,

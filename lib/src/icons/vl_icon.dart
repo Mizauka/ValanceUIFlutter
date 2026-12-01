@@ -140,21 +140,30 @@ class VlIconNode {
   final double fillOpacity;
   final List<double>? dashArray;
 
+  static final Expando<Path> _basePathCache = Expando<Path>('vlIconBasePath');
+  static final Expando<Path> _dashedPathCache = Expando<Path>(
+    'vlIconDashedPath',
+  );
+
   Path buildPath() {
+    final cached = _basePathCache[this];
+    if (cached != null) return cached;
+    final Path built;
     switch (kind) {
       case VlIconNodeKind.path:
-        return parseSvgPathData(d ?? '');
+        built = parseSvgPathData(d ?? '');
       case VlIconNodeKind.circle:
-        return Path()
+        built = Path()
           ..addOval(Rect.fromCircle(center: Offset(cx!, cy!), radius: r!));
       case VlIconNodeKind.rect:
         final rect = Rect.fromLTWH(x!, y!, width!, height!);
         if ((rx ?? 0) > 0) {
-          return Path()..addRRect(RRect.fromRectXY(rect, rx!, rx!));
+          built = Path()..addRRect(RRect.fromRectXY(rect, rx!, rx!));
+        } else {
+          built = Path()..addRect(rect);
         }
-        return Path()..addRect(rect);
       case VlIconNodeKind.line:
-        return Path()
+        built = Path()
           ..moveTo(x1!, y1!)
           ..lineTo(x2!, y2!);
       case VlIconNodeKind.polygon:
@@ -167,8 +176,21 @@ class VlIconNode {
           }
           path.close();
         }
-        return path;
+        built = path;
     }
+    _basePathCache[this] = built;
+    return built;
+  }
+
+  Path buildStrokePath() {
+    final base = buildPath();
+    final dashes = dashArray;
+    if (dashes == null || dashes.isEmpty) return base;
+    final cached = _dashedPathCache[this];
+    if (cached != null) return cached;
+    final dashed = createDashedPath(base, dashes);
+    _dashedPathCache[this] = dashed;
+    return dashed;
   }
 }
 
@@ -845,7 +867,7 @@ void registerIcons(Map<String, List<VlIconNode>> custom) {
 
 List<String> getAllIconNames() => vlIconRegistry.keys.toList();
 
-class VlIcon extends StatefulWidget {
+class VlIcon extends StatelessWidget {
   const VlIcon(
     this.name, {
     super.key,
@@ -860,73 +882,64 @@ class VlIcon extends StatefulWidget {
   final bool spin;
 
   @override
-  State<VlIcon> createState() => _VlIconState();
-}
-
-class _VlIconState extends State<VlIcon> with SingleTickerProviderStateMixin {
-  AnimationController? _spinCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _syncSpin();
-  }
-
-  @override
-  void didUpdateWidget(covariant VlIcon oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.spin != widget.spin) {
-      _syncSpin();
-    }
-  }
-
-  void _syncSpin() {
-    if (widget.spin) {
-      _spinCtrl ??= AnimationController(
-        vsync: this,
-        duration: const Duration(seconds: 1),
-      );
-      _spinCtrl!.repeat();
-    } else {
-      _spinCtrl?.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _spinCtrl?.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final effectiveColor =
-        widget.color ?? IconTheme.of(context).color ?? const Color(0xFF575049);
+        color ?? IconTheme.of(context).color ?? const Color(0xFF575049);
     final nodes =
-        vlIconRegistry[widget.name] ??
-        vlIconRegistry['help-circle'] ??
-        const [];
+        vlIconRegistry[name] ?? vlIconRegistry['help-circle'] ?? const [];
 
     Widget icon = SizedBox(
-      width: widget.size,
-      height: widget.size,
+      width: size,
+      height: size,
       child: CustomPaint(
         painter: _VlIconPainter(nodes: nodes, color: effectiveColor),
       ),
     );
 
-    if (widget.spin && _spinCtrl != null) {
-      icon = AnimatedBuilder(
-        animation: _spinCtrl!,
-        builder: (context, child) => Transform.rotate(
-          angle: _spinCtrl!.value * 2 * math.pi,
-          child: child,
-        ),
-        child: icon,
-      );
+    if (spin) {
+      icon = _SpinningIconHost(child: icon);
     }
 
     return ExcludeSemantics(child: icon);
+  }
+}
+
+class _SpinningIconHost extends StatefulWidget {
+  const _SpinningIconHost({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_SpinningIconHost> createState() => _SpinningIconHostState();
+}
+
+class _SpinningIconHostState extends State<_SpinningIconHost>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spinCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _spinCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 1),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _spinCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _spinCtrl,
+      builder: (context, child) =>
+          Transform.rotate(angle: _spinCtrl.value * 2 * math.pi, child: child),
+      child: widget.child,
+    );
   }
 }
 
@@ -943,25 +956,22 @@ class _VlIconPainter extends CustomPainter {
     canvas.save();
     canvas.scale(scaleX, scaleY);
 
+    Paint? fillPaint;
+    Paint? strokePaint;
     for (final node in nodes) {
-      final path = node.buildPath();
       if (node.fill) {
-        final fillPaint = Paint()
-          ..style = PaintingStyle.fill
-          ..color = color.withValues(alpha: color.a * node.fillOpacity);
-        canvas.drawPath(path, fillPaint);
+        fillPaint ??= Paint()..style = PaintingStyle.fill;
+        fillPaint.color = color.withValues(alpha: color.a * node.fillOpacity);
+        canvas.drawPath(node.buildPath(), fillPaint);
       }
       if (node.stroke) {
-        final strokePaint = Paint()
+        strokePaint ??= Paint()
           ..style = PaintingStyle.stroke
           ..color = color
-          ..strokeWidth = node.strokeWidth
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round;
-        final drawPath = (node.dashArray != null && node.dashArray!.isNotEmpty)
-            ? createDashedPath(path, node.dashArray!)
-            : path;
-        canvas.drawPath(drawPath, strokePaint);
+        strokePaint.strokeWidth = node.strokeWidth;
+        canvas.drawPath(node.buildStrokePath(), strokePaint);
       }
     }
 

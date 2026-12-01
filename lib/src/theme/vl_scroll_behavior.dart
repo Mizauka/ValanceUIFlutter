@@ -1,21 +1,22 @@
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// FlClash-inspired multi-device scroll behavior: smooth mouse/touch/trackpad
-/// dragging, zero desktop overscroll glow/stretch jank, and zero carried
-/// momentum multiplication.
+/// Multi-device scroll behavior: smooth mouse/touch/trackpad dragging,
+/// native elastic overscroll bounce on iOS, Material stretch on Android,
+/// zero desktop overscroll glow/stretch jank, and zero carried momentum
+/// multiplication.
 class VlScrollBehavior extends MaterialScrollBehavior {
   const VlScrollBehavior();
 
   @override
   Set<PointerDeviceKind> get dragDevices => const {
-        PointerDeviceKind.touch,
-        PointerDeviceKind.stylus,
-        PointerDeviceKind.invertedStylus,
-        PointerDeviceKind.trackpad,
-        PointerDeviceKind.mouse,
-        PointerDeviceKind.unknown,
-      };
+    PointerDeviceKind.touch,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.unknown,
+  };
 
   @override
   Widget buildOverscrollIndicator(
@@ -36,6 +37,12 @@ class VlScrollBehavior extends MaterialScrollBehavior {
 
   @override
   ScrollPhysics getScrollPhysics(BuildContext context) {
+    final platform = getPlatform(context);
+    if (platform == TargetPlatform.iOS) {
+      return const VlBouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      );
+    }
     return const VlClampingScrollPhysics();
   }
 }
@@ -48,6 +55,20 @@ class VlClampingScrollPhysics extends ClampingScrollPhysics {
   @override
   VlClampingScrollPhysics applyTo(ScrollPhysics? ancestor) {
     return VlClampingScrollPhysics(parent: buildParent(ancestor));
+  }
+
+  @override
+  double carriedMomentum(double existingVelocity) => 0.0;
+}
+
+/// Elastic iOS overscroll bouncing physics with zero carried momentum
+/// multiplication for crisp, responsive rubber-banding at scroll boundaries.
+class VlBouncingScrollPhysics extends BouncingScrollPhysics {
+  const VlBouncingScrollPhysics({super.parent});
+
+  @override
+  VlBouncingScrollPhysics applyTo(ScrollPhysics? ancestor) {
+    return VlBouncingScrollPhysics(parent: buildParent(ancestor));
   }
 
   @override

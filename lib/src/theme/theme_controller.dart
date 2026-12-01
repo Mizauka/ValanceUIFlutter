@@ -38,6 +38,21 @@ class VlThemeController extends ChangeNotifier {
   Future<String?> Function()? onFetchSystemAccent;
   Brightness _platformBrightness = Brightness.light;
   VlRippleCommit? _rippleHandler;
+  PaletteDefinition? _cachedActivePalette;
+  VlThemeTokens? _cachedTokens;
+  ThemeData? _cachedMaterialTheme;
+
+  void _invalidateCache() {
+    _cachedActivePalette = null;
+    _cachedTokens = null;
+    _cachedMaterialTheme = null;
+  }
+
+  @override
+  void notifyListeners() {
+    _invalidateCache();
+    super.notifyListeners();
+  }
 
   VlThemePreference get themePreference => _themePreference;
   VlAccentScheme get accentScheme => _accentScheme;
@@ -63,13 +78,13 @@ class VlThemeController extends ChangeNotifier {
         : VlResolvedTheme.light;
   }
 
-  PaletteDefinition get activePalette => getPaletteById(
+  PaletteDefinition get activePalette => _cachedActivePalette ??= getPaletteById(
     _paletteId,
     monetSeed: effectiveMonetSeed,
     monetHarmonyOrShift: _monetHarmony,
   );
 
-  VlThemeTokens get tokens => VlThemeTokens.resolve(
+  VlThemeTokens get tokens => _cachedTokens ??= VlThemeTokens.resolve(
     theme: resolvedTheme,
     accentScheme: _accentScheme,
     paletteId: _paletteId,
@@ -77,7 +92,8 @@ class VlThemeController extends ChangeNotifier {
     monetHarmony: _monetHarmony,
   );
 
-  ThemeData get materialTheme => buildValanceMaterialTheme(tokens);
+  ThemeData get materialTheme =>
+      _cachedMaterialTheme ??= buildValanceMaterialTheme(tokens);
 
   void attachRippleHandler(VlRippleCommit? handler) {
     _rippleHandler = handler;

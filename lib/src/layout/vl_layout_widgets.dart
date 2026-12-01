@@ -180,13 +180,13 @@ class _VlCardState extends State<VlCard> {
     );
 
     if (widget.accentSide == VlCardAccentSide.left) {
-      card = IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 4, color: accentColor),
-            Expanded(child: card),
-          ],
+      card = DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(color: accentColor, width: 4)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: card,
         ),
       );
     }
@@ -433,6 +433,9 @@ class _VlCollapseState extends State<VlCollapse>
 
   static const Curve _defaultCurve = Cubic(0.22, 1.0, 0.36, 1.0);
 
+  Curve get _resolvedCurve =>
+      widget.curve == VlMotion.decel ? _defaultCurve : widget.curve;
+
   @override
   void initState() {
     super.initState();
@@ -441,14 +444,16 @@ class _VlCollapseState extends State<VlCollapse>
       duration: widget.duration,
       value: widget.open ? 1.0 : 0.0,
     )..addStatusListener(_onStatus);
+    final curve = _resolvedCurve;
     _sizeAnim = CurvedAnimation(
       parent: _ctrl,
-      curve: widget.curve == VlMotion.decel ? _defaultCurve : widget.curve,
+      curve: curve,
+      reverseCurve: curve.flipped,
     );
     _fadeAnim = CurvedAnimation(
       parent: _ctrl,
       curve: const Interval(0.0, 0.69, curve: Curves.easeOut),
-      reverseCurve: const Interval(0.31, 1.0, curve: Curves.easeIn),
+      reverseCurve: const Interval(0.31, 1.0, curve: Curves.easeOut),
     );
   }
 
@@ -468,9 +473,11 @@ class _VlCollapseState extends State<VlCollapse>
     }
     if (oldWidget.curve != widget.curve) {
       _sizeAnim.dispose();
+      final curve = _resolvedCurve;
       _sizeAnim = CurvedAnimation(
         parent: _ctrl,
-        curve: widget.curve == VlMotion.decel ? _defaultCurve : widget.curve,
+        curve: curve,
+        reverseCurve: curve.flipped,
       );
     }
     if (oldWidget.open != widget.open) {
@@ -553,6 +560,7 @@ class VlScrollArea extends StatefulWidget {
 
 class _VlScrollAreaState extends State<VlScrollArea> {
   static const double _minThumb = 36.0;
+  static const double _minOverscrollThumb = 14.0;
 
   final ScrollController _fallback = ScrollController();
   final ValueNotifier<({bool overflow, double thumbSize, double thumbOffset})>
@@ -563,6 +571,7 @@ class _VlScrollAreaState extends State<VlScrollArea> {
   double _dragStartCoord = 0.0;
   double _dragStartScroll = 0.0;
   double _viewportExtent = 0.0;
+  double _minScrollExtent = 0.0;
   double _maxScrollExtent = 0.0;
 
   ScrollController get _controller => widget.controller ?? _fallback;
@@ -601,15 +610,18 @@ class _VlScrollAreaState extends State<VlScrollArea> {
 
   void _syncFromPosition(ScrollMetrics pos) {
     final viewport = pos.viewportDimension;
+    final minScroll = pos.minScrollExtent;
     final maxScroll = pos.maxScrollExtent;
+    final scrollRange = maxScroll - minScroll;
     final pixels = pos.pixels;
     _viewportExtent = viewport;
+    _minScrollExtent = minScroll;
     _maxScrollExtent = maxScroll;
 
     if (!viewport.isFinite ||
-        !maxScroll.isFinite ||
+        !scrollRange.isFinite ||
         viewport <= 0 ||
-        maxScroll <= 1.0) {
+        scrollRange <= 1.0) {
       final prev = _metrics.value;
       if (prev.overflow) {
         _metrics.value = (overflow: false, thumbSize: 0.0, thumbOffset: 0.0);
@@ -617,12 +629,31 @@ class _VlScrollAreaState extends State<VlScrollArea> {
       return;
     }
 
-    final total = viewport + maxScroll;
+    final total = viewport + scrollRange;
     final ratio = (viewport / total).clamp(0.0, 1.0);
-    final size = math.min(viewport, math.max(_minThumb, viewport * ratio));
-    final maxOffset = math.max(0.0, viewport - size);
-    final frac = (pixels / maxScroll).clamp(0.0, 1.0);
-    final offset = frac * maxOffset;
+    final baseSize = math.min(viewport, math.max(_minThumb, viewport * ratio));
+
+    // Elastic iOS-style thumb compression during overscroll bounce:
+    // as pixels extend past minScroll or maxScroll, the thumb rubber-bands
+    // against the overscrolled boundary and smoothly springs back with the
+    // scroll physics.
+    final overTop = pixels < minScroll ? (minScroll - pixels) : 0.0;
+    final overBottom = pixels > maxScroll ? (pixels - maxScroll) : 0.0;
+    final overscroll = overTop + overBottom;
+
+    double size = baseSize;
+    double offset;
+    if (overscroll > 0.0) {
+      final minFloor = math.min(baseSize, _minOverscrollThumb);
+      final compression = 1.0 + (overscroll / math.max(48.0, viewport * 0.35));
+      size = math.max(minFloor, baseSize / compression);
+      offset = overTop > 0.0 ? 0.0 : math.max(0.0, viewport - size);
+    } else {
+      final maxOffset = math.max(0.0, viewport - size);
+      final frac = ((pixels - minScroll) / scrollRange).clamp(0.0, 1.0);
+      offset = frac * maxOffset;
+    }
+
     final prev = _metrics.value;
     if (!prev.overflow ||
         (prev.thumbSize - size).abs() > 0.25 ||
@@ -634,14 +665,15 @@ class _VlScrollAreaState extends State<VlScrollArea> {
   void _onTrackTapDown(TapDownDetails details) {
     if (!_controller.hasClients) return;
     final m = _metrics.value;
-    if (!m.overflow || _maxScrollExtent <= 0) return;
+    final scrollRange = _maxScrollExtent - _minScrollExtent;
+    if (!m.overflow || scrollRange <= 0) return;
     final coord = widget.axis == Axis.vertical
         ? details.localPosition.dy
         : details.localPosition.dx;
     final maxOffset = math.max(1.0, _viewportExtent - m.thumbSize);
     final ratio = ((coord - m.thumbSize / 2) / maxOffset).clamp(0.0, 1.0);
     _controller.animateTo(
-      ratio * _maxScrollExtent,
+      _minScrollExtent + ratio * scrollRange,
       duration: const Duration(milliseconds: 220),
       curve: VlMotion.decel,
     );
@@ -660,13 +692,16 @@ class _VlScrollAreaState extends State<VlScrollArea> {
     if (!_dragging || !_controller.hasClients) return;
     final m = _metrics.value;
     final maxOffset = _viewportExtent - m.thumbSize;
-    if (maxOffset <= 0 || _maxScrollExtent <= 0) return;
+    final scrollRange = _maxScrollExtent - _minScrollExtent;
+    if (maxOffset <= 0 || scrollRange <= 0) return;
     final coord = widget.axis == Axis.vertical
         ? details.globalPosition.dy
         : details.globalPosition.dx;
     final delta = coord - _dragStartCoord;
-    final next = (_dragStartScroll + (delta / maxOffset) * _maxScrollExtent)
-        .clamp(0.0, _maxScrollExtent);
+    final next = (_dragStartScroll + (delta / maxOffset) * scrollRange).clamp(
+      _minScrollExtent,
+      _maxScrollExtent,
+    );
     _controller.jumpTo(next);
   }
 

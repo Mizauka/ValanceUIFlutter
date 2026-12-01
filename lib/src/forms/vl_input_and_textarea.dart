@@ -115,9 +115,13 @@ class _VlInputState extends State<VlInput> {
     final scale = context.vlScale;
     final h = scale.rowHeight;
     final hasError = widget.error != null && widget.error!.isNotEmpty;
-    final borderColor = hasError
+    final isPill = widget.shape == VlInputShape.pill;
+    final sideColor = hasError
         ? t.danger.base
         : (_focused ? t.primary.base : t.dividerHairline);
+    final bottomColor = hasError
+        ? t.danger.base
+        : (_focused ? t.primary.base : t.dividerStrong);
 
     Widget box = AnimatedContainer(
       duration: VlMotion.fast,
@@ -129,12 +133,27 @@ class _VlInputState extends State<VlInput> {
       ),
       decoration: BoxDecoration(
         color: _focused ? t.bgBase : t.bgElevated,
-        borderRadius:
-            BorderRadius.circular(widget.shape == VlInputShape.pill ? h / 2 : 0),
-        border: Border.all(
-          color: borderColor,
-          width: _focused || hasError ? 1.5 : 1.0,
-        ),
+        borderRadius: isPill ? BorderRadius.circular(h / 2) : null,
+        border: isPill
+            ? Border.all(
+                color: sideColor,
+                width: _focused || hasError ? 1.5 : 1.0,
+              )
+            : Border(
+                top: BorderSide(
+                  color: sideColor,
+                  width: _focused || hasError ? 1.5 : 1.0,
+                ),
+                left: BorderSide(
+                  color: sideColor,
+                  width: _focused || hasError ? 1.5 : 1.0,
+                ),
+                right: BorderSide(
+                  color: sideColor,
+                  width: _focused || hasError ? 1.5 : 1.0,
+                ),
+                bottom: BorderSide(color: bottomColor, width: 2.0),
+              ),
       ),
       child: Row(
         children: [

@@ -514,6 +514,9 @@ class _VlDockSheetState extends State<VlDockSheet>
             final showExpandedChrome =
                 isExpanded || _isDragging || morphFactor > 0.01;
 
+            final navFade = (1.0 - morphFactor * 1.15).clamp(0.0, 1.0);
+            final navShrinkScale = 1.0 - 0.08 * morphFactor;
+
             final insetX = (1.0 - morphFactor) * dockedInsetX;
             final bottomOffset =
                 (1.0 - morphFactor) *
@@ -867,63 +870,115 @@ class _VlDockSheetState extends State<VlDockSheet>
                         ),
                       ),
                       Expanded(
-                        child: ClipRect(
-                          child: ExcludeFocus(
-                            excluding: morphFactor < 0.05,
-                            child: IgnorePointer(
-                              ignoring: morphFactor < 0.05,
-                              child: Opacity(
-                                opacity: morphFactor,
-                                child: TickerMode(
-                                  enabled: morphFactor > 0.02,
-                                  child: ColoredBox(
-                                    color: t.bgBase,
-                                    child: LayoutBuilder(
-                                      builder: (context, bodyConstraints) {
-                                        final availH =
-                                            bodyConstraints.maxHeight;
-                                        final padB = availH < 120.0
-                                            ? 0.0
-                                            : math.min(
-                                                bodyKeyboardInset,
-                                                math.max(0.0, availH - 80.0),
-                                              );
-                                        final targetH = math.max(
-                                          120.0,
-                                          availH - padB,
-                                        );
-                                        return Padding(
-                                          padding: EdgeInsets.only(
-                                            bottom: padB,
-                                          ),
-                                          child: OverflowBox(
-                                            alignment: Alignment.topCenter,
-                                            minWidth: bodyConstraints.maxWidth,
-                                            maxWidth: bodyConstraints.maxWidth,
-                                            minHeight: targetH,
-                                            maxHeight: targetH,
-                                            child: bodyChild!,
-                                          ),
-                                        );
-                                      },
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.vertical(
+                            bottom: Radius.circular(
+                              math.max(0.0, bottomRadius - outerBorderW),
+                            ),
+                          ),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                            ClipRect(
+                              child: ExcludeFocus(
+                                excluding: morphFactor < 0.05,
+                                child: IgnorePointer(
+                                  ignoring: morphFactor < 0.05,
+                                  child: Opacity(
+                                    opacity: morphFactor,
+                                    child: TickerMode(
+                                      enabled: morphFactor > 0.02,
+                                      child: ColoredBox(
+                                        color: t.bgBase,
+                                        child: LayoutBuilder(
+                                          builder: (context, bodyConstraints) {
+                                            final availH =
+                                                bodyConstraints.maxHeight;
+                                            final padB = availH < 120.0
+                                                ? 0.0
+                                                : math.min(
+                                                    bodyKeyboardInset,
+                                                    math.max(
+                                                      0.0,
+                                                      availH - 80.0,
+                                                    ),
+                                                  );
+                                            final targetH = math.max(
+                                              120.0,
+                                              availH - padB,
+                                            );
+                                            return Padding(
+                                              padding: EdgeInsets.only(
+                                                bottom: padB,
+                                              ),
+                                              child: OverflowBox(
+                                                alignment: Alignment.topCenter,
+                                                minWidth:
+                                                    bodyConstraints.maxWidth,
+                                                maxWidth:
+                                                    bodyConstraints.maxWidth,
+                                                minHeight: targetH,
+                                                maxHeight: targetH,
+                                                child: bodyChild!,
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
+                            if (navWidget != null)
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                child: IgnorePointer(
+                                  ignoring: morphFactor > 0.05,
+                                  child: ExcludeFocus(
+                                    excluding: morphFactor > 0.05,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            cardBg.withValues(alpha: 0.0),
+                                            cardBg.withValues(
+                                              alpha:
+                                                  0.88 *
+                                                  morphFactor.clamp(0.0, 1.0) *
+                                                  navFade,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      child: Padding(
+                                        padding: EdgeInsets.fromLTRB(
+                                          navPadX,
+                                          navPadTop,
+                                          navPadX,
+                                          navPadBottom,
+                                        ),
+                                        child: Opacity(
+                                          opacity: navFade,
+                                          child: Transform.scale(
+                                            scale: navShrinkScale,
+                                            alignment: Alignment.center,
+                                            child: navWidget,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                      if (navWidget != null)
-                        Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            navPadX,
-                            navPadTop,
-                            navPadX,
-                            navPadBottom,
-                          ),
-                          child: navWidget,
-                        ),
+                    ),
                     ],
                   ),
                 ),

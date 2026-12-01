@@ -1232,8 +1232,8 @@ class _VlBottomDockState extends State<VlBottomDock>
     final scale = context.vlScale;
     final h = scale.dockCapsuleHeight;
     final count = widget.items.length.clamp(1, 8);
-    final pillGrowX = widget.embedded ? 0.10 : 0.16;
-    final pillGrowY = widget.embedded ? 0.22 : 0.32;
+    final pillGrowX = widget.embedded ? 0.08 : 0.10;
+    final pillGrowY = widget.embedded ? 0.08 : 0.10;
 
     return LayoutBuilder(
       builder: (context, constraints) {
