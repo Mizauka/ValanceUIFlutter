@@ -1,5 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:valance_ui/valance_ui.dart';
+
+import 'demo_catalog.dart';
+import 'views/controls_and_nav_views.dart';
+import 'views/foundation_views.dart';
+import 'views/layout_and_data_views.dart';
 
 void main() {
   runApp(const ValanceDemoApp());
@@ -16,23 +22,33 @@ class _ValanceDemoAppState extends State<ValanceDemoApp> {
   final VlThemeController _theme = VlThemeController(
     defaultTheme: VlThemePreference.light,
   );
+  final VlLocaleController _locale = VlLocaleController(
+    defaultPreference: VlLocalePreference.zhCN,
+  );
+  final VlToastController _toast = VlToastController();
 
   @override
   void dispose() {
     _theme.dispose();
+    _locale.dispose();
+    _toast.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _theme,
+      listenable: Listenable.merge([_theme, _locale]),
       builder: (context, _) {
+        final zh = isZhLocale(_locale.locale);
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          title: 'Valance UI Demo',
+          title: zh
+              ? 'Valance UI · 扁平几何设计系统与组件库演示'
+              : 'Valance UI · Flat Geometric Design System Showcase',
           themeAnimationDuration: Duration.zero,
           theme: _theme.materialTheme,
+          scrollBehavior: const VlScrollBehavior(),
           home: LayoutBuilder(
             builder: (context, constraints) {
               final scale = VlScaleMetrics.fromWidth(constraints.maxWidth);
@@ -40,7 +56,11 @@ class _ValanceDemoAppState extends State<ValanceDemoApp> {
                 scale: scale,
                 child: VlThemeRippleHost(
                   controller: _theme,
-                  child: _DemoShell(theme: _theme),
+                  child: _ValanceDemoShell(
+                    theme: _theme,
+                    locale: _locale,
+                    toast: _toast,
+                  ),
                 ),
               );
             },
@@ -51,975 +71,990 @@ class _ValanceDemoAppState extends State<ValanceDemoApp> {
   }
 }
 
-class _DemoPageInfo {
-  const _DemoPageInfo({
-    required this.id,
-    required this.title,
-    required this.icon,
-    required this.label,
+enum _ActivitySection { catalog, search, settings }
+
+class _ValanceDemoShell extends StatefulWidget {
+  const _ValanceDemoShell({
+    required this.theme,
+    required this.locale,
+    required this.toast,
   });
 
-  final String id;
-  final String title;
-  final String icon;
-  final String label;
-}
-
-const List<_DemoPageInfo> _pages = [
-  _DemoPageInfo(
-    id: 'overview',
-    title: 'Overview',
-    icon: 'home',
-    label: 'Overview',
-  ),
-  _DemoPageInfo(
-    id: 'forms',
-    title: 'Forms & Controls',
-    icon: 'sliders',
-    label: 'Forms',
-  ),
-  _DemoPageInfo(
-    id: 'data',
-    title: 'Data Display',
-    icon: 'table',
-    label: 'Data',
-  ),
-  _DemoPageInfo(
-    id: 'standards',
-    title: 'Layout Standards',
-    icon: 'layout',
-    label: 'Standards',
-  ),
-  _DemoPageInfo(
-    id: 'palette',
-    title: 'Theme & Palette',
-    icon: 'palette',
-    label: 'Palette',
-  ),
-  _DemoPageInfo(
-    id: 'overlays',
-    title: 'Overlays',
-    icon: 'layers',
-    label: 'Overlays',
-  ),
-];
-
-class _DemoShell extends StatefulWidget {
-  const _DemoShell({required this.theme});
-
   final VlThemeController theme;
+  final VlLocaleController locale;
+  final VlToastController toast;
 
   @override
-  State<_DemoShell> createState() => _DemoShellState();
+  State<_ValanceDemoShell> createState() => _ValanceDemoShellState();
 }
 
-class _DemoShellState extends State<_DemoShell> {
-  int _page = 0;
+class _ValanceDemoShellState extends State<_ValanceDemoShell> {
+  _ActivitySection _activitySection = _ActivitySection.catalog;
+  int _activityDir = 1;
+  bool _leftVisible = true;
+  bool _rightVisible = true;
+  double _leftWidth = 278;
+  double _rightWidth = 276;
+  String _dualSide = 'left'; // 'left' | 'right' | 'none'
+  double _dualRatio = 0.36;
 
-  _DemoPageInfo get _pageInfo => _pages[_page];
+  bool _mobileDrawerOpen = false;
+  VlDockDetent _mobileDockDetent = VlDockDetent.docked;
+  bool _demoBottomSheetOpen = false;
+  bool _demoBottomSheetFull = false;
+  String _sheetNote = '';
 
-  void _selectPage(String id) {
-    final next = _pages.indexWhere((p) => p.id == id);
-    if (next >= 0) setState(() => _page = next);
+  final List<String> _openIds = ['overview', 'gestures', 'buttons'];
+  String _activeId = 'overview';
+  int _viewDir = 1;
+  String _searchQuery = '';
+
+  DemoSectionMeta get _activeSection => findDemoSection(_activeId);
+
+  void _openSection(String id, {bool isPhone = false}) {
+    final fromIdx = kDemoSections.indexWhere((s) => s.id == _activeId);
+    final toIdx = kDemoSections.indexWhere((s) => s.id == id);
+    setState(() {
+      if (fromIdx != -1 && toIdx != -1 && fromIdx != toIdx) {
+        _viewDir = toIdx > fromIdx ? 1 : -1;
+      }
+      if (!_openIds.contains(id)) {
+        _openIds.add(id);
+      }
+      _activeId = id;
+      if (isPhone) {
+        _mobileDrawerOpen = false;
+        _mobileDockDetent = VlDockDetent.docked;
+      }
+    });
   }
 
-  Widget _themeButton() {
-    final dark = widget.theme.resolvedTheme == VlResolvedTheme.dark;
-    return VlButton(
-      variant: VlButtonVariant.ghost,
-      size: VlButtonSize.sm,
-      icon: dark ? 'sun' : 'moon',
-      tooltip: dark ? 'Switch to light' : 'Switch to dark',
-      onPressedWithOrigin: (origin) => widget.theme.setThemePreference(
-        dark ? VlThemePreference.light : VlThemePreference.dark,
-        origin: origin,
-      ),
+  void _closeTab(String id) {
+    if (id == 'overview') return;
+    final idx = _openIds.indexOf(id);
+    if (idx < 0) return;
+    setState(() {
+      _openIds.removeAt(idx);
+      if (_activeId == id) {
+        _activeId = _openIds.isEmpty
+            ? 'overview'
+            : _openIds[idx.clamp(0, _openIds.length - 1)];
+      }
+    });
+  }
+
+  void _closeOtherTabs() {
+    setState(() {
+      _openIds
+        ..clear()
+        ..add('overview');
+      if (_activeId != 'overview') {
+        _openIds.add(_activeId);
+      }
+    });
+  }
+
+  void _toggleLeft({required bool isPhone, required bool isDual}) {
+    setState(() {
+      if (isPhone) {
+        _mobileDrawerOpen = !_mobileDrawerOpen;
+      } else if (isDual) {
+        _dualSide = _dualSide == 'left' ? 'none' : 'left';
+      } else {
+        _leftVisible = !_leftVisible;
+      }
+    });
+  }
+
+  void _toggleRight({required bool isDual}) {
+    setState(() {
+      if (isDual) {
+        _dualSide = _dualSide == 'right' ? 'none' : 'right';
+      } else {
+        _rightVisible = !_rightVisible;
+      }
+    });
+  }
+
+  void _onActivitySelect(
+    VlActivityItem item, {
+    required bool isPhone,
+    required bool isDual,
+  }) {
+    if (item.id == 'inspector') {
+      _toggleRight(isDual: isDual);
+      return;
+    }
+    final next = _ActivitySection.values.firstWhere(
+      (s) => s.name == item.id,
+      orElse: () => _ActivitySection.catalog,
     );
+    setState(() {
+      if (next != _activitySection) {
+        _activityDir = next.index >= _activitySection.index ? 1 : -1;
+      }
+      if (isPhone) {
+        _activitySection = next;
+        _mobileDrawerOpen = true;
+      } else if (isDual) {
+        if (_activitySection == next && _dualSide == 'left') {
+          _dualSide = 'none';
+        } else {
+          _activitySection = next;
+          _dualSide = 'left';
+        }
+      } else {
+        if (_activitySection == next && _leftVisible) {
+          _leftVisible = false;
+        } else {
+          _activitySection = next;
+          _leftVisible = true;
+        }
+      }
+    });
   }
 
-  Widget _pageStack() {
-    return IndexedStack(
-      index: _page,
-      children: [
-        _OverviewPage(theme: widget.theme),
-        const _FormsPage(),
-        const _DataPage(),
-        const _StandardsPage(),
-        _PalettePage(theme: widget.theme),
-        const _OverlaysPage(),
+  void _cycleLocale() {
+    const order = [
+      VlLocalePreference.zhCN,
+      VlLocalePreference.zhTW,
+      VlLocalePreference.en,
+      VlLocalePreference.ja,
+    ];
+    final idx = order.indexOf(widget.locale.preference);
+    final next = order[(idx + 1) % order.length];
+    widget.locale.setLocale(next);
+  }
+
+  void _openCommandPalette(BuildContext context, {required bool isPhone}) {
+    final loc = widget.locale.locale;
+    showVlCommandPalette(
+      context: context,
+      items: [
+        for (final sec in kDemoSections)
+          VlCommandItem(
+            id: sec.id,
+            title: sec.title(loc),
+            subtitle: '${sec.subtitle} · ${sec.summary(loc)}',
+            icon: sec.icon,
+            onTrigger: () => _openSection(sec.id, isPhone: isPhone),
+          ),
       ],
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildActiveView(
+    BuildContext context,
+    String id, {
+    required bool isPhone,
+  }) {
+    final loc = widget.locale.locale;
+    switch (id) {
+      case 'overview':
+        return DemoOverviewView(
+          theme: widget.theme,
+          locale: loc,
+          onNavigate: (next) => _openSection(next, isPhone: isPhone),
+        );
+      case 'colors':
+        return DemoColorsView(
+          theme: widget.theme,
+          locale: loc,
+          toast: widget.toast,
+        );
+      case 'shapes':
+        return DemoShapesView(locale: loc);
+      case 'motion':
+        return DemoTypographyMotionView(locale: loc);
+      case 'icons':
+        return DemoIconsView(locale: loc, toast: widget.toast);
+      case 'buttons':
+        return DemoButtonsView(locale: loc, toast: widget.toast);
+      case 'forms':
+        return DemoFormsView(locale: loc, toast: widget.toast);
+      case 'navigation':
+        return DemoNavigationView(locale: loc);
+      case 'gestures':
+        return DemoLayoutGesturesView(locale: loc, toast: widget.toast);
+      case 'overlays':
+        return DemoOverlaysFeedbackView(
+          locale: loc,
+          toast: widget.toast,
+          onOpenCommandPalette: () =>
+              _openCommandPalette(context, isPhone: isPhone),
+          onOpenBottomSheet: () => setState(() => _demoBottomSheetOpen = true),
+        );
+      case 'data':
+        return DemoDataDisplayView(locale: loc, toast: widget.toast);
+      case 'standards':
+        return DemoStandardsView(locale: loc);
+      default:
+        return DemoOverviewView(
+          theme: widget.theme,
+          locale: loc,
+          onNavigate: (next) => _openSection(next, isPhone: isPhone),
+        );
+    }
+  }
+
+  Widget _buildLeftPanel(BuildContext context, {required bool isPhone}) {
     final t = context.vl;
-    final desktop = MediaQuery.sizeOf(context).width >= 760;
-    final items = [
-      for (final page in _pages)
-        VlActivityItem(
-          id: page.id,
-          icon: page.icon,
-          label: page.label,
-          title: page.title,
-        ),
-    ];
+    final loc = widget.locale.locale;
+    final zh = isZhLocale(loc);
 
-    return Scaffold(
-      backgroundColor: t.bgBase,
-      body: Column(
-        children: [
-          VlTitleBar(
-            mode: desktop ? VlTitleBarMode.desktop : VlTitleBarMode.mobile,
-            brandName: 'VALENCE UI',
-            brandTag: '0.2.1',
-            centerText: _pageInfo.title,
-            showLeftToggle: false,
-            showRightToggle: false,
-            right: Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: _themeButton(),
-            ),
+    Widget body;
+    switch (_activitySection) {
+      case _ActivitySection.catalog:
+        final grouped = <String, List<DemoSectionMeta>>{};
+        for (final sec in kDemoSections) {
+          grouped.putIfAbsent(sec.group(loc), () => []).add(sec);
+        }
+        body = VlPanel(
+          title: zh ? '组件与规范目录' : 'Component Catalog',
+          headerActions: VlPillBadge(
+            label: zh ? '${kDemoSections.length} 模块' : '${kDemoSections.length}',
+            tone: VlTone.secondary,
           ),
-          Expanded(
-            child: desktop
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      VlActivityBar(
-                        items: items,
-                        activeId: _pageInfo.id,
-                        expanded: true,
-                        onSelect: (item) => _selectPage(item.id),
-                      ),
-                      Container(width: 1, color: t.dividerHairline),
-                      Expanded(child: _pageStack()),
-                    ],
-                  )
-                : Column(
-                    children: [
-                      Expanded(child: _pageStack()),
-                      SafeArea(
-                        top: false,
-                        minimum: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-                        child: VlBottomDock(
-                          activeId: _pageInfo.id,
-                          items: [
-                            for (final page in _pages)
-                              VlDockItem(
-                                id: page.id,
-                                icon: page.icon,
-                                label: page.label,
-                              ),
-                          ],
-                          onSelect: _selectPage,
-                        ),
-                      ),
-                    ],
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PageScroll extends StatelessWidget {
-  const _PageScroll({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final scale = context.vlScale;
-    return VlScrollArea(
-      padding: EdgeInsets.fromLTRB(
-        scale.isPhone ? 16 : 28,
-        18,
-        scale.isPhone ? 16 : 28,
-        scale.isPhone ? 120 : 40,
-      ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1040),
-          child: child,
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.title);
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 20, bottom: 10),
-      child: VlSectionHeader(title: title),
-    );
-  }
-}
-
-class _OverviewPage extends StatelessWidget {
-  const _OverviewPage({required this.theme});
-
-  final VlThemeController theme;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.vl;
-    final dark = theme.resolvedTheme == VlResolvedTheme.dark;
-
-    return _PageScroll(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          VlWorkspaceHeader(
-            title: 'Valance UI',
-            badge: '0.2.1',
-            trailing: VlBadge(
-              tone: VlTone.success,
-              dot: true,
-              child: Text(dark ? 'Dark' : 'Light'),
-            ),
-          ),
-          const SizedBox(height: 10),
-          VlAlert(
-            tone: VlTone.info,
-            title: 'Flat-geometric Material 3',
-            icon: 'sparkles',
-            child: const Text(
-              'A zero-shadow, hairline-driven design system for desktop and mobile. '
-              'The same primitives power the Valence workbench and this catalog.',
-            ),
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              _StatCard(
-                title: 'Components',
-                value: '120+',
-                subtitle: 'primitives, forms, navigation',
-                icon: 'layers',
-              ),
-              _StatCard(
-                title: 'Icons',
-                value: '88',
-                subtitle: 'hand-authored SVG paths',
-                icon: 'sparkles',
-                tone: VlTone.secondary,
-              ),
-              _StatCard(
-                title: 'Shapes',
-                value: '35',
-                subtitle: 'M3 expressive morphs',
-                icon: 'palette',
-                tone: VlTone.success,
-              ),
-              _StatCard(
-                title: 'Palettes',
-                value: '15',
-                subtitle: 'standard, Pride and seeds',
-                icon: 'palette',
-                tone: VlTone.warning,
-              ),
-            ],
-          ),
-          const _SectionTitle('Design tokens'),
-          VlCard(
-            title: 'Current palette',
-            subtitle: theme.activePalette.name,
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 10,
+          child: VlScrollArea(
+            padding: const EdgeInsets.only(bottom: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _Swatch(
-                  label: 'Primary',
-                  color: hexToColor(theme.activePalette.primaryHex),
-                ),
-                _Swatch(
-                  label: 'Secondary',
-                  color: hexToColor(theme.activePalette.secondaryHex),
-                ),
-                _Swatch(label: 'Surface', color: t.bgSurface),
-                _Swatch(label: 'Activity', color: t.bgActivity),
-                _Swatch(label: 'Hairline', color: t.dividerHairline),
-                _Swatch(label: 'Ink', color: t.textPrimary),
+                for (final entry in grouped.entries)
+                  VlFolderSection(
+                    label: entry.key,
+                    count: entry.value.length,
+                    defaultOpen: true,
+                    showDivider: true,
+                    child: Column(
+                      children: [
+                        for (final sec in entry.value)
+                          VlTreeFileRow(
+                            title: sec.title(loc),
+                            icon: sec.icon,
+                            active: sec.id == _activeId,
+                            trailing: [
+                              if (sec.badge(loc) != null)
+                                VlPillBadge(
+                                  label: sec.badge(loc)!,
+                                  tone: sec.secondaryTone
+                                      ? VlTone.secondary
+                                      : VlTone.primary,
+                                ),
+                            ],
+                            onTap: () => _openSection(sec.id, isPhone: isPhone),
+                          ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
-          const _SectionTitle('Buttons'),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              VlButton(
-                variant: VlButtonVariant.primary,
-                icon: 'plus',
-                onPressed: () {},
-                child: const Text('Primary'),
-              ),
-              VlButton(
-                variant: VlButtonVariant.secondary,
-                icon: 'sparkles',
-                onPressed: () {},
-                child: const Text('Secondary'),
-              ),
-              VlButton(
-                variant: VlButtonVariant.outline,
-                shape: VlButtonShape.pill,
-                onPressed: () {},
-                child: const Text('Outline'),
-              ),
-              VlButton(
-                variant: VlButtonVariant.ghost,
-                iconRight: 'chevron-right',
-                onPressed: () {},
-                child: const Text('Ghost'),
-              ),
-            ],
-          ),
-          const _SectionTitle('Motion'),
-          VlCard(
-            title: 'Ripple, spring and morph',
-            subtitle: 'Every interactive surface settles with a spring.',
-            child: Row(
-              children: [
-                VlIconButton(
-                  icon: dark ? 'sun' : 'moon',
-                  morphOnHover: true,
-                  onPressedWithOrigin: (origin) => theme.setThemePreference(
-                    dark ? VlThemePreference.light : VlThemePreference.dark,
-                    origin: origin,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    'Toggle the theme to preview the circular reveal, or open '
-                    'Palette to change the live token set.',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.title,
-    required this.value,
-    required this.subtitle,
-    required this.icon,
-    this.tone = VlTone.primary,
-  });
-
-  final String title;
-  final String value;
-  final String subtitle;
-  final String icon;
-  final VlTone tone;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 236,
-      child: VlStatTile(
-        title: title,
-        value: value,
-        subtitle: subtitle,
-        icon: icon,
-        tone: tone,
-        badge: 'CORE',
-      ),
-    );
-  }
-}
-
-class _Swatch extends StatelessWidget {
-  const _Swatch({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.vl;
-    return SizedBox(
-      width: 94,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            height: 44,
-            decoration: BoxDecoration(
-              color: color,
-              border: Border.all(color: t.dividerHairline),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(label, style: TextStyle(color: t.textSecondary, fontSize: 11)),
-        ],
-      ),
-    );
-  }
-}
-
-class _FormsPage extends StatefulWidget {
-  const _FormsPage();
-
-  @override
-  State<_FormsPage> createState() => _FormsPageState();
-}
-
-class _FormsPageState extends State<_FormsPage> {
-  String _name = '';
-  String _compound = 'valerate';
-  String _segment = 'compact';
-  bool _notifications = true;
-  double _progress = 62;
-
-  @override
-  Widget build(BuildContext context) {
-    return _PageScroll(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const VlWorkspaceHeader(title: 'Forms & Controls', badge: 'INPUT'),
-          const SizedBox(height: 14),
-          VlCard(
-            title: 'Text fields',
-            subtitle: 'Labels, icons, validation and clear affordances.',
+        );
+      case _ActivitySection.search:
+        final q = _searchQuery.trim().toLowerCase();
+        final matches = q.isEmpty
+            ? kDemoSections
+            : kDemoSections.where((s) {
+                return s.titleZh.toLowerCase().contains(q) ||
+                    s.titleEn.toLowerCase().contains(q) ||
+                    s.summaryZh.toLowerCase().contains(q) ||
+                    s.summaryEn.toLowerCase().contains(q) ||
+                    s.subtitle.toLowerCase().contains(q);
+              }).toList();
+        body = VlPanel(
+          title: zh ? '搜索演示模块' : 'Search Modules',
+          headerActions: const VlPillBadge(label: 'SEARCH', tone: VlTone.secondary),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 VlInput(
-                  value: _name,
-                  label: 'Display name',
-                  placeholder: 'e.g. Estradiol valerate',
-                  prefixIcon: 'user',
+                  value: _searchQuery,
+                  shape: VlInputShape.pill,
+                  prefixIcon: 'search',
                   clearable: true,
-                  onChanged: (value) => setState(() => _name = value),
-                ),
-                const SizedBox(height: 12),
-                VlSelect<String>(
-                  value: _compound,
-                  label: 'Compound',
-                  options: const [
-                    VlSelectOption(
-                      value: 'valerate',
-                      label: 'Estradiol valerate',
-                      description: 'IM · 5 day half-life',
-                    ),
-                    VlSelectOption(
-                      value: 'enanthate',
-                      label: 'Estradiol enanthate',
-                      description: 'IM · 7 day half-life',
-                    ),
-                    VlSelectOption(
-                      value: 'benzoate',
-                      label: 'Estradiol benzoate',
-                      description: 'IM · 2 day half-life',
-                    ),
-                  ],
-                  onChanged: (value) => setState(() => _compound = value),
-                ),
-              ],
-            ),
-          ),
-          const _SectionTitle('Selection'),
-          VlCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                VlSegmentedControl<String>(
-                  value: _segment,
-                  fullWidth: true,
-                  options: const [
-                    VlSegmentOption(value: 'compact', label: 'Compact'),
-                    VlSegmentOption(value: 'comfortable', label: 'Comfortable'),
-                    VlSegmentOption(value: 'spacious', label: 'Spacious'),
-                  ],
-                  onChanged: (value) => setState(() => _segment = value),
-                ),
-                const SizedBox(height: 14),
-                VlSwitch(
-                  value: _notifications,
-                  label: 'Reminders',
-                  description: 'Local notifications for upcoming doses',
-                  onChanged: (value) => setState(() => _notifications = value),
-                ),
-                const SizedBox(height: 16),
-                VlProgress(
-                  value: _progress,
-                  label: 'Profile completeness',
-                  showLabel: true,
-                  tone: VlTone.secondary,
+                  placeholder: zh ? '筛选组件或主题…' : 'Filter modules…',
+                  onChanged: (v) => setState(() => _searchQuery = v),
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: VlButton(
-                        variant: VlButtonVariant.outline,
-                        onPressed: () => setState(() => _progress = 25),
-                        child: const Text('Reset progress'),
-                      ),
+                Expanded(
+                  child: VlScrollArea(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final item in matches)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: InkWell(
+                              onTap: () =>
+                                  _openSection(item.id, isPhone: isPhone),
+                              child: Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: item.id == _activeId
+                                      ? t.primary.soft
+                                      : t.bgElevated,
+                                  border: Border(
+                                    left: BorderSide(
+                                      color: item.id == _activeId
+                                          ? t.primary.base
+                                          : Colors.transparent,
+                                      width: 3,
+                                    ),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.title(loc),
+                                      style: TextStyle(
+                                        color: t.textPrimary,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      item.summary(loc),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: t.textMuted,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: VlButton(
-                        variant: VlButtonVariant.primary,
-                        icon: 'check',
-                        onPressed: () => setState(() => _progress = 100),
-                        child: const Text('Complete'),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
           ),
-          const _SectionTitle('Buttons'),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final size in VlButtonSize.values)
-                VlButton(
-                  size: size,
-                  variant: VlButtonVariant.secondary,
-                  onPressed: () {},
-                  child: Text(size.name.toUpperCase()),
-                ),
-              VlButton(
-                variant: VlButtonVariant.primary,
-                shape: VlButtonShape.circle,
-                icon: 'plus',
-                onPressed: () {},
-              ),
-              VlButton(
-                variant: VlButtonVariant.danger,
-                icon: 'trash',
-                onPressed: () {},
-                child: const Text('Delete'),
-              ),
-            ],
+        );
+      case _ActivitySection.settings:
+        body = VlPanel(
+          title: zh ? '外观与主题配置' : 'Appearance & Tokens',
+          headerActions: const VlPillBadge(label: 'TOKENS', tone: VlTone.secondary),
+          child: VlScrollArea(
+            padding: const EdgeInsets.all(12),
+            child: _buildAppearanceControls(context),
           ),
-        ],
-      ),
+        );
+    }
+
+    return VlTransitionSwitcher(
+      activeKey: _activitySection.name,
+      preset: VlTransitionPreset.slideFadeV,
+      direction: _activityDir,
+      child: body,
     );
   }
-}
 
-class _DataPage extends StatelessWidget {
-  const _DataPage();
+  Widget _buildAppearanceControls(BuildContext context) {
+    final loc = widget.locale.locale;
+    final zh = isZhLocale(loc);
 
-  @override
-  Widget build(BuildContext context) {
-    return _PageScroll(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        VlFieldLabel(zh ? '界面语言' : 'Language'),
+        VlSegmentedControl<VlLocalePreference>(
+          value: widget.locale.preference,
+          variant: VlSegmentVariant.morphGrid,
+          columns: 2,
+          options: const [
+            VlSegmentOption(value: VlLocalePreference.zhCN, label: '简体中文'),
+            VlSegmentOption(value: VlLocalePreference.zhTW, label: '繁體中文'),
+            VlSegmentOption(value: VlLocalePreference.en, label: 'English'),
+            VlSegmentOption(value: VlLocalePreference.ja, label: '日本語'),
+          ],
+          onChanged: widget.locale.setLocale,
+        ),
+        const SizedBox(height: 12),
+        VlFieldLabel(zh ? '外观模式' : 'Theme Mode'),
+        VlSegmentedControl<VlThemePreference>(
+          value: widget.theme.themePreference,
+          variant: VlSegmentVariant.morphGrid,
+          columns: 3,
+          options: [
+            VlSegmentOption(
+              value: VlThemePreference.system,
+              label: zh ? '系统' : 'System',
+            ),
+            VlSegmentOption(
+              value: VlThemePreference.light,
+              label: zh ? '亮色' : 'Light',
+            ),
+            VlSegmentOption(
+              value: VlThemePreference.dark,
+              label: zh ? '暗色' : 'Dark',
+            ),
+          ],
+          onSelectWithOrigin: (pref, origin) =>
+              widget.theme.setThemePreference(pref, origin: origin),
+          onChanged: (_) {},
+        ),
+        const SizedBox(height: 12),
+        VlFieldLabel(zh ? '主辅色对调' : 'Accent Pairing'),
+        VlSegmentedControl<VlAccentScheme>(
+          value: widget.theme.accentScheme,
+          variant: VlSegmentVariant.morphGrid,
+          columns: 2,
+          options: [
+            VlSegmentOption(
+              value: VlAccentScheme.standard,
+              label: zh ? '默认（橘 / 青）' : 'Standard',
+            ),
+            VlSegmentOption(
+              value: VlAccentScheme.swapped,
+              label: zh ? '对调（青 / 橘）' : 'Swapped',
+            ),
+          ],
+          onSelectWithOrigin: (acc, origin) =>
+              widget.theme.setAccentScheme(acc, origin: origin),
+          onChanged: (_) {},
+        ),
+        const SizedBox(height: 12),
+        VlFieldLabel(zh ? '配色方案与莫奈 / Pride' : 'Palette & Monet'),
+        VlPalettePicker(
+          themeController: widget.theme,
+          locale: loc,
+          compact: true,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRightInspector(BuildContext context) {
+    final t = context.vl;
+    final loc = widget.locale.locale;
+    final zh = isZhLocale(loc);
+    final sec = _activeSection;
+
+    Widget kv(String k, String v) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          const VlWorkspaceHeader(title: 'Data Display', badge: 'DATA'),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: const [
-              SizedBox(
-                width: 236,
-                child: VlStatTile(
-                  title: 'Serum level',
-                  value: '184 pg/mL',
-                  subtitle: 'at 24 hours',
-                  icon: 'curve',
-                  badge: 'LIVE',
-                ),
+          Text(k, style: TextStyle(color: t.textMuted, fontSize: 11.5)),
+          Flexible(
+            child: Text(
+              v,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: t.textPrimary,
+                fontSize: 11.5,
+                fontFamily: 'Consolas',
+                fontWeight: FontWeight.w700,
               ),
-              SizedBox(
-                width: 236,
-                child: VlStatTile(
-                  title: 'Adherence',
-                  value: '96%',
-                  subtitle: 'last 30 days',
-                  tone: VlTone.success,
-                  icon: 'check-circle',
-                  badge: 'GOOD',
-                ),
-              ),
-              SizedBox(
-                width: 236,
-                child: VlStatTile(
-                  title: 'Next dose',
-                  value: '2h 18m',
-                  subtitle: 'Estradiol valerate',
-                  tone: VlTone.warning,
-                  icon: 'clock',
-                  badge: 'SOON',
-                ),
-              ),
-            ],
-          ),
-          const _SectionTitle('Table'),
-          VlTable(
-            compact: true,
-            striped: true,
-            columns: const [
-              VlTableColumn(key: 'time', label: 'Time'),
-              VlTableColumn(key: 'compound', label: 'Compound'),
-              VlTableColumn(key: 'dose', label: 'Dose', align: TextAlign.right),
-              VlTableColumn(key: 'status', label: 'Status'),
-            ],
-            rows: const [
-              {
-                'time': '08:00',
-                'compound': 'Estradiol valerate',
-                'dose': '4 mg',
-                'status': 'Taken',
-              },
-              {
-                'time': '20:00',
-                'compound': 'Progesterone',
-                'dose': '200 mg',
-                'status': 'Scheduled',
-              },
-              {
-                'time': 'Tomorrow',
-                'compound': 'Estradiol valerate',
-                'dose': '4 mg',
-                'status': 'Upcoming',
-              },
-            ],
-          ),
-          const _SectionTitle('Timeline'),
-          VlCard(
-            child: VlTimeline(
-              items: const [
-                VlTimelineItem(
-                  title: 'Dose logged',
-                  time: '08:00',
-                  subtitle: '4 mg estradiol valerate',
-                  tone: VlTone.primary,
-                ),
-                VlTimelineItem(
-                  title: 'Mood check-in',
-                  time: '09:30',
-                  subtitle: 'Calm · energy stable',
-                  tone: VlTone.secondary,
-                ),
-                VlTimelineItem(
-                  title: 'Next reminder',
-                  time: '20:00',
-                  subtitle: 'Progesterone 200 mg',
-                  tone: VlTone.warning,
-                ),
-              ],
             ),
-          ),
-          const _SectionTitle('Feedback'),
-          const VlAlert(
-            tone: VlTone.success,
-            title: 'All changes saved',
-            child: Text('Your latest dose was written to the local timeline.'),
-          ),
-          const SizedBox(height: 10),
-          const VlAlert(
-            tone: VlTone.warning,
-            title: 'Check your schedule',
-            child: Text('Two doses are due within the next six hours.'),
           ),
         ],
       ),
     );
-  }
-}
 
-class _StandardsPage extends StatelessWidget {
-  const _StandardsPage();
+    return VlPanel(
+      title: zh ? '实时设计检查器' : 'Live Spec Inspector',
+      headerActions: const VlPillBadge(label: 'LIVE SPEC', tone: VlTone.primary),
+      child: VlScrollArea(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            VlCard(
+              title: zh ? '当前视图模块' : 'Current Module',
+              accentSide: VlCardAccentSide.left,
+              accentTone: VlTone.primary,
+              surface: VlCardSurface.elevated,
+              padding: VlCardPadding.sm,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  kv(zh ? '模块 ID' : 'Module ID', sec.id),
+                  kv(zh ? '所属分组' : 'Group', sec.group(loc)),
+                  const SizedBox(height: 6),
+                  Text(
+                    sec.summary(loc),
+                    style: TextStyle(
+                      color: t.textSecondary,
+                      fontSize: 11.5,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            VlCard(
+              title: zh ? '当前主题状态' : 'Live Theme State',
+              accentSide: VlCardAccentSide.left,
+              accentTone: VlTone.secondary,
+              surface: VlCardSurface.elevated,
+              padding: VlCardPadding.sm,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  kv(
+                    zh ? '明暗模式' : 'Mode',
+                    widget.theme.resolvedTheme.name,
+                  ),
+                  kv(
+                    zh ? '配色方案' : 'Palette',
+                    widget.theme.activePalette.name,
+                  ),
+                  kv(
+                    zh ? '强调方案' : 'Accent',
+                    widget.theme.accentScheme.name,
+                  ),
+                  kv(zh ? '当前语言' : 'Locale', loc.name),
+                  kv(zh ? '已打开标签' : 'Open Tabs', '${_openIds.length}'),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            VlButton(
+              variant: VlButtonVariant.primary,
+              icon: 'gesture',
+              block: true,
+              onPressed: () => _openSection('gestures'),
+              child: Text(
+                zh ? '前往手势 & Dock 实验室' : 'Open Gestures & Dock Lab',
+              ),
+            ),
+            const SizedBox(height: 8),
+            VlButton(
+              variant: VlButtonVariant.outline,
+              icon: 'search',
+              block: true,
+              onPressed: () => _openCommandPalette(context, isPhone: false),
+              child: Text(zh ? '命令搜索面板 (Ctrl+K)' : 'Command Palette (Ctrl+K)'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
-    return _PageScroll(
+    final scale = context.vlScale;
+    final loc = widget.locale.locale;
+    final zh = isZhLocale(loc);
+    final isMobile = scale.isPhone;
+    final isDual = scale.isDual;
+    final isDark = widget.theme.resolvedTheme == VlResolvedTheme.dark;
+
+    final leftShown = isDual ? _dualSide == 'left' : _leftVisible;
+    final rightShown = isDual ? _dualSide == 'right' : _rightVisible;
+
+    final topActivity = [
+      VlActivityItem(
+        id: 'catalog',
+        icon: 'files',
+        label: zh ? '组件目录' : 'Catalog',
+      ),
+      VlActivityItem(
+        id: 'search',
+        icon: 'search',
+        label: zh ? '搜索模块' : 'Search',
+      ),
+    ];
+    final bottomActivity = [
+      if (!isMobile)
+        VlActivityItem(
+          id: 'inspector',
+          icon: 'sliders',
+          label: zh ? '规范检查器' : 'Inspector',
+          secondaryTone: true,
+        ),
+      VlActivityItem(
+        id: 'settings',
+        icon: 'settings',
+        label: zh ? '外观设置' : 'Settings',
+      ),
+    ];
+
+    final mobileDockItems = [
+      VlDockItem(id: 'overview', label: zh ? '总览' : 'Overview', icon: 'compass'),
+      VlDockItem(id: 'gestures', label: zh ? '手势' : 'Gestures', icon: 'gesture'),
+      VlDockItem(id: 'buttons', label: zh ? '控件' : 'Controls', icon: 'plus'),
+    ];
+    final activeMobileDockId = mobileDockItems.any((e) => e.id == _activeId)
+        ? _activeId
+        : 'overview';
+
+    final openTabs = [
+      for (final id in _openIds)
+        () {
+          final s = findDemoSection(id);
+          return VlTabItem(
+            id: s.id,
+            title: s.title(loc),
+            subtitle: s.subtitle,
+            icon: s.icon,
+            secondaryTone: s.secondaryTone,
+            pinned: s.id == 'overview',
+          );
+        }(),
+    ];
+
+    final titlebar = VlTitleBar(
+      mode: isMobile
+          ? VlTitleBarMode.mobile
+          : isDual
+          ? VlTitleBarMode.tablet
+          : VlTitleBarMode.desktop,
+      brandName: 'VALANCE UI',
+      brandTag: isMobile ? null : 'COMPONENT SHOWCASE',
+      centerText: isMobile
+          ? _activeSection.title(loc)
+          : '${_activeSection.subtitle} / ${_activeSection.title(loc)}',
+      leftActive: isMobile ? _mobileDrawerOpen : leftShown,
+      rightActive: isMobile
+          ? _mobileDockDetent != VlDockDetent.docked
+          : rightShown,
+      onToggleLeft: () => _toggleLeft(isPhone: isMobile, isDual: isDual),
+      onToggleRight: () {
+        if (isMobile) {
+          setState(
+            () => _mobileDockDetent = _mobileDockDetent == VlDockDetent.docked
+                ? VlDockDetent.half
+                : VlDockDetent.docked,
+          );
+        } else {
+          _toggleRight(isDual: isDual);
+        }
+      },
+      right: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          VlIconButton(
+            icon: 'globe',
+            size: VlIconButtonSize.sm,
+            morphOnHover: true,
+            tooltip: zh ? '切换界面语言 (${loc.name})' : 'Cycle language',
+            onPressed: _cycleLocale,
+          ),
+          const SizedBox(width: 4),
+          VlIconButton(
+            icon: isDark ? 'sun' : 'moon',
+            size: VlIconButtonSize.sm,
+            morphOnHover: true,
+            tooltip: zh ? '切换明暗模式' : 'Toggle theme',
+            onPressedWithOrigin: (origin) =>
+                widget.theme.toggleTheme(origin: origin),
+          ),
+          if (!isMobile) ...[
+            const SizedBox(width: 4),
+            VlIconButton(
+              icon: 'palette',
+              size: VlIconButtonSize.sm,
+              tone: widget.theme.accentScheme == VlAccentScheme.swapped
+                  ? VlIconButtonTone.secondary
+                  : VlIconButtonTone.primary,
+              active: widget.theme.accentScheme == VlAccentScheme.swapped,
+              tooltip: zh ? '对调主辅主题色' : 'Swap accent colors',
+              onPressedWithOrigin: (origin) =>
+                  widget.theme.toggleAccent(origin: origin),
+            ),
+            const SizedBox(width: 4),
+            VlIconButton(
+              icon: 'search',
+              size: VlIconButtonSize.sm,
+              morphOnHover: true,
+              tooltip: 'Ctrl+K',
+              onPressed: () => _openCommandPalette(context, isPhone: false),
+            ),
+          ],
+          const SizedBox(width: 6),
+        ],
+      ),
+    );
+
+    final desktopCenter = Container(
+      color: t.bgBase,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const VlWorkspaceHeader(title: 'Layout Standards', badge: 'SHARED'),
-          const SizedBox(height: 8),
-          Text(
-            'The flat header, section and timeline primitives below are now '
-            'canonical Valance UI components and are shared with the app.',
-            style: TextStyle(color: t.textSecondary, height: 1.55),
+          VlTabBar(
+            tabs: openTabs,
+            activeId: _activeId,
+            onSelect: (id) => _openSection(id),
+            onClose: _closeTab,
+            actions: openTabs.length > 1
+                ? VlButton(
+                    size: VlButtonSize.xs,
+                    shape: VlButtonShape.pill,
+                    variant: VlButtonVariant.ghost,
+                    onPressed: _closeOtherTabs,
+                    child: Text(zh ? '清理标签' : 'Clean Tabs'),
+                  )
+                : null,
           ),
-          const _SectionTitle('Panel chrome'),
-          VlCard(
-            padding: VlCardPadding.none,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: t.bgSurface,
+              border: Border(bottom: BorderSide(color: t.dividerHairline)),
+            ),
+            child: Row(
               children: [
-                VlPanelHeader(
-                  title: 'PanelHeader',
-                  meta: '44 px',
-                  badge: 'PANEL',
-                  action: VlIconButton(
-                    icon: 'more-horizontal',
-                    size: VlIconButtonSize.sm,
-                    onPressed: () {},
+                Expanded(
+                  child: VlBreadcrumb(
+                    items: [
+                      'ValanceUI',
+                      _activeSection.group(loc),
+                      _activeSection.title(loc),
+                    ],
+                    onTap: (i) {
+                      if (i == 0) _openSection('overview');
+                    },
                   ),
                 ),
-                VlDivider(),
-                const Padding(
-                  padding: EdgeInsets.all(14),
-                  child: Text('Canonical panel title row with badge and meta.'),
+                VlBadge(
+                  tone: VlTone.secondary,
+                  size: VlBadgeSize.xs,
+                  child: Text(_activeSection.subtitle),
                 ),
               ],
             ),
           ),
-          const _SectionTitle('Section primitives'),
-          VlCard(
-            padding: VlCardPadding.none,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
-                  child: VlWorkspaceHeader(
-                    title: 'WorkspaceViewHeader',
-                    badge: 'NEW',
+          Expanded(
+            child: VlScrollArea(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 56),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1060),
+                  child: VlTransitionSwitcher(
+                    activeKey: _activeId,
+                    preset: VlTransitionPreset.slideFadeV,
+                    direction: _viewDir,
+                    child: _buildActiveView(
+                      context,
+                      _activeId,
+                      isPhone: false,
+                    ),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
-                  child: VlGroupSectionBar(title: 'GroupSectionBar', count: 6),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
-                  child: VlSectionHeader(title: 'Section header', meta: 'meta'),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: VlSubHeader(title: 'Subsection header'),
-                ),
-                const VlSectionDivider(top: 0, bottom: 0),
-                const VlContextBar(label: 'ContextBar', meta: 'right meta'),
-              ],
-            ),
-          ),
-          const _SectionTitle('Timeline standards'),
-          VlCard(
-            child: Column(
-              children: [
-                const VlTimelineDateRow(
-                  date: '2026-12-01',
-                  count: 2,
-                  isFirst: true,
-                  isLast: false,
-                ),
-                VlTimelineEntryRow(
-                  timeText: '08:00',
-                  dotColor: t.primary.base,
-                  title: 'TimelineEntryRow',
-                  subtitle: 'Shared row with time rail and trailing chevron',
-                  badge: const VlBadge(child: Text('CORE')),
-                  isLast: false,
-                  onTap: () {},
-                ),
-                VlTimelineEntryRow(
-                  timeText: '20:00',
-                  dotColor: t.secondary.base,
-                  title: 'Second entry',
-                  subtitle: 'Last item closes the rail',
-                  isLast: true,
-                  onTap: () {},
-                ),
-              ],
+              ),
             ),
           ),
         ],
       ),
     );
-  }
-}
 
-class _PalettePage extends StatefulWidget {
-  const _PalettePage({required this.theme});
+    final mobileCenter = VlScrollArea(
+      padding: EdgeInsets.fromLTRB(
+        14,
+        14,
+        14,
+        VlDockSheet.dockedClearance(context, extraGap: 24),
+      ),
+      child: _buildActiveView(context, _activeId, isPhone: true),
+    );
 
-  final VlThemeController theme;
-
-  @override
-  State<_PalettePage> createState() => _PalettePageState();
-}
-
-class _PalettePageState extends State<_PalettePage> {
-  VlThemePreference _mode = VlThemePreference.light;
-  bool _swapped = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return _PageScroll(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const VlWorkspaceHeader(title: 'Theme & Palette', badge: 'LIVE'),
-          const _SectionTitle('Appearance'),
-          VlCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                VlSegmentedControl<VlThemePreference>(
-                  value: _mode,
-                  fullWidth: true,
-                  options: const [
-                    VlSegmentOption(
-                      value: VlThemePreference.system,
-                      label: 'System',
+    final shell = Stack(
+      fit: StackFit.expand,
+      children: [
+        VlWorkbenchShell(
+          isMobile: isMobile,
+          mobileDrawerOpen: _mobileDrawerOpen,
+          mobileDrawerDisabled:
+              _mobileDockDetent != VlDockDetent.docked || _demoBottomSheetOpen,
+          onMobileDrawerChanged: (open) =>
+              setState(() => _mobileDrawerOpen = open),
+          dualMode: isDual,
+          leftVisible: leftShown,
+          rightVisible: rightShown,
+          leftWidth: _leftWidth,
+          rightWidth: _rightWidth,
+          dualSideRatio: _dualRatio,
+          onLeftWidthChanged: (w) => setState(() => _leftWidth = w),
+          onRightWidthChanged: (w) => setState(() => _rightWidth = w),
+          onDualSideRatioChanged: (r) => setState(() => _dualRatio = r),
+          titlebar: titlebar,
+          activity: isMobile
+              ? null
+              : VlActivityBar(
+                  items: topActivity,
+                  bottomItems: bottomActivity,
+                  activeId: _activitySection.name,
+                  activeVisible: leftShown,
+                  onSelect: (it) =>
+                      _onActivitySelect(it, isPhone: false, isDual: isDual),
+                ),
+          left: isMobile ? null : _buildLeftPanel(context, isPhone: false),
+          center: isMobile ? mobileCenter : desktopCenter,
+          right: isMobile ? null : _buildRightInspector(context),
+          statusbar: isMobile
+              ? null
+              : VlStatusBar(
+                  brand: 'VALANCE UI',
+                  left: [
+                    const VlBadge(
+                      tone: VlTone.secondary,
+                      size: VlBadgeSize.xs,
+                      child: Text('v0.2.1'),
                     ),
-                    VlSegmentOption(
-                      value: VlThemePreference.light,
-                      label: 'Light',
-                    ),
-                    VlSegmentOption(
-                      value: VlThemePreference.dark,
-                      label: 'Dark',
+                    Text(
+                      zh
+                          ? '${openTabs.length} 个标签页'
+                          : '${openTabs.length} tabs',
+                      style: TextStyle(color: t.textMuted, fontSize: 11),
                     ),
                   ],
-                  onChanged: (value) {
-                    setState(() => _mode = value);
-                    widget.theme.setThemePreference(value);
-                  },
+                  right: [
+                    VlBadge(
+                      tone: VlTone.primary,
+                      size: VlBadgeSize.xs,
+                      child: Text(_activeSection.subtitle),
+                    ),
+                    Text(
+                      '${widget.theme.activePalette.name} · ${isDark ? (zh ? '暗色' : 'Dark') : (zh ? '亮色' : 'Light')}',
+                      style: TextStyle(color: t.textSecondary, fontSize: 11),
+                    ),
+                  ],
+                ),
+          mobileDrawer: isMobile
+              ? ColoredBox(
+                  color: t.bgSurface,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      VlActivityBar(
+                        items: topActivity,
+                        bottomItems: bottomActivity,
+                        activeId: _activitySection.name,
+                        mobile: true,
+                        onSelect: (it) => _onActivitySelect(
+                          it,
+                          isPhone: true,
+                          isDual: false,
+                        ),
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            top: MediaQuery.paddingOf(context).top,
+                          ),
+                          child: _buildLeftPanel(context, isPhone: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : null,
+          mobileDock: isMobile
+              ? VlDockSheet(
+                  detent: _mobileDockDetent,
+                  onDetentChanged: (d) =>
+                      setState(() => _mobileDockDetent = d),
+                  title: _activeSection.title(loc),
+                  badge: widget.theme.activePalette.name,
+                  actionIcon: 'compass',
+                  navBar: VlBottomDock(
+                    activeId: activeMobileDockId,
+                    items: mobileDockItems,
+                    onSelect: (id) => _openSection(id, isPhone: true),
+                  ),
+                  child: VlScrollArea(
+                    padding: const EdgeInsets.all(14),
+                    child: _buildAppearanceControls(context),
+                  ),
+                )
+              : null,
+        ),
+        VlSheet(
+          open: _demoBottomSheetOpen,
+          title: zh ? '移动端底部 Sheet 抽屉' : 'Bottom Sheet Drawer',
+          expandable: true,
+          full: _demoBottomSheetFull,
+          onToggleDetent: () =>
+              setState(() => _demoBottomSheetFull = !_demoBottomSheetFull),
+          onClose: () => setState(() => _demoBottomSheetOpen = false),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  zh
+                      ? '向下拖拽顶部手柄或点击关闭按钮即可收起此抽屉。'
+                      : 'Drag the top handle down or tap close to dismiss.',
+                  style: TextStyle(color: t.textSecondary),
                 ),
                 const SizedBox(height: 12),
-                VlSwitch(
-                  value: _swapped,
-                  label: 'Swap primary / secondary accents',
-                  onChanged: (value) {
-                    setState(() => _swapped = value);
-                    widget.theme.setAccentScheme(
-                      value ? VlAccentScheme.swapped : VlAccentScheme.standard,
-                    );
-                  },
+                VlInput(
+                  value: _sheetNote,
+                  label: zh ? '快捷输入示例' : 'Quick note',
+                  placeholder: zh ? '输入内容试试…' : 'Type something…',
+                  clearable: true,
+                  onChanged: (v) => setState(() => _sheetNote = v),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    VlButton(
+                      variant: VlButtonVariant.neutral,
+                      onPressed: () =>
+                          setState(() => _demoBottomSheetOpen = false),
+                      child: Text(zh ? '取消' : 'Cancel'),
+                    ),
+                    const SizedBox(width: 8),
+                    VlButton(
+                      variant: VlButtonVariant.primary,
+                      icon: 'check',
+                      onPressed: () {
+                        setState(() => _demoBottomSheetOpen = false);
+                        widget.toast.show(
+                          zh ? 'Sheet 已保存' : 'Sheet saved',
+                          tone: VlToastTone.success,
+                        );
+                      },
+                      child: Text(zh ? '保存' : 'Save'),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          const _SectionTitle('Palette presets'),
-          VlCard(
-            child: VlPalettePicker(
-              themeController: widget.theme,
-              locale: VlLocale.zhCN,
-              compact: true,
-            ),
-          ),
-        ],
-      ),
+        ),
+        VlToastOverlay(
+          controller: widget.toast,
+          bottomOffset: isMobile
+              ? VlDockSheet.dockedClearance(context, extraGap: 10)
+              : 38,
+        ),
+      ],
     );
-  }
-}
 
-class _OverlaysPage extends StatelessWidget {
-  const _OverlaysPage();
-
-  @override
-  Widget build(BuildContext context) {
-    return _PageScroll(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const VlWorkspaceHeader(title: 'Overlays', badge: 'LAYERS'),
-          const SizedBox(height: 14),
-          VlCard(
-            title: 'Dialogs',
-            subtitle:
-                'Predictive back aware, keyboard safe and spring-dismissed.',
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                VlButton(
-                  variant: VlButtonVariant.primary,
-                  icon: 'comment',
-                  onPressed: () => _openDialog(context),
-                  child: const Text('Open dialog'),
-                ),
-                VlButton(
-                  variant: VlButtonVariant.outline,
-                  icon: 'warning',
-                  onPressed: () => _openDialog(context, danger: true),
-                  child: const Text('Danger dialog'),
-                ),
-              ],
-            ),
-          ),
-          const _SectionTitle('States'),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              SizedBox(
-                width: 300,
-                child: VlEmptyState(
-                  compact: true,
-                  title: 'No records yet',
-                  description: 'Add your first dose to populate the timeline.',
-                  ctaLabel: 'Add dose',
-                  ctaIcon: 'plus',
-                  onAction: () {},
-                ),
-              ),
-              const SizedBox(
-                width: 300,
-                child: VlAlert(
-                  tone: VlTone.info,
-                  title: 'Predictive back',
-                  child: Text(
-                    'Drag from the screen edge to preview the dialog dismissal.',
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _openDialog(BuildContext context, {bool danger = false}) {
-    showVlDialog<void>(
-      context: context,
-      title: danger ? 'Delete dose?' : 'Dose details',
-      description: danger
-          ? 'This action removes the local dose record from the timeline.'
-          : 'A standard Valance dialog with the predictive-back host.',
-      tone: danger ? VlDialogTone.danger : VlDialogTone.primary,
-      builder: (_) => const Text(
-        'Dialog content sits on the shared flat surface, with a crisp hairline '
-        'and zero shadows. Files, charts and forms can be composed here.',
-      ),
-      footerBuilder: (dialogContext) => Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          VlButton(
-            variant: VlButtonVariant.neutral,
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          const SizedBox(width: 8),
-          VlButton(
-            variant: danger ? VlButtonVariant.danger : VlButtonVariant.primary,
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(danger ? 'Delete' : 'Continue'),
-          ),
-        ],
+    return Scaffold(
+      backgroundColor: t.bgBase,
+      resizeToAvoidBottomInset: false,
+      body: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
+              _openCommandPalette(context, isPhone: isMobile),
+          const SingleActivator(LogicalKeyboardKey.keyB, control: true): () =>
+              _toggleLeft(isPhone: isMobile, isDual: isDual),
+          const SingleActivator(
+            LogicalKeyboardKey.keyB,
+            control: true,
+            shift: true,
+          ): () => _toggleRight(isDual: isDual),
+        },
+        child: Focus(autofocus: true, child: shell),
       ),
     );
   }
