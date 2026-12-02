@@ -8,7 +8,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../icons/vl_icon.dart';
 import '../navigation/vl_expandable_header.dart'
-    show VlExpandableHeaderBodyShift, VlExpandableHeaderController;
+    show
+        VlExpandableHeaderBodyShift,
+        VlExpandableHeaderController,
+        VlExpandableHeaderScope;
 import '../primitives/vl_shape.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
@@ -187,10 +190,7 @@ class _VlCardState extends State<VlCard> {
         decoration: BoxDecoration(
           border: Border(left: BorderSide(color: accentColor, width: 4)),
         ),
-        child: Padding(
-          padding: const EdgeInsets.only(left: 4),
-          child: card,
-        ),
+        child: Padding(padding: const EdgeInsets.only(left: 4), child: card),
       );
     }
 
@@ -561,11 +561,63 @@ class VlScrollArea extends StatefulWidget {
   State<VlScrollArea> createState() => _VlScrollAreaState();
 }
 
+class _VlHeaderGatedScrollPosition extends ScrollPositionWithSingleContext {
+  _VlHeaderGatedScrollPosition({
+    required super.physics,
+    required super.context,
+    super.initialPixels,
+    super.keepScrollOffset,
+    super.oldPosition,
+    super.debugLabel,
+    required this.headerControllerGetter,
+  });
+
+  final VlExpandableHeaderController? Function() headerControllerGetter;
+
+  @override
+  void pointerScroll(double delta) {
+    final hc = headerControllerGetter();
+    if (axis == Axis.vertical && hc != null && hc.isBlockingScroll) {
+      if (delta > 0.5) {
+        hc.requestCollapseFromScroll();
+      }
+      return;
+    }
+    super.pointerScroll(delta);
+  }
+}
+
+class _VlHeaderScrollController extends ScrollController {
+  _VlHeaderScrollController({required this.headerControllerGetter});
+
+  final VlExpandableHeaderController? Function() headerControllerGetter;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) {
+    return _VlHeaderGatedScrollPosition(
+      physics: physics,
+      context: context,
+      initialPixels: initialScrollOffset,
+      keepScrollOffset: keepScrollOffset,
+      oldPosition: oldPosition,
+      debugLabel: debugLabel,
+      headerControllerGetter: headerControllerGetter,
+    );
+  }
+}
+
 class _VlScrollAreaState extends State<VlScrollArea> {
   static const double _minThumb = 36.0;
   static const double _minOverscrollThumb = 14.0;
 
-  final ScrollController _fallback = ScrollController();
+  VlExpandableHeaderController? _headerCtrl;
+  late final ScrollController _fallback = _VlHeaderScrollController(
+    headerControllerGetter: () => _headerCtrl,
+  );
   final ValueNotifier<({bool overflow, double thumbSize, double thumbOffset})>
   _metrics = ValueNotifier((overflow: false, thumbSize: 0.0, thumbOffset: 0.0));
 
@@ -692,6 +744,9 @@ class _VlScrollAreaState extends State<VlScrollArea> {
 
   void _onTrackTapDown(TapDownDetails details) {
     if (!_controller.hasClients) return;
+    if (widget.axis == Axis.vertical && (_headerCtrl?.expanded ?? false)) {
+      _headerCtrl!.collapse();
+    }
     final m = _metrics.value;
     final scrollRange = _maxScrollExtent - _minScrollExtent;
     if (!m.overflow || scrollRange <= 0) return;
@@ -709,6 +764,9 @@ class _VlScrollAreaState extends State<VlScrollArea> {
 
   void _onThumbDragStart(DragStartDetails details) {
     if (!_controller.hasClients) return;
+    if (widget.axis == Axis.vertical && (_headerCtrl?.expanded ?? false)) {
+      _headerCtrl!.collapse();
+    }
     setState(() => _dragging = true);
     _dragStartCoord = widget.axis == Axis.vertical
         ? details.globalPosition.dy
@@ -744,6 +802,25 @@ class _VlScrollAreaState extends State<VlScrollArea> {
     final t = context.vl;
     final isVertical = widget.axis == Axis.vertical;
     final active = _hoverTrack || _dragging;
+    _headerCtrl = isVertical ? VlExpandableHeaderScope.maybeOf(context) : null;
+
+    Widget? innerChild = widget.child;
+    if (innerChild != null && isVertical && _headerCtrl != null) {
+      innerChild = Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerSignal: (event) {
+          final hc = _headerCtrl;
+          if (event is PointerScrollEvent &&
+              hc != null &&
+              hc.isBlockingScroll) {
+            GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+              hc.handlePointerScroll(event);
+            });
+          }
+        },
+        child: innerChild,
+      );
+    }
 
     final scrollView = ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
@@ -765,7 +842,7 @@ class _VlScrollAreaState extends State<VlScrollArea> {
                   controller: _controller,
                   scrollDirection: widget.axis,
                   padding: widget.padding,
-                  child: widget.child,
+                  child: innerChild,
                 ),
         ),
       ),
@@ -1703,10 +1780,11 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                     return Stack(
                       fit: StackFit.expand,
                       children: [
-                        if (p > 0.002)
-                          Positioned.fill(
-                            child: ColoredBox(color: t.bgSurface),
-                          ),
+                        Positioned.fill(
+                          child: p > 0.002
+                              ? ColoredBox(color: t.bgSurface)
+                              : const SizedBox.shrink(),
+                        ),
                         // Main surface pushed aside
                         Transform.translate(
                           offset: Offset(shift, 0),

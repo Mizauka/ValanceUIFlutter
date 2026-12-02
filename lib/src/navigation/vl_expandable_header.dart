@@ -8,6 +8,27 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 
+/// Inherited lookup exposing the nearest [VlExpandableHeaderController] so
+/// descendant [VlScrollArea] scroll positions can gate mouse-wheel scrolling
+/// while the header is expanded or collapsing.
+class VlExpandableHeaderScope extends InheritedWidget {
+  const VlExpandableHeaderScope({
+    super.key,
+    required this.controller,
+    required super.child,
+  });
+
+  final VlExpandableHeaderController controller;
+
+  static VlExpandableHeaderController? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<VlExpandableHeaderScope>()
+      ?.controller;
+
+  @override
+  bool updateShouldNotify(VlExpandableHeaderScope oldWidget) =>
+      controller != oldWidget.controller;
+}
+
 /// Tracks vertical scroll offset, top-overscroll expansion state, collapse
 /// scroll-gating, and the frame-locked visual expansion progress (`0.0 .. 1.0`)
 /// shared between [VlCollapsibleMobileBar] and [VlExpandableHeaderBodyShift].
@@ -16,13 +37,13 @@ import '../theme/valance_theme.dart';
 /// - Background never changes color on scroll.
 /// - Bottom hairline divider is hidden while at the top (`pixels <= 2.0`) and
 ///   appears once scrolled down.
-/// - Continuing to scroll upward while already at the top (touch pull-down
-///   overscroll or mouse-wheel scroll up) smoothly expands the header into an
-///   Android Settings-style two-row layout with a displaced, subtly enlarged
-///   title.
-/// - While expanded or actively collapsing, downward body scrolling is gated
-///   so the scroll gesture FIRST collapses the header cleanly with zero
-///   simultaneous scroll jump; once collapsed, normal scrolling resumes
+/// - Continuing to scroll upward while already at the top (touch/mouse
+///   pull-down overscroll or mouse-wheel scroll up) smoothly expands the header
+///   into an Android Settings-style two-row layout with a displaced, subtly
+///   enlarged title.
+/// - While expanded or actively collapsing, downward scrolling (both drag and
+///   mouse wheel) is gated so the header collapses cleanly first while keeping
+///   the scroll offset at `0.0`; once collapsed, normal scrolling resumes
 ///   seamlessly from the current pointer/finger position.
 class VlExpandableHeaderController extends ChangeNotifier {
   static const double _scrolledThreshold = 2.0;
@@ -37,8 +58,10 @@ class VlExpandableHeaderController extends ChangeNotifier {
   bool _scrolled = false;
   bool _expanded = false;
   bool _collapsing = false;
+  bool _expandedDuringCurrentDrag = false;
   double _livePull = 0.0;
   double _accumOverscroll = 0.0;
+  double _accumCollapseDrag = 0.0;
   double _lastPixels = 0.0;
   double _lastMaxExtent = 0.0;
   bool _sawScrollNotifThisDrag = false;
@@ -55,8 +78,9 @@ class VlExpandableHeaderController extends ChangeNotifier {
   /// Whether the header is currently playing its collapse animation.
   bool get collapsing => _collapsing;
 
-  /// While `true`, vertical scroll physics consume downward offsets so the
-  /// scroll view stays pinned at `0.0` until the header finishes collapsing.
+  /// While `true`, vertical scroll physics and wheel scrolling consume downward
+  /// offsets so the scroll view stays pinned at `0.0` until the header finishes
+  /// collapsing.
   bool get isBlockingScroll => _expanded || _collapsing;
 
   /// Live drag preview progress in `[0.0, 1.0]` while pulling down at top.
@@ -85,23 +109,36 @@ class VlExpandableHeaderController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void expand() {
+  void expand({bool fromDrag = false}) {
     _accumOverscroll = 0.0;
+    _accumCollapseDrag = 0.0;
+    _expandedDuringCurrentDrag = fromDrag;
     _emit(scrolled: false, expanded: true, collapsing: false, livePull: 0.0);
   }
 
   void collapse() {
     _accumOverscroll = 0.0;
+    _accumCollapseDrag = 0.0;
+    _expandedDuringCurrentDrag = false;
     final willAnimate = _expanded || visualProgress.value > 0.001;
     _emit(expanded: false, collapsing: willAnimate, livePull: 0.0);
   }
 
-  /// Called by scroll physics when downward scrolling occurs while expanded.
-  /// Locks [_collapsing] immediately and triggers [collapse] safely outside
-  /// persistent layout callbacks.
-  void requestCollapseFromScroll() {
+  /// Called by scroll physics / mouse-wheel gating when downward scrolling
+  /// occurs while expanded. Locks [_collapsing] immediately and triggers
+  /// [collapse] safely outside persistent build/layout callbacks.
+  void requestCollapseFromScroll({double dragDelta = 0.0}) {
     if (!_expanded) return;
+    if (dragDelta > 0.0) {
+      _accumCollapseDrag += dragDelta;
+      // Ignore tiny hand jitter right after expanding in the same drag;
+      // require a deliberate upward drag to reverse-collapse mid-gesture.
+      final threshold = _expandedDuringCurrentDrag ? 16.0 : 3.0;
+      if (_accumCollapseDrag < threshold) return;
+    }
     _accumOverscroll = 0.0;
+    _accumCollapseDrag = 0.0;
+    _expandedDuringCurrentDrag = false;
     _collapsing = true;
     final phase = SchedulerBinding.instance.schedulerPhase;
     if (phase == SchedulerPhase.persistentCallbacks) {
@@ -116,17 +153,29 @@ class VlExpandableHeaderController extends ChangeNotifier {
   void markCollapseFinished() {
     if (!_collapsing) return;
     _collapsing = false;
+    _accumCollapseDrag = 0.0;
     notifyListeners();
   }
 
   void reset() {
     _accumOverscroll = 0.0;
+    _accumCollapseDrag = 0.0;
+    _expandedDuringCurrentDrag = false;
     _lastPixels = 0.0;
     _lastMaxExtent = 0.0;
     _activePointer = null;
     _sawScrollNotifThisDrag = false;
     if (visualProgress.value != 0.0) {
-      visualProgress.value = 0.0;
+      final phase = SchedulerBinding.instance.schedulerPhase;
+      if (phase == SchedulerPhase.persistentCallbacks) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (visualProgress.value != 0.0 && !_expanded) {
+            visualProgress.value = 0.0;
+          }
+        });
+      } else {
+        visualProgress.value = 0.0;
+      }
     }
     _emit(scrolled: false, expanded: false, collapsing: false, livePull: 0.0);
   }
@@ -142,13 +191,14 @@ class VlExpandableHeaderController extends ChangeNotifier {
 
     if (n is ScrollStartNotification) {
       _accumOverscroll = 0.0;
+      _accumCollapseDrag = 0.0;
+      _expandedDuringCurrentDrag = false;
       if (_livePull > 0) _emit(livePull: 0.0);
       return;
     }
 
     if (n is ScrollUpdateNotification) {
       if (isBlockingScroll) {
-        // Keep scrolled false while gated at top during expand/collapse.
         _emit(scrolled: false);
         return;
       }
@@ -162,7 +212,7 @@ class VlExpandableHeaderController extends ChangeNotifier {
         final pullDist = -pixels;
         if (pullDist >= _expandCommitDistance) {
           _accumOverscroll = 0.0;
-          expand();
+          expand(fromDrag: true);
         } else {
           _emit(
             scrolled: false,
@@ -177,9 +227,8 @@ class VlExpandableHeaderController extends ChangeNotifier {
 
     if (n is OverscrollNotification) {
       if (isBlockingScroll) {
-        // Positive overscroll while expanded (e.g. non-scrollable short list) -> collapse
         if (n.overscroll > 1.5 && _expanded) {
-          collapse();
+          requestCollapseFromScroll(dragDelta: n.overscroll);
         }
         return;
       }
@@ -188,7 +237,7 @@ class VlExpandableHeaderController extends ChangeNotifier {
         _accumOverscroll += -n.overscroll;
         if (_accumOverscroll >= _expandCommitDistance) {
           _accumOverscroll = 0.0;
-          expand();
+          expand(fromDrag: true);
         } else {
           _emit(
             scrolled: false,
@@ -200,16 +249,14 @@ class VlExpandableHeaderController extends ChangeNotifier {
     }
 
     if (n is ScrollEndNotification) {
-      final shouldCommit =
-          !_expanded && !_collapsing && _livePull >= 0.36;
+      final shouldCommit = !_expanded && !_collapsing && _livePull >= 0.36;
       _accumOverscroll = 0.0;
+      _accumCollapseDrag = 0.0;
+      _expandedDuringCurrentDrag = false;
       if (shouldCommit) {
         expand();
       } else {
-        _emit(
-          scrolled: isBlockingScroll ? false : nextScrolled,
-          livePull: 0.0,
-        );
+        _emit(scrolled: isBlockingScroll ? false : nextScrolled, livePull: 0.0);
       }
     }
   }
@@ -224,17 +271,22 @@ class VlExpandableHeaderController extends ChangeNotifier {
         _lastPixels <= _scrolledThreshold) {
       if (!_expanded) expand();
     } else if (dy > 4.0 && _expanded) {
-      collapse();
+      requestCollapseFromScroll();
     }
   }
 
   /// Pointer fallback for short pages where `maxScrollExtent == 0` so no
-  /// ScrollNotification is dispatched on touch drag.
+  /// ScrollNotification is dispatched on touch or mouse drag.
   void handlePointerDown(PointerDownEvent event) {
-    if (event.kind == PointerDeviceKind.mouse) return;
+    if (event.kind == PointerDeviceKind.mouse &&
+        (event.buttons & kPrimaryMouseButton) == 0) {
+      return;
+    }
     _activePointer = event.pointer;
     _pointerStart = event.position;
     _sawScrollNotifThisDrag = false;
+    _expandedDuringCurrentDrag = false;
+    _accumCollapseDrag = 0.0;
   }
 
   void handlePointerMove(PointerMoveEvent event) {
@@ -247,7 +299,7 @@ class VlExpandableHeaderController extends ChangeNotifier {
     if (delta.dy > 0 && !_scrolled && !_expanded && !_collapsing) {
       if (delta.dy >= _expandCommitDistance + 6.0) {
         _activePointer = null;
-        expand();
+        expand(fromDrag: true);
       } else {
         _emit(livePull: (delta.dy / _expandPullDistance).clamp(0.0, 1.0));
       }
@@ -260,6 +312,8 @@ class VlExpandableHeaderController extends ChangeNotifier {
   void handlePointerUpOrCancel(PointerEvent event) {
     if (event.pointer != _activePointer) return;
     _activePointer = null;
+    _expandedDuringCurrentDrag = false;
+    _accumCollapseDrag = 0.0;
     if (!_sawScrollNotifThisDrag &&
         !_expanded &&
         !_collapsing &&
@@ -280,14 +334,11 @@ class VlExpandableHeaderController extends ChangeNotifier {
 }
 
 /// Custom [ScrollPhysics] injected by [VlExpandableHeaderScrollObserver] that
-/// gates downward scroll while the header is expanded or collapsing. Once the
-/// collapse animation completes, incremental drag deltas pass through cleanly
-/// so scrolling continues from the finger/mouse's exact current position.
+/// gates downward drag scroll while the header is expanded or collapsing. Once
+/// the collapse animation completes, incremental drag deltas pass through
+/// cleanly so scrolling resumes from the finger/mouse's exact current position.
 class _VlExpandableHeaderPhysics extends ScrollPhysics {
-  const _VlExpandableHeaderPhysics({
-    required this.controller,
-    super.parent,
-  });
+  const _VlExpandableHeaderPhysics({required this.controller, super.parent});
 
   final VlExpandableHeaderController controller;
 
@@ -302,8 +353,8 @@ class _VlExpandableHeaderPhysics extends ScrollPhysics {
   @override
   double applyPhysicsToUserOffset(ScrollMetrics position, double offset) {
     if (position.axis == Axis.vertical && controller.isBlockingScroll) {
-      if (offset < -0.5) {
-        controller.requestCollapseFromScroll();
+      if (offset < -0.25) {
+        controller.requestCollapseFromScroll(dragDelta: -offset);
       }
       return 0.0;
     }
@@ -314,7 +365,9 @@ class _VlExpandableHeaderPhysics extends ScrollPhysics {
   double applyBoundaryConditions(ScrollMetrics position, double value) {
     if (position.axis == Axis.vertical && controller.isBlockingScroll) {
       if (value > position.pixels + 0.5) {
-        controller.requestCollapseFromScroll();
+        controller.requestCollapseFromScroll(
+          dragDelta: value - position.pixels,
+        );
       }
       return value - position.pixels;
     }
@@ -368,9 +421,9 @@ class _VlExpandableHeaderScrollBehavior extends ScrollBehavior {
   }
 }
 
-/// Observes scroll notifications, mouse-wheel overscroll, and touch pull on
-/// [child], and installs [_VlExpandableHeaderPhysics] so downward scroll first
-/// collapses the expanded header before resuming normal scrolling.
+/// Observes scroll notifications, mouse-wheel overscroll, and touch/mouse pull
+/// on [child], exposes [VlExpandableHeaderScope] for [VlScrollArea] wheel
+/// gating, and installs [_VlExpandableHeaderPhysics] for drag gating.
 class VlExpandableHeaderScrollObserver extends StatelessWidget {
   const VlExpandableHeaderScrollObserver({
     super.key,
@@ -384,28 +437,33 @@ class VlExpandableHeaderScrollObserver extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final parentBehavior = ScrollConfiguration.of(context);
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerSignal: (event) {
-        if (event is PointerScrollEvent) {
-          controller.handlePointerScroll(event);
-        }
-      },
-      onPointerDown: controller.handlePointerDown,
-      onPointerMove: controller.handlePointerMove,
-      onPointerUp: controller.handlePointerUpOrCancel,
-      onPointerCancel: controller.handlePointerUpOrCancel,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (n) {
-          controller.handleScrollNotification(n);
-          return false;
+    return VlExpandableHeaderScope(
+      controller: controller,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerSignal: (event) {
+          if (event is PointerScrollEvent) {
+            GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+              controller.handlePointerScroll(event);
+            });
+          }
         },
-        child: ScrollConfiguration(
-          behavior: _VlExpandableHeaderScrollBehavior(
-            delegate: parentBehavior,
-            controller: controller,
+        onPointerDown: controller.handlePointerDown,
+        onPointerMove: controller.handlePointerMove,
+        onPointerUp: controller.handlePointerUpOrCancel,
+        onPointerCancel: controller.handlePointerUpOrCancel,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            controller.handleScrollNotification(n);
+            return false;
+          },
+          child: ScrollConfiguration(
+            behavior: _VlExpandableHeaderScrollBehavior(
+              delegate: parentBehavior,
+              controller: controller,
+            ),
+            child: child,
           ),
-          child: child,
         ),
       ),
     );
@@ -496,8 +554,9 @@ class _CollapsibleHeaderLayoutDelegate extends MultiChildLayoutDelegate {
     if (hasChild(_HeaderSlot.title)) {
       final collapsedLeft = leadingSize.width + 12.0;
       const expandedLeft = 4.0;
-      final collapsedRight =
-          trailingSize.width > 0 ? trailingSize.width + 10.0 : 0.0;
+      final collapsedRight = trailingSize.width > 0
+          ? trailingSize.width + 10.0
+          : 0.0;
       const expandedRight = 4.0;
 
       final titleLeft = ui.lerpDouble(collapsedLeft, expandedLeft, progress)!;
@@ -577,24 +636,52 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
   @override
   void initState() {
     super.initState();
-    _lastExpanded = widget.controller?.expanded ?? false;
-    _anim = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 260),
-      reverseDuration: const Duration(milliseconds: 210),
-      value: _lastExpanded ? 1.0 : 0.0,
-    )
-      ..addListener(_syncVisualProgress)
-      ..addStatusListener(_onAnimStatus);
-    widget.controller?.visualProgress.value = _anim.value;
-    widget.controller?.addListener(_onControllerChanged);
+    final c = widget.controller;
+    _lastExpanded = c?.expanded ?? false;
+    final initialVal =
+        c?.visualProgress.value.clamp(0.0, 1.0) ?? (_lastExpanded ? 1.0 : 0.0);
+    _anim =
+        AnimationController(
+            vsync: this,
+            duration: const Duration(milliseconds: 260),
+            reverseDuration: const Duration(milliseconds: 210),
+            value: initialVal,
+          )
+          ..addListener(_syncVisualProgress)
+          ..addStatusListener(_onAnimStatus);
+    c?.addListener(_onControllerChanged);
+    // Resume any in-flight target if remounted mid-transition without mutating
+    // ValueNotifiers synchronously inside initState (build phase).
+    if (_lastExpanded && initialVal < 0.999) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && (widget.controller?.expanded ?? false)) {
+          _anim.animateTo(1.0, curve: Curves.easeOutCubic);
+        }
+      });
+    } else if (!_lastExpanded && initialVal > 0.001) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !(widget.controller?.expanded ?? false)) {
+          _anim.animateBack(0.0, curve: Curves.easeOutCubic);
+        }
+      });
+    }
   }
 
   void _syncVisualProgress() {
     final c = widget.controller;
     if (c == null) return;
     final next = _anim.value.clamp(0.0, 1.0);
-    if ((c.visualProgress.value - next).abs() > 1e-4) {
+    if ((c.visualProgress.value - next).abs() <= 1e-4) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final v = _anim.value.clamp(0.0, 1.0);
+        if ((c.visualProgress.value - v).abs() > 1e-4) {
+          c.visualProgress.value = v;
+        }
+      });
+    } else {
       c.visualProgress.value = next;
     }
   }
@@ -612,10 +699,13 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller?.removeListener(_onControllerChanged);
-      widget.controller?.addListener(_onControllerChanged);
-      _lastExpanded = widget.controller?.expanded ?? false;
-      _anim.value = _lastExpanded ? 1.0 : 0.0;
-      widget.controller?.visualProgress.value = _anim.value;
+      final c = widget.controller;
+      c?.addListener(_onControllerChanged);
+      _lastExpanded = c?.expanded ?? false;
+      final nextVal =
+          c?.visualProgress.value.clamp(0.0, 1.0) ??
+          (_lastExpanded ? 1.0 : 0.0);
+      _anim.value = nextVal;
     }
   }
 
@@ -638,6 +728,8 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
         _anim.animateTo(1.0, curve: Curves.easeOutCubic);
       } else {
         if (_anim.value <= 0.001) {
+          _anim.stop();
+          _anim.value = 0.0;
           c.markCollapseFinished();
         } else {
           _anim.animateBack(0.0, curve: Curves.easeOutCubic);

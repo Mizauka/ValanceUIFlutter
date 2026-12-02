@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -805,9 +806,15 @@ class _VlTimePickerState extends State<VlTimePicker>
       final nextHour = isInner
           ? (sector == 0 ? 0 : sector + 12)
           : (sector == 0 ? 12 : sector);
+      if (nextHour == widget.hour && _handAnim.isAnimating) {
+        setState(() => _animateHandTo(immediate: true));
+      }
       widget.onChanged(nextHour, widget.minute);
     } else {
       final nextMin = (deg / 6.0).round() % 60;
+      if (nextMin == widget.minute && _handAnim.isAnimating) {
+        setState(() => _animateHandTo(immediate: true));
+      }
       widget.onChanged(widget.hour, nextMin);
     }
   }
@@ -932,31 +939,35 @@ class _VlTimePickerState extends State<VlTimePicker>
                     : Center(
                         key: const ValueKey('dial'),
                         child: VlGestureIgnoreZone(
-                          child: GestureDetector(
+                          child: RawGestureDetector(
                             behavior: HitTestBehavior.opaque,
-                            onTapDown: (d) {
-                              _dragging = true;
-                              _updateFromGlobalPointer(d.globalPosition);
+                            gestures: {
+                              _EagerDialGestureRecognizer:
+                                  GestureRecognizerFactoryWithHandlers<
+                                    _EagerDialGestureRecognizer
+                                  >(
+                                    () => _EagerDialGestureRecognizer(),
+                                    (instance) {
+                                      instance
+                                        ..onStart = (globalPos) {
+                                          _dragging = true;
+                                          _updateFromGlobalPointer(globalPos);
+                                        }
+                                        ..onUpdate = (globalPos) {
+                                          _updateFromGlobalPointer(globalPos);
+                                        }
+                                        ..onEnd = () {
+                                          _dragging = false;
+                                          if (_pickingHour) {
+                                            _setMode(false);
+                                          }
+                                        }
+                                        ..onCancel = () {
+                                          _dragging = false;
+                                        };
+                                    },
+                                  ),
                             },
-                            onTapUp: (_) {
-                              _dragging = false;
-                              if (_pickingHour) {
-                                _setMode(false);
-                              }
-                            },
-                            onPanStart: (d) {
-                              _dragging = true;
-                              _updateFromGlobalPointer(d.globalPosition);
-                            },
-                            onPanUpdate: (d) =>
-                                _updateFromGlobalPointer(d.globalPosition),
-                            onPanEnd: (_) {
-                              _dragging = false;
-                              if (_pickingHour) {
-                                _setMode(false);
-                              }
-                            },
-                            onPanCancel: () => _dragging = false,
                             child: SizedBox(
                               key: _dialKey,
                               width: _dialSize,
@@ -1126,6 +1137,62 @@ class _ManualNumBox extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+class _EagerDialGestureRecognizer extends OneSequenceGestureRecognizer {
+  ValueChanged<Offset>? onStart;
+  ValueChanged<Offset>? onUpdate;
+  VoidCallback? onEnd;
+  VoidCallback? onCancel;
+
+  int? _activePointer;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) {
+    if (event.kind == PointerDeviceKind.mouse &&
+        (event.buttons & kPrimaryMouseButton) == 0) {
+      return false;
+    }
+    return super.isPointerAllowed(event);
+  }
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    if (_activePointer != null) return;
+    _activePointer = event.pointer;
+    startTrackingPointer(event.pointer, event.transform);
+    // Claim the gesture arena immediately on pointer down so ancestor
+    // ScrollViews (especially iOS AlwaysScrollableScrollPhysics) never steal
+    // vertical or diagonal drags on the hour/minute clock dial.
+    resolve(GestureDisposition.accepted);
+    onStart?.call(event.position);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event.pointer != _activePointer) return;
+    if (event is PointerMoveEvent) {
+      onUpdate?.call(event.position);
+    } else if (event is PointerUpEvent) {
+      _activePointer = null;
+      stopTrackingPointer(event.pointer);
+      onEnd?.call();
+    } else if (event is PointerCancelEvent) {
+      _activePointer = null;
+      stopTrackingPointer(event.pointer);
+      onCancel?.call();
+    }
+  }
+
+  @override
+  String get debugDescription => 'eagerClockDial';
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    if (_activePointer == pointer) {
+      _activePointer = null;
+    }
   }
 }
 
@@ -1329,9 +1396,10 @@ Future<({int hour, int minute})?> showVlTimePickerDialog({
                         ),
                       ),
                       child: ScrollConfiguration(
-                        behavior: ScrollConfiguration.of(
-                          ctx,
-                        ).copyWith(overscroll: false),
+                        behavior: ScrollConfiguration.of(ctx).copyWith(
+                          overscroll: false,
+                          physics: const ClampingScrollPhysics(),
+                        ),
                         child: SingleChildScrollView(
                           physics: const ClampingScrollPhysics(),
                           child: Column(
@@ -1519,9 +1587,10 @@ class VlDatePicker extends StatelessWidget {
                               ),
                             ),
                             child: ScrollConfiguration(
-                              behavior: ScrollConfiguration.of(
-                                ctx,
-                              ).copyWith(overscroll: false),
+                              behavior: ScrollConfiguration.of(ctx).copyWith(
+                                overscroll: false,
+                                physics: const ClampingScrollPhysics(),
+                              ),
                               child: SingleChildScrollView(
                                 physics: const ClampingScrollPhysics(),
                                 child: Column(
@@ -1708,9 +1777,10 @@ class _VlDateTimePickerState extends State<VlDateTimePicker> {
                           ),
                         ),
                         child: ScrollConfiguration(
-                          behavior: ScrollConfiguration.of(
-                            ctx,
-                          ).copyWith(overscroll: false),
+                          behavior: ScrollConfiguration.of(ctx).copyWith(
+                            overscroll: false,
+                            physics: const ClampingScrollPhysics(),
+                          ),
                           child: SingleChildScrollView(
                             physics: const ClampingScrollPhysics(),
                             child: Column(

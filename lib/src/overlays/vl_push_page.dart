@@ -409,25 +409,27 @@ class _VlPushPageState extends State<VlPushPage>
                 );
               }
 
-              if (isSliding) {
-                surface = DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: hasRadius
-                        ? BorderRadius.circular(cornerR)
-                        : null,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: 0.12 * visibility,
-                        ),
-                        blurRadius: 16,
-                        offset: const Offset(-3, 0),
-                      ),
-                    ],
-                  ),
-                  child: surface,
-                );
-              }
+              // Always keep DecoratedBox in the tree so toggling isSliding
+              // never unmounts/remounts the page subtree mid-animation.
+              surface = DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: hasRadius
+                      ? BorderRadius.circular(cornerR)
+                      : null,
+                  boxShadow: isSliding
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: 0.12 * visibility,
+                            ),
+                            blurRadius: 16,
+                            offset: const Offset(-3, 0),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: surface,
+              );
 
               return ClipRect(
                 child: Stack(
