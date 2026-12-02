@@ -422,44 +422,55 @@ class _VlSelectState<T> extends State<VlSelect<T>>
                   color: _open
                       ? t.bgBase
                       : (_triggerHover ? t.bgHover : t.bgElevated),
-                  borderRadius: BorderRadius.circular(
-                    widget.shape == VlInputShape.pill ? h / 2 : 0,
-                  ),
-                  border: Border(
-                    top: BorderSide(
-                      color: hasError
-                          ? t.danger.base
-                          : (_open
-                                ? t.primary.base
-                                : (_triggerHover
-                                      ? t.dividerStrong
-                                      : t.dividerHairline)),
-                    ),
-                    left: BorderSide(
-                      color: hasError
-                          ? t.danger.base
-                          : (_open
-                                ? t.primary.base
-                                : (_triggerHover
-                                      ? t.dividerStrong
-                                      : t.dividerHairline)),
-                    ),
-                    right: BorderSide(
-                      color: hasError
-                          ? t.danger.base
-                          : (_open
-                                ? t.primary.base
-                                : (_triggerHover
-                                      ? t.dividerStrong
-                                      : t.dividerHairline)),
-                    ),
-                    bottom: BorderSide(
-                      color: hasError
-                          ? t.danger.base
-                          : (_open ? t.primary.base : t.dividerStrong),
-                      width: 2,
-                    ),
-                  ),
+                  borderRadius: widget.shape == VlInputShape.pill
+                      ? BorderRadius.circular(h / 2)
+                      : null,
+                  border: widget.shape == VlInputShape.pill
+                      ? Border.all(
+                          color: hasError
+                              ? t.danger.base
+                              : (_open
+                                    ? t.primary.base
+                                    : (_triggerHover
+                                          ? t.dividerStrong
+                                          : t.dividerHairline)),
+                          width: _open || hasError ? 1.5 : 1.0,
+                        )
+                      : Border(
+                          top: BorderSide(
+                            color: hasError
+                                ? t.danger.base
+                                : (_open
+                                      ? t.primary.base
+                                      : (_triggerHover
+                                            ? t.dividerStrong
+                                            : t.dividerHairline)),
+                          ),
+                          left: BorderSide(
+                            color: hasError
+                                ? t.danger.base
+                                : (_open
+                                      ? t.primary.base
+                                      : (_triggerHover
+                                            ? t.dividerStrong
+                                            : t.dividerHairline)),
+                          ),
+                          right: BorderSide(
+                            color: hasError
+                                ? t.danger.base
+                                : (_open
+                                      ? t.primary.base
+                                      : (_triggerHover
+                                            ? t.dividerStrong
+                                            : t.dividerHairline)),
+                          ),
+                          bottom: BorderSide(
+                            color: hasError
+                                ? t.danger.base
+                                : (_open ? t.primary.base : t.dividerStrong),
+                            width: 2,
+                          ),
+                        ),
                 ),
                 child: Row(
                   children: [

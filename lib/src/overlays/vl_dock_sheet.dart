@@ -82,6 +82,33 @@ class VlDockSheet extends StatefulWidget {
   static const double _navFallbackPad = 12.0;
   static const double _outerBorderWidth = 1.0;
 
+  /// Upper bound for the docked bottom offset on iOS so wider displays (e.g.
+  /// Pro Max / iPad) never float the dock excessively high when matching the
+  /// horizontal inset.
+  static const double _iosMaxDockedBottomOffset = 22.0;
+
+  static double _dockedInsetXForWidth(double hostW) {
+    final targetW = math.min(380.0, math.max(220.0, hostW - 24.0));
+    return math.max(12.0, (hostW - targetW) / 2);
+  }
+
+  /// Docked floating bottom offset:
+  /// - On iOS, matches the horizontal [dockedInsetX] so the embedded bottom
+  ///   nav bar has equal clearance to the bottom, left, and right screen edges,
+  ///   capped at [_iosMaxDockedBottomOffset] on wider screens.
+  /// - On Android / desktop, preserves the existing [floatingSafeLift] logic.
+  static double _dockedBottomOffset({
+    required bool isIOS,
+    required double dockedInsetX,
+    required double dockFloatingInset,
+    required double safeBottom,
+  }) {
+    if (isIOS) {
+      return dockedInsetX.clamp(dockFloatingInset, _iosMaxDockedBottomOffset);
+    }
+    return dockFloatingInset + floatingSafeLift(safeBottom);
+  }
+
   /// Extra bottom offset added to the floating (docked) capsule to clear bottom
   /// system navigation / gesture indicator bars (`safeBottom`):
   /// - Translucent gesture indicators (`<= 36dp`) lift only to `max(12dp, safeBottom)`
@@ -102,6 +129,7 @@ class VlDockSheet extends StatefulWidget {
   }) {
     final scale = context.vlScale;
     final media = MediaQuery.of(context);
+    final isIOS = Theme.of(context).platform == TargetPlatform.iOS;
     final safeBottom = math.max(
       media.padding.bottom,
       math.min(
@@ -114,7 +142,13 @@ class VlDockSheet extends StatefulWidget {
         _dockedHeaderHeight +
         (hasNav ? navH + _navFramePad : 0.0) +
         _outerBorderWidth * 2;
-    final bottomOffset = scale.dockFloatingInset + floatingSafeLift(safeBottom);
+    final dockedInsetX = _dockedInsetXForWidth(media.size.width);
+    final bottomOffset = _dockedBottomOffset(
+      isIOS: isIOS,
+      dockedInsetX: dockedInsetX,
+      dockFloatingInset: scale.dockFloatingInset,
+      safeBottom: safeBottom,
+    );
     return dockedH + bottomOffset + extraGap;
   }
 
@@ -424,7 +458,13 @@ class _VlDockSheetState extends State<VlDockSheet>
         const navFramePad = VlDockSheet._navFramePad;
         const dockedHeaderH = VlDockSheet._dockedHeaderHeight;
         const outerBorderW = VlDockSheet._outerBorderWidth;
-        final floatingBottomLift = VlDockSheet.floatingSafeLift(safeBottom);
+        final dockedInsetX = VlDockSheet._dockedInsetXForWidth(hostW);
+        final dockedBottomOffset = VlDockSheet._dockedBottomOffset(
+          isIOS: isIOS,
+          dockedInsetX: dockedInsetX,
+          dockFloatingInset: scale.dockFloatingInset,
+          safeBottom: safeBottom,
+        );
 
         final dockedH =
             dockedHeaderH +
@@ -491,8 +531,6 @@ class _VlDockSheetState extends State<VlDockSheet>
         final dockRadius = hasNav
             ? navH / 2 + navFramePad + outerBorderW
             : 28.0;
-        final targetW = math.min(380.0, math.max(220.0, hostW - 24.0));
-        final dockedInsetX = math.max(12.0, (hostW - targetW) / 2);
         final isExpanded = widget.detent != VlDockDetent.docked;
 
         final navWidget = hasNav
@@ -518,9 +556,7 @@ class _VlDockSheetState extends State<VlDockSheet>
             final navShrinkScale = 1.0 - 0.08 * morphFactor;
 
             final insetX = (1.0 - morphFactor) * dockedInsetX;
-            final bottomOffset =
-                (1.0 - morphFactor) *
-                (scale.dockFloatingInset + floatingBottomLift);
+            final bottomOffset = (1.0 - morphFactor) * dockedBottomOffset;
             final topRadius = (1.0 - morphFactor) * dockRadius;
             final bottomRadius =
                 dockRadius +
@@ -577,8 +613,6 @@ class _VlDockSheetState extends State<VlDockSheet>
             final isFlushBorder = topRadius <= 0.5 && bottomRadius <= 0.5;
             final isExpandedBottomRounded =
                 topRadius <= 0.5 && bottomRadius > 0.5;
-            final useNonUniformBorder =
-                isFlushBorder || isExpandedBottomRounded;
             final effectiveBorderRadius = isFlushBorder
                 ? null
                 : BorderRadius.vertical(
@@ -601,7 +635,7 @@ class _VlDockSheetState extends State<VlDockSheet>
                   decoration: BoxDecoration(
                     color: cardBg,
                     borderRadius: effectiveBorderRadius,
-                    border: useNonUniformBorder
+                    border: isFlushBorder
                         ? Border(
                             top: BorderSide(
                               color: t.dividerStrong,
@@ -620,17 +654,17 @@ class _VlDockSheetState extends State<VlDockSheet>
                               width: outerBorderW,
                             ),
                           )
+                        : isExpandedBottomRounded
+                        ? null
                         : Border.all(
                             color: t.dividerStrong,
                             width: outerBorderW,
                           ),
                   ),
                 ),
-                Padding(
-                  padding: EdgeInsets.only(bottom: safePadBottom),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                       MouseRegion(
                         cursor: _isDragging
                             ? SystemMouseCursors.grabbing
@@ -873,7 +907,9 @@ class _VlDockSheetState extends State<VlDockSheet>
                         child: ClipRRect(
                           borderRadius: BorderRadius.vertical(
                             bottom: Radius.circular(
-                              math.max(0.0, bottomRadius - outerBorderW),
+                              isExpandedBottomRounded
+                                  ? bottomRadius
+                                  : math.max(0.0, bottomRadius - outerBorderW),
                             ),
                           ),
                           child: Stack(
@@ -934,7 +970,7 @@ class _VlDockSheetState extends State<VlDockSheet>
                               Positioned(
                                 left: 0,
                                 right: 0,
-                                bottom: 0,
+                                bottom: safePadBottom,
                                 child: IgnorePointer(
                                   ignoring: morphFactor > 0.05,
                                   child: ExcludeFocus(
@@ -979,9 +1015,18 @@ class _VlDockSheetState extends State<VlDockSheet>
                         ),
                       ),
                     ),
-                    ],
-                  ),
+                  ],
                 ),
+                if (isExpandedBottomRounded)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: outerBorderW,
+                    child: IgnorePointer(
+                      child: ColoredBox(color: t.dividerStrong),
+                    ),
+                  ),
               ],
             );
 

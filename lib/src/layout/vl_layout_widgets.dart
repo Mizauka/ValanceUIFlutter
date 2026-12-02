@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
 import '../icons/vl_icon.dart';
@@ -608,6 +609,31 @@ class _VlScrollAreaState extends State<VlScrollArea> {
     _syncFromPosition(_controller.position);
   }
 
+  ({bool overflow, double thumbSize, double thumbOffset})? _pendingMetrics;
+  bool _metricsFrameScheduled = false;
+
+  void _setMetrics(
+    ({bool overflow, double thumbSize, double thumbOffset}) next,
+  ) {
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks) {
+      _pendingMetrics = next;
+      if (!_metricsFrameScheduled) {
+        _metricsFrameScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _metricsFrameScheduled = false;
+          final pending = _pendingMetrics;
+          _pendingMetrics = null;
+          if (!mounted || pending == null) return;
+          _metrics.value = pending;
+        });
+      }
+    } else {
+      _pendingMetrics = null;
+      _metrics.value = next;
+    }
+  }
+
   void _syncFromPosition(ScrollMetrics pos) {
     final viewport = pos.viewportDimension;
     final minScroll = pos.minScrollExtent;
@@ -622,9 +648,9 @@ class _VlScrollAreaState extends State<VlScrollArea> {
         !scrollRange.isFinite ||
         viewport <= 0 ||
         scrollRange <= 1.0) {
-      final prev = _metrics.value;
+      final prev = _pendingMetrics ?? _metrics.value;
       if (prev.overflow) {
-        _metrics.value = (overflow: false, thumbSize: 0.0, thumbOffset: 0.0);
+        _setMetrics((overflow: false, thumbSize: 0.0, thumbOffset: 0.0));
       }
       return;
     }
@@ -654,11 +680,11 @@ class _VlScrollAreaState extends State<VlScrollArea> {
       offset = frac * maxOffset;
     }
 
-    final prev = _metrics.value;
+    final prev = _pendingMetrics ?? _metrics.value;
     if (!prev.overflow ||
         (prev.thumbSize - size).abs() > 0.25 ||
         (prev.thumbOffset - offset).abs() > 0.25) {
-      _metrics.value = (overflow: true, thumbSize: size, thumbOffset: offset);
+      _setMetrics((overflow: true, thumbSize: size, thumbOffset: offset));
     }
   }
 
@@ -1432,6 +1458,7 @@ class VlPushDrawer extends StatefulWidget {
     required this.drawer,
     required this.child,
     this.overlay,
+    this.overlayParallaxProgress,
     this.placement = Alignment.centerLeft,
     this.disabled = false,
     this.contentCornerRadius = 0.0,
@@ -1443,6 +1470,12 @@ class VlPushDrawer extends StatefulWidget {
   final Widget drawer;
   final Widget child;
   final Widget? overlay;
+
+  /// Optional secondary push-page visibility progress (`0..1`). Shifts the
+  /// underlying page leftward by `0.5x` screen width in lockstep with the
+  /// incoming push page.
+  final ValueListenable<double>? overlayParallaxProgress;
+
   final Alignment placement;
   final bool disabled;
   final double contentCornerRadius;
@@ -1643,7 +1676,7 @@ class _VlPushDrawerState extends State<VlPushDrawer>
               _dragWidth = drawerW;
               final isLeft = widget.placement == Alignment.centerLeft;
 
-              return Listener(
+              final drawerHost = Listener(
                 behavior: HitTestBehavior.translucent,
                 onPointerDown: _onPointerDown,
                 onPointerMove: (e) => _onPointerMove(e, isLeft),
@@ -1743,6 +1776,19 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                     );
                   },
                 ),
+              );
+              final overlayParallax = widget.overlayParallaxProgress;
+              if (overlayParallax == null) return drawerHost;
+              return AnimatedBuilder(
+                animation: overlayParallax,
+                builder: (context, child) {
+                  final ox = -w * 0.5 * overlayParallax.value.clamp(0.0, 1.0);
+                  return Transform.translate(
+                    offset: Offset(ox, 0),
+                    child: child,
+                  );
+                },
+                child: drawerHost,
               );
             },
           ),
@@ -2249,6 +2295,7 @@ class VlWorkbenchShell extends StatelessWidget {
     this.mobileDrawer,
     this.mobileDock,
     this.mobileOverlay,
+    this.mobileOverlayProgress,
   });
 
   final bool isMobile;
@@ -2275,6 +2322,7 @@ class VlWorkbenchShell extends StatelessWidget {
   final Widget? mobileDrawer;
   final Widget? mobileDock;
   final Widget? mobileOverlay;
+  final ValueListenable<double>? mobileOverlayProgress;
 
   @override
   Widget build(BuildContext context) {
@@ -2289,6 +2337,7 @@ class VlWorkbenchShell extends StatelessWidget {
         onOpenChanged: onMobileDrawerChanged ?? (_) {},
         drawer: mobileDrawer ?? const SizedBox.shrink(),
         overlay: mobileOverlay,
+        overlayParallaxProgress: mobileOverlayProgress,
         child: Container(
           color: t.bgBase,
           child: Stack(

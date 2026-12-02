@@ -830,6 +830,241 @@ void main() {
       expect(themeCtrl.monetFollowSystem, isFalse);
       expect(themeCtrl.effectiveMonetSeed, '#E35B69');
     });
+
+    testWidgets(
+      'VlDockSheet expanded on iOS with bottom radius covers safe area without borderRadius error',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+        tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
+        addTearDown(tester.view.reset);
+
+        final themeCtrl = VlThemeController(defaultTheme: VlThemePreference.dark);
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: themeCtrl.materialTheme.copyWith(platform: TargetPlatform.iOS),
+            home: VlScaleScope(
+              scale: VlScaleMetrics.fromWidth(390),
+              child: Scaffold(
+                body: VlDockSheet(
+                  detent: VlDockDetent.half,
+                  onDetentChanged: (_) {},
+                  title: '记录',
+                  expandedBottomRadius: 44.0,
+                  navBar: VlBottomDock(
+                    embedded: true,
+                    activeId: 'curve',
+                    items: const [
+                      VlDockItem(id: 'curve', icon: 'curve', label: '曲线'),
+                      VlDockItem(id: 'records', icon: 'clock', label: '记录'),
+                    ],
+                    onSelect: (_) {},
+                  ),
+                  child: const SizedBox(
+                    key: ValueKey('ios-dock-body'),
+                    height: 200,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+
+        // The ColoredBox(color: t.bgBase) wrapping the body must extend all the
+        // way to the bottom edge (844.0), covering the iOS home-indicator zone.
+        final bgBoxFinder = find.ancestor(
+          of: find.byKey(const ValueKey('ios-dock-body')),
+          matching: find.byWidgetPredicate(
+            (w) => w is ColoredBox && w.color == themeCtrl.tokens.bgBase,
+          ),
+        );
+        expect(bgBoxFinder, findsAtLeastNWidgets(1));
+        expect(tester.getRect(bgBoxFinder.last).bottom, closeTo(844.0, 0.5));
+      },
+    );
+
+    testWidgets(
+      'VlDockSheet expanded on Android with bottom radius paints bgBase all the way to bottom edge',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.padding = const FakeViewPadding(top: 40, bottom: 24);
+        tester.view.viewPadding = const FakeViewPadding(top: 40, bottom: 24);
+        addTearDown(tester.view.reset);
+
+        final themeCtrl = VlThemeController(defaultTheme: VlThemePreference.dark);
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: themeCtrl.materialTheme.copyWith(
+              platform: TargetPlatform.android,
+            ),
+            home: VlScaleScope(
+              scale: VlScaleMetrics.fromWidth(412),
+              child: Scaffold(
+                resizeToAvoidBottomInset: false,
+                body: VlDockSheet(
+                  detent: VlDockDetent.full,
+                  onDetentChanged: (_) {},
+                  title: '记录',
+                  expandedBottomRadius: 44.0,
+                  navBar: VlBottomDock(
+                    embedded: true,
+                    activeId: 'curve',
+                    items: const [
+                      VlDockItem(id: 'curve', icon: 'curve', label: '曲线'),
+                      VlDockItem(id: 'records', icon: 'clock', label: '记录'),
+                    ],
+                    onSelect: (_) {},
+                  ),
+                  child: const SizedBox(
+                    key: ValueKey('android-dock-body'),
+                    height: 200,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+
+        final bgBoxFinder = find.ancestor(
+          of: find.byKey(const ValueKey('android-dock-body')),
+          matching: find.byWidgetPredicate(
+            (w) => w is ColoredBox && w.color == themeCtrl.tokens.bgBase,
+          ),
+        );
+        expect(bgBoxFinder, findsAtLeastNWidgets(1));
+        expect(tester.getRect(bgBoxFinder.first).bottom, closeTo(915.0, 0.5));
+        expect(tester.getRect(bgBoxFinder.last).bottom, closeTo(915.0, 0.5));
+
+        final dockRect = tester.getRect(find.byType(VlDockSheet));
+        expect(dockRect.bottom, closeTo(915.0, 0.5));
+      },
+    );
+
+    testWidgets(
+      'VlSelect renders square and pill shapes without non-uniform borderRadius error',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrapApp(
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VlSelect<String>(
+                  value: 'im',
+                  options: const [
+                    VlSelectOption(value: 'im', label: '肌注/注射'),
+                    VlSelectOption(value: 'oral', label: '口服'),
+                  ],
+                  onChanged: (_) {},
+                ),
+                const SizedBox(height: 8),
+                VlSelect<String>(
+                  value: 'im',
+                  shape: VlInputShape.pill,
+                  options: const [
+                    VlSelectOption(value: 'im', label: '肌注/注射'),
+                    VlSelectOption(value: 'oral', label: '口服'),
+                  ],
+                  onChanged: (_) {},
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'VlDockSheet on iOS matches horizontal inset for bottom dock offset and caps on wide screens while Android stays unchanged',
+      (tester) async {
+        Future<Rect> pumpDocked({
+          required Size size,
+          required TargetPlatform platform,
+          required double safeBottom,
+        }) async {
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = size;
+          tester.view.padding = FakeViewPadding(bottom: safeBottom);
+          tester.view.viewPadding = FakeViewPadding(bottom: safeBottom);
+
+          final themeCtrl = VlThemeController(
+            defaultTheme: VlThemePreference.dark,
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: themeCtrl.materialTheme.copyWith(platform: platform),
+              home: VlScaleScope(
+                scale: VlScaleMetrics.fromWidth(size.width),
+                child: Scaffold(
+                  body: VlDockSheet(
+                    detent: VlDockDetent.docked,
+                    onDetentChanged: (_) {},
+                    title: '记录',
+                    navBar: VlBottomDock(
+                      embedded: true,
+                      activeId: 'curve',
+                      items: const [
+                        VlDockItem(id: 'curve', icon: 'curve', label: '曲线'),
+                        VlDockItem(id: 'records', icon: 'clock', label: '记录'),
+                      ],
+                      onSelect: (_) {},
+                    ),
+                    child: const SizedBox(height: 120),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          return tester.getRect(find.byType(VlBottomDock));
+        }
+
+        addTearDown(tester.view.reset);
+
+        // Standard iPhone (390pt): bottom distance to screen edge == left & right.
+        final iosStandard = await pumpDocked(
+          size: const Size(390, 844),
+          platform: TargetPlatform.iOS,
+          safeBottom: 34,
+        );
+        final stdLeft = iosStandard.left;
+        final stdRight = 390.0 - iosStandard.right;
+        final stdBottom = 844.0 - iosStandard.bottom;
+        expect(stdLeft, closeTo(stdRight, 0.5));
+        expect(stdBottom, closeTo(stdLeft, 0.5));
+
+        // Wide iPhone / Pro Max (440pt, dockedInsetX=30): bottom offset capped at 22pt.
+        final iosWide = await pumpDocked(
+          size: const Size(440, 956),
+          platform: TargetPlatform.iOS,
+          safeBottom: 34,
+        );
+        final wideLeft = iosWide.left;
+        final wideBottom = 956.0 - iosWide.bottom;
+        expect(wideBottom, lessThan(wideLeft));
+        expect(wideBottom, closeTo(22.0 + 6.0, 0.5));
+
+        // Android (390pt, safeBottom=24): unchanged (24 + 6 = 30).
+        final androidDock = await pumpDocked(
+          size: const Size(390, 844),
+          platform: TargetPlatform.android,
+          safeBottom: 24,
+        );
+        expect(844.0 - androidDock.bottom, closeTo(24.0 + 6.0, 0.5));
+      },
+    );
   });
 }
 
