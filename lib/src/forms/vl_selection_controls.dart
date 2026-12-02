@@ -302,7 +302,7 @@ class VlSwitch extends StatefulWidget {
     this.label,
     this.description,
     this.tone = VlTone.primary,
-    this.size = VlSwitchSize.md,
+    this.size,
     this.disabled = false,
   });
 
@@ -311,7 +311,11 @@ class VlSwitch extends StatefulWidget {
   final String? label;
   final String? description;
   final VlTone tone;
-  final VlSwitchSize size;
+
+  /// Explicit size override. When omitted, resolves to [VlSwitchSize.md] on
+  /// phone/mobile layouts (`vlScale.isPhone`) and [VlSwitchSize.sm] on
+  /// desktop/tablet layouts.
+  final VlSwitchSize? size;
   final bool disabled;
 
   @override
@@ -322,15 +326,21 @@ class _VlSwitchState extends State<VlSwitch> {
   double? _dragRatio;
   bool _pressed = false;
   bool _hovering = false;
-  double get _w => widget.size == VlSwitchSize.sm ? 40.0 : 56.0;
-  double get _h => widget.size == VlSwitchSize.sm ? 24.0 : 32.0;
-  double get _thumb => widget.size == VlSwitchSize.sm ? 16.0 : 24.0;
-  double get _maxTravel => widget.size == VlSwitchSize.sm ? 16.0 : 24.0;
+
+  VlSwitchSize _resolveSize(BuildContext context) {
+    if (widget.size != null) return widget.size!;
+    return context.vlScale.isPhone ? VlSwitchSize.md : VlSwitchSize.sm;
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
+    final resolvedSize = _resolveSize(context);
+    final w = resolvedSize == VlSwitchSize.sm ? 40.0 : 56.0;
+    final h = resolvedSize == VlSwitchSize.sm ? 24.0 : 32.0;
+    final thumb = resolvedSize == VlSwitchSize.sm ? 16.0 : 24.0;
+    final maxTravel = resolvedSize == VlSwitchSize.sm ? 16.0 : 24.0;
     final accent = widget.tone == VlTone.secondary ? t.secondary : t.primary;
     final target = _dragRatio ?? (widget.value ? 1.0 : 0.0);
     final settleDuration = _dragRatio != null ? Duration.zero : VlMotion.normal;
@@ -368,7 +378,7 @@ class _VlSwitchState extends State<VlSwitch> {
               ? null
               : (d) => setState(() {
                   final cur = _dragRatio ?? (widget.value ? 1.0 : 0.0);
-                  _dragRatio = (cur + d.delta.dx / _maxTravel).clamp(0.0, 1.0);
+                  _dragRatio = (cur + d.delta.dx / maxTravel).clamp(0.0, 1.0);
                 }),
           onHorizontalDragEnd: widget.disabled
               ? null
@@ -401,11 +411,11 @@ class _VlSwitchState extends State<VlSwitch> {
                 value,
               )!;
               final thumbColor = Color.lerp(t.textMuted, accent.ink, value)!;
-              final thumbSize = _thumb - 4.0 + 4.0 * value;
-              final left = 5.0 + value * (_w - 9.0 - _thumb);
+              final thumbSize = thumb - 4.0 + 4.0 * value;
+              final left = 5.0 + value * (w - 9.0 - thumb);
               return SizedBox(
-                width: _w,
-                height: _h,
+                width: w,
+                height: h,
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -413,7 +423,7 @@ class _VlSwitchState extends State<VlSwitch> {
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           color: fill,
-                          borderRadius: BorderRadius.circular(_h / 2),
+                          borderRadius: BorderRadius.circular(h / 2),
                           border: Border.all(
                             color: borderColor,
                             width: 1.0 + 2.0 * value,
@@ -423,7 +433,7 @@ class _VlSwitchState extends State<VlSwitch> {
                     ),
                     Positioned(
                       left: left,
-                      top: (_h - thumbSize) / 2,
+                      top: (h - thumbSize) / 2,
                       width: thumbSize,
                       height: thumbSize,
                       child: AnimatedScale(

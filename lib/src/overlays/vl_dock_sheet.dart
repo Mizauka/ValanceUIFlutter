@@ -82,10 +82,10 @@ class VlDockSheet extends StatefulWidget {
   static const double _navFallbackPad = 12.0;
   static const double _outerBorderWidth = 1.0;
 
-  /// Upper bound for the docked bottom offset on iOS so wider displays (e.g.
-  /// Pro Max / iPad) never float the dock excessively high when matching the
-  /// horizontal inset.
-  static const double _iosMaxDockedBottomOffset = 22.0;
+  /// Upper bound for the docked bottom offset when matching the horizontal
+  /// inset on iOS / Android so wider displays never float the dock excessively
+  /// high.
+  static const double _maxHorizontalMatchedBottomOffset = 22.0;
 
   static double _dockedInsetXForWidth(double hostW) {
     final targetW = math.min(380.0, math.max(220.0, hostW - 24.0));
@@ -95,16 +95,39 @@ class VlDockSheet extends StatefulWidget {
   /// Docked floating bottom offset:
   /// - On iOS, matches the horizontal [dockedInsetX] so the embedded bottom
   ///   nav bar has equal clearance to the bottom, left, and right screen edges,
-  ///   capped at [_iosMaxDockedBottomOffset] on wider screens.
-  /// - On Android / desktop, preserves the existing [floatingSafeLift] logic.
+  ///   capped at [_maxHorizontalMatchedBottomOffset] on wider screens.
+  /// - On Android, tall opaque 3-button nav bars (`safeBottom > 36`) preserve
+  ///   full `dockFloatingInset + safeBottom` clearance; for gesture-bar /
+  ///   fullscreen layouts (`safeBottom <= 36`), compares [safeBottom] with
+  ///   [dockedInsetX]: when `safeBottom < dockedInsetX`, follows [dockedInsetX]
+  ///   capped at [_maxHorizontalMatchedBottomOffset] (never dipping below
+  ///   [safeBottom]), otherwise uses [safeBottom].
+  /// - On desktop / other platforms, preserves the existing [floatingSafeLift]
+  ///   logic.
   static double _dockedBottomOffset({
-    required bool isIOS,
+    required TargetPlatform platform,
     required double dockedInsetX,
     required double dockFloatingInset,
     required double safeBottom,
   }) {
-    if (isIOS) {
-      return dockedInsetX.clamp(dockFloatingInset, _iosMaxDockedBottomOffset);
+    if (platform == TargetPlatform.iOS) {
+      return dockedInsetX.clamp(
+        dockFloatingInset,
+        _maxHorizontalMatchedBottomOffset,
+      );
+    }
+    if (platform == TargetPlatform.android) {
+      if (safeBottom > 36.0) {
+        return dockFloatingInset + safeBottom;
+      }
+      if (safeBottom < dockedInsetX) {
+        final cappedInset = dockedInsetX.clamp(
+          dockFloatingInset,
+          _maxHorizontalMatchedBottomOffset,
+        );
+        return math.max(safeBottom, cappedInset);
+      }
+      return safeBottom;
     }
     return dockFloatingInset + floatingSafeLift(safeBottom);
   }
@@ -129,7 +152,7 @@ class VlDockSheet extends StatefulWidget {
   }) {
     final scale = context.vlScale;
     final media = MediaQuery.of(context);
-    final isIOS = Theme.of(context).platform == TargetPlatform.iOS;
+    final platform = Theme.of(context).platform;
     final safeBottom = math.max(
       media.padding.bottom,
       math.min(
@@ -144,7 +167,7 @@ class VlDockSheet extends StatefulWidget {
         _outerBorderWidth * 2;
     final dockedInsetX = _dockedInsetXForWidth(media.size.width);
     final bottomOffset = _dockedBottomOffset(
-      isIOS: isIOS,
+      platform: platform,
       dockedInsetX: dockedInsetX,
       dockFloatingInset: scale.dockFloatingInset,
       safeBottom: safeBottom,
@@ -228,7 +251,7 @@ class _VlDockSheetState extends State<VlDockSheet>
   void _onNavMotionChanged() {
     final m = _navMotion.value;
     final active = m.pressed || m.dragging;
-    final nextScale = active ? 1.03 : 1.0;
+    final nextScale = active ? 1.02 : 1.0;
     if ((_navScaleSpring.target - nextScale).abs() > 1e-4) {
       _navScaleSpring.springTo(
         nextScale,
@@ -460,7 +483,7 @@ class _VlDockSheetState extends State<VlDockSheet>
         const outerBorderW = VlDockSheet._outerBorderWidth;
         final dockedInsetX = VlDockSheet._dockedInsetXForWidth(hostW);
         final dockedBottomOffset = VlDockSheet._dockedBottomOffset(
-          isIOS: isIOS,
+          platform: platform,
           dockedInsetX: dockedInsetX,
           dockFloatingInset: scale.dockFloatingInset,
           safeBottom: safeBottom,
@@ -904,18 +927,21 @@ class _VlDockSheetState extends State<VlDockSheet>
                         ),
                       ),
                       Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.vertical(
-                            bottom: Radius.circular(
-                              isExpandedBottomRounded
-                                  ? bottomRadius
-                                  : math.max(0.0, bottomRadius - outerBorderW),
-                            ),
-                          ),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                            ClipRect(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          clipBehavior: Clip.none,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.vertical(
+                                bottom: Radius.circular(
+                                  isExpandedBottomRounded
+                                      ? bottomRadius
+                                      : math.max(
+                                          0.0,
+                                          bottomRadius - outerBorderW,
+                                        ),
+                                ),
+                              ),
                               child: ExcludeFocus(
                                 excluding: morphFactor < 0.05,
                                 child: IgnorePointer(
@@ -1014,7 +1040,6 @@ class _VlDockSheetState extends State<VlDockSheet>
                           ],
                         ),
                       ),
-                    ),
                   ],
                 ),
                 if (isExpandedBottomRounded)

@@ -7,9 +7,14 @@ import 'package:flutter/scheduler.dart'
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
-import '../icons/vl_icon.dart';
 import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
-import '../theme/motion.dart';
+import '../navigation/vl_expandable_header.dart'
+    show
+        VlCollapsibleMobileBar,
+        VlExpandableHeaderBodyShift,
+        VlExpandableHeaderController,
+        VlExpandableHeaderScrollObserver;
+import '../navigation/vl_navigation_widgets.dart' show VlTitleToggleButton;
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
 
@@ -27,6 +32,7 @@ class VlPushPage extends StatefulWidget {
     this.cornerRadius = 0.0,
     this.backProgress,
     this.progressNotifier,
+    this.parallaxProgress,
     this.trailing,
     required this.child,
   });
@@ -51,6 +57,11 @@ class VlPushPage extends StatefulWidget {
   /// widget rebuilds.
   final ValueNotifier<double>? progressNotifier;
 
+  /// Optional visibility progress (`0..1`) of a higher-level [VlPushPage]
+  /// stacked above this page. Shifts this page leftward by `0.5x` width in
+  /// lockstep with the incoming tertiary page.
+  final ValueListenable<double>? parallaxProgress;
+
   final Widget? trailing;
   final Widget child;
 
@@ -61,6 +72,8 @@ class VlPushPage extends StatefulWidget {
 class _VlPushPageState extends State<VlPushPage>
     with SingleTickerProviderStateMixin {
   final ValueNotifier<double> _x = ValueNotifier<double>(1000.0);
+  final VlExpandableHeaderController _headerCtrl =
+      VlExpandableHeaderController();
   late final Ticker _ticker;
   VlSheetSpring? _spring;
   double _now = 0.0;
@@ -251,6 +264,7 @@ class _VlPushPageState extends State<VlPushPage>
         final wasHidden = !_mountedPage;
         _mountedPage = true;
         _hasXInit = true;
+        _headerCtrl.reset();
         if (wasHidden) {
           _x.value = _lastW;
         }
@@ -274,6 +288,7 @@ class _VlPushPageState extends State<VlPushPage>
     widget.backProgress?.removeListener(_onBackProgress);
     _x.removeListener(_syncProgress);
     _ticker.dispose();
+    _headerCtrl.dispose();
     _x.dispose();
     super.dispose();
   }
@@ -292,10 +307,8 @@ class _VlPushPageState extends State<VlPushPage>
         widget.open && !_closing && (!isAndroid || widget.backProgress == null);
     final imeBottom = media.viewInsets.bottom;
     final safeTop = math.max(media.padding.top, media.viewPadding.top);
-    final safeLeft = media.padding.left;
-    final safeRight = media.padding.right;
     final btnSize = scale.rowHeight;
-    final barH = scale.rowHeight + scale.panePad * 2 + safeTop;
+    final collapsedBarH = scale.rowHeight + scale.panePad * 2 + safeTop;
     final cornerR = widget.cornerRadius.clamp(0.0, 200.0);
 
     return Positioned.fill(
@@ -328,56 +341,43 @@ class _VlPushPageState extends State<VlPushPage>
           final pageBody = RepaintBoundary(
             child: ColoredBox(
               color: t.bgBase,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Container(
-                    height: barH,
-                    padding: EdgeInsets.only(
-                      top: safeTop,
-                      left: scale.panePad + safeLeft,
-                      right: scale.panePad + safeRight,
-                    ),
-                    decoration: BoxDecoration(
-                      color: t.bgBase,
-                      border: Border(
-                        bottom: BorderSide(color: t.dividerHairline),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        _PushPageBackButton(
-                          key: const ValueKey('vl-push-page-back-btn'),
-                          size: btnSize,
-                          onTap: () {
-                            _dismissKeyboard();
-                            widget.onClose();
-                          },
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            _cachedTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: t.textPrimary,
-                              fontSize: scale.fontLg,
-                              fontWeight: FontWeight.w700,
-                            ),
+                  Positioned.fill(
+                    top: collapsedBarH,
+                    child: ClipRect(
+                      child: VlExpandableHeaderBodyShift(
+                        controller: _headerCtrl,
+                        child: VlExpandableHeaderScrollObserver(
+                          controller: _headerCtrl,
+                          child: Padding(
+                            padding: EdgeInsets.only(bottom: imeBottom),
+                            child: _cachedChild,
                           ),
                         ),
-                        if (_cachedTrailing != null) ...[
-                          const SizedBox(width: 8),
-                          _cachedTrailing!,
-                        ],
-                      ],
+                      ),
                     ),
                   ),
-                  Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.only(bottom: imeBottom),
-                      child: _cachedChild,
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: VlCollapsibleMobileBar(
+                      title: _cachedTitle,
+                      controller: _headerCtrl,
+                      safeTop: safeTop,
+                      leading: VlTitleToggleButton(
+                        key: const ValueKey('vl-push-page-back-btn'),
+                        icon: 'chevron-left',
+                        size: btnSize,
+                        iconSize: 18.0,
+                        onTap: () {
+                          _dismissKeyboard();
+                          widget.onClose();
+                        },
+                      ),
+                      trailing: _cachedTrailing,
                     ),
                   ),
                 ],
@@ -385,11 +385,18 @@ class _VlPushPageState extends State<VlPushPage>
             ),
           );
 
+          final animation = widget.parallaxProgress == null
+              ? _x
+              : Listenable.merge([_x, widget.parallaxProgress!]);
+
           return AnimatedBuilder(
-            animation: _x,
+            animation: animation,
             builder: (context, child) {
               final curX = _x.value.clamp(0.0, w);
               final visibility = (1.0 - curX / w).clamp(0.0, 1.0);
+              final nextP =
+                  widget.parallaxProgress?.value.clamp(0.0, 1.0) ?? 0.0;
+              final parallaxOffset = -w * 0.5 * nextP;
               final isSliding = curX > 0.5;
               final hasRadius = cornerR > 0.5;
 
@@ -411,10 +418,10 @@ class _VlPushPageState extends State<VlPushPage>
                     boxShadow: [
                       BoxShadow(
                         color: Colors.black.withValues(
-                          alpha: 0.28 * visibility,
+                          alpha: 0.12 * visibility,
                         ),
-                        blurRadius: 24,
-                        offset: const Offset(-4, 0),
+                        blurRadius: 16,
+                        offset: const Offset(-3, 0),
                       ),
                     ],
                   ),
@@ -422,137 +429,92 @@ class _VlPushPageState extends State<VlPushPage>
                 );
               }
 
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      ignoring: !widget.open || _closing,
-                      child: ColoredBox(
-                        color: Colors.black.withValues(
-                          alpha: 0.36 * visibility,
+              return ClipRect(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        ignoring: !widget.open || _closing,
+                        child: ColoredBox(
+                          color: Colors.black.withValues(
+                            alpha: 0.14 * visibility,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  Transform.translate(
-                    offset: Offset(curX, 0),
-                    child: VlGestureIgnoreZone(
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          surface,
-                          if (enableEdgeSwipe)
-                            Positioned(
-                              top: 0,
-                              bottom: 0,
-                              left: 0,
-                              width: 28,
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.translucent,
-                                onHorizontalDragStart: (d) {
-                                  if (_backDriving) return;
-                                  _stopSpring();
-                                  _dragging = true;
-                                  _dragStartGlobalX = d.globalPosition.dx;
-                                  _dragStartX = _x.value;
-                                },
-                                onHorizontalDragUpdate: (d) {
-                                  if (!_dragging || _backDriving) return;
-                                  final dx =
-                                      d.globalPosition.dx - _dragStartGlobalX;
-                                  _x.value = (_dragStartX + dx).clamp(0.0, w);
-                                },
-                                onHorizontalDragEnd: (d) {
-                                  if (!_dragging) return;
-                                  _dragging = false;
-                                  if (_backDriving) return;
-                                  final vx = d.primaryVelocity ?? 0.0;
-                                  final projected =
-                                      _x.value + vx * vlSheetProjectionTime;
-                                  if (projected > w * 0.36 || vx > 450.0) {
-                                    _dismissKeyboard();
-                                    _settleX(w, velocity: vx, closing: true);
-                                    widget.onClose();
-                                  } else {
-                                    _settleX(0.0, velocity: vx, closing: false);
-                                  }
-                                },
-                                onHorizontalDragCancel: () {
-                                  if (!_dragging) return;
-                                  _dragging = false;
-                                  if (_backDriving) return;
-                                  if (_x.value > w * 0.5) {
-                                    _dismissKeyboard();
-                                    _settleX(w, closing: true);
-                                    widget.onClose();
-                                  } else {
-                                    _settleX(0.0, closing: false);
-                                  }
-                                },
+                    Transform.translate(
+                      offset: Offset(curX + parallaxOffset, 0),
+                      child: VlGestureIgnoreZone(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            surface,
+                            if (enableEdgeSwipe)
+                              Positioned(
+                                top: 0,
+                                bottom: 0,
+                                left: 0,
+                                width: 28,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.translucent,
+                                  onHorizontalDragStart: (d) {
+                                    if (_backDriving) return;
+                                    _stopSpring();
+                                    _dragging = true;
+                                    _dragStartGlobalX = d.globalPosition.dx;
+                                    _dragStartX = _x.value;
+                                  },
+                                  onHorizontalDragUpdate: (d) {
+                                    if (!_dragging || _backDriving) return;
+                                    final dx =
+                                        d.globalPosition.dx - _dragStartGlobalX;
+                                    _x.value = (_dragStartX + dx).clamp(0.0, w);
+                                  },
+                                  onHorizontalDragEnd: (d) {
+                                    if (!_dragging) return;
+                                    _dragging = false;
+                                    if (_backDriving) return;
+                                    final vx = d.primaryVelocity ?? 0.0;
+                                    final projected =
+                                        _x.value + vx * vlSheetProjectionTime;
+                                    if (projected > w * 0.36 || vx > 450.0) {
+                                      _dismissKeyboard();
+                                      _settleX(w, velocity: vx, closing: true);
+                                      widget.onClose();
+                                    } else {
+                                      _settleX(
+                                        0.0,
+                                        velocity: vx,
+                                        closing: false,
+                                      );
+                                    }
+                                  },
+                                  onHorizontalDragCancel: () {
+                                    if (!_dragging) return;
+                                    _dragging = false;
+                                    if (_backDriving) return;
+                                    if (_x.value > w * 0.5) {
+                                      _dismissKeyboard();
+                                      _settleX(w, closing: true);
+                                      widget.onClose();
+                                    } else {
+                                      _settleX(0.0, closing: false);
+                                    }
+                                  },
+                                ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               );
             },
             child: pageBody,
           );
         },
-      ),
-    );
-  }
-}
-
-class _PushPageBackButton extends StatefulWidget {
-  const _PushPageBackButton({
-    super.key,
-    required this.size,
-    required this.onTap,
-  });
-
-  final double size;
-  final VoidCallback onTap;
-
-  @override
-  State<_PushPageBackButton> createState() => _PushPageBackButtonState();
-}
-
-class _PushPageBackButtonState extends State<_PushPageBackButton> {
-  bool _hover = false;
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.vl;
-    final bg = _pressed
-        ? t.bgChip
-        : (_hover ? t.bgHover : t.bgElevated);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() {
-        _hover = false;
-        _pressed = false;
-      }),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTapCancel: () => setState(() => _pressed = false),
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: VlMotion.fast,
-          curve: VlMotion.standard,
-          width: widget.size,
-          height: widget.size,
-          color: bg,
-          alignment: Alignment.center,
-          child: VlIcon('chevron-left', size: 18, color: t.textPrimary),
-        ),
       ),
     );
   }

@@ -7,6 +7,8 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
 import '../icons/vl_icon.dart';
+import '../navigation/vl_expandable_header.dart'
+    show VlExpandableHeaderBodyShift, VlExpandableHeaderController;
 import '../primitives/vl_shape.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
@@ -1692,14 +1694,10 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                     final bp = widget.backProgress?.value ?? 0.0;
                     final p = (_progress.value * (1.0 - bp)).clamp(0.0, 1.0);
                     final shift = drawerW * p * (isLeft ? 1 : -1);
-                    // Ease the corner radius toward zero with a quadratic
-                    // response: 50% gesture progress only changes 25% of the
-                    // radius, while both endpoints remain exact. Do not tween
-                    // from zero on the first opening frame: the first visible
-                    // frame must already use the device radius.
+                    // Keep the pushed surface clipped to the constant device
+                    // corner radius whenever the drawer is visible.
                     final cornerR = p > 0.002
-                        ? widget.contentCornerRadius.clamp(0.0, 200.0) *
-                              (1.0 - p * p)
+                        ? widget.contentCornerRadius.clamp(0.0, 200.0)
                         : 0.0;
                     final hasRoundedEdge = cornerR > 0.5;
                     return Stack(
@@ -2296,6 +2294,7 @@ class VlWorkbenchShell extends StatelessWidget {
     this.mobileDock,
     this.mobileOverlay,
     this.mobileOverlayProgress,
+    this.mobileHeaderController,
   });
 
   final bool isMobile;
@@ -2323,12 +2322,16 @@ class VlWorkbenchShell extends StatelessWidget {
   final Widget? mobileDock;
   final Widget? mobileOverlay;
   final ValueListenable<double>? mobileOverlayProgress;
+  final VlExpandableHeaderController? mobileHeaderController;
 
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
 
     if (isMobile) {
+      final scale = context.vlScale;
+      final safeTop = MediaQuery.paddingOf(context).top;
+      final collapsedBarH = scale.rowHeight + scale.panePad * 2 + safeTop;
       return VlPushDrawer(
         open: mobileDrawerOpen,
         disabled: mobileDrawerDisabled,
@@ -2343,13 +2346,25 @@ class VlWorkbenchShell extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ?titlebar,
-                  Expanded(child: center),
-                ],
-              ),
+              if (mobileHeaderController != null && titlebar != null) ...[
+                Positioned.fill(
+                  top: collapsedBarH,
+                  child: ClipRect(
+                    child: VlExpandableHeaderBodyShift(
+                      controller: mobileHeaderController!,
+                      child: center,
+                    ),
+                  ),
+                ),
+                Positioned(top: 0, left: 0, right: 0, child: titlebar!),
+              ] else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ?titlebar,
+                    Expanded(child: center),
+                  ],
+                ),
               ?mobileDock,
             ],
           ),

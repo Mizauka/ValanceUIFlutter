@@ -13,6 +13,12 @@ import '../primitives/vl_icon_button.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 
+/// Shared stage height above the footer across `VlCalendar` (days & months)
+/// and `VlTimePicker` (clock dial & manual input) so switching tabs or views
+/// inside `VlDateTimePicker` keeps the dialog height completely stationary.
+const double _kCalendarBodyHeight = 310.0;
+const double _kPickerStageHeight = 356.0;
+
 class VlCalendar extends StatefulWidget {
   const VlCalendar({
     super.key,
@@ -58,6 +64,8 @@ class _VlCalendarState extends State<VlCalendar> {
   late int _year;
   late int _month;
   bool _pickingMonths = false;
+  int _monthDirection = 1;
+  int _yearDirection = 1;
 
   @override
   void initState() {
@@ -80,8 +88,16 @@ class _VlCalendarState extends State<VlCalendar> {
   void _shiftMonth(int delta) {
     final d = DateTime(_year, _month + delta, 1);
     setState(() {
+      _monthDirection = delta >= 0 ? 1 : -1;
       _year = d.year;
       _month = d.month;
+    });
+  }
+
+  void _shiftYear(int delta) {
+    setState(() {
+      _yearDirection = delta >= 0 ? 1 : -1;
+      _year += delta;
     });
   }
 
@@ -102,111 +118,135 @@ class _VlCalendarState extends State<VlCalendar> {
         : (firstOfMonth.weekday % 7);
 
     final body = _pickingMonths
-        ? GridView.builder(
+        ? SizedBox(
             key: const ValueKey('cal-months'),
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              mainAxisSpacing: 6,
-              crossAxisSpacing: 6,
-              mainAxisExtent: 36,
+            height: _kCalendarBodyHeight,
+            child: _CalendarPageSwitcher(
+              pageKey: ValueKey('cal-months-$_year'),
+              direction: _yearDirection,
+              child: SizedBox(
+                height: _kCalendarBodyHeight,
+                child: Center(
+                  child: GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: EdgeInsets.zero,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          mainAxisSpacing: 14,
+                          crossAxisSpacing: 10,
+                          mainAxisExtent: 58,
+                        ),
+                    itemCount: 12,
+                    itemBuilder: (_, idx) {
+                      final m = idx + 1;
+                      final active = m == _month;
+                      final label = idx < months.length ? months[idx] : '$m月';
+                      return _CalendarMonthButton(
+                        label: label,
+                        active: active,
+                        onTap: () => setState(() {
+                          _month = m;
+                          _pickingMonths = false;
+                        }),
+                      );
+                    },
+                  ),
+                ),
+              ),
             ),
-            itemCount: 12,
-            itemBuilder: (_, idx) {
-              final m = idx + 1;
-              final active = m == _month;
-              final label = idx < months.length ? months[idx] : '$m月';
-              return _CalendarMonthButton(
-                label: label,
-                active: active,
-                onTap: () => setState(() {
-                  _month = m;
-                  _pickingMonths = false;
-                }),
-              );
-            },
           )
-        : Column(
+        : SizedBox(
             key: const ValueKey('cal-days'),
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Row(
-                  children: [
-                    for (final w in weekdays)
-                      Expanded(
-                        child: SizedBox(
-                          height: 22,
-                          child: Center(
-                            child: Text(
-                              w,
-                              style: TextStyle(
-                                color: t.textMuted,
-                                fontSize: scale.fontXs,
-                                fontWeight: FontWeight.w700,
+            height: _kCalendarBodyHeight,
+            child: _CalendarPageSwitcher(
+              pageKey: ValueKey('cal-days-$_year-$_month'),
+              direction: _monthDirection,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Row(
+                      children: [
+                        for (final w in weekdays)
+                          Expanded(
+                            child: SizedBox(
+                              height: 28,
+                              child: Center(
+                                child: Text(
+                                  w,
+                                  style: TextStyle(
+                                    color: t.textMuted,
+                                    fontSize: scale.fontSm,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  for (var row = 0; row < 6; row++) ...[
+                    if (row > 0) const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        for (var col = 0; col < 7; col++)
+                          Expanded(
+                            child: Center(
+                              child: () {
+                                final idx = row * 7 + col;
+                                final d = DateTime(
+                                  _year,
+                                  _month,
+                                  idx - leadOffset + 1,
+                                );
+                                final inMonth = d.month == _month;
+                                final isSelected =
+                                    widget.selectedDate != null &&
+                                    d.year == widget.selectedDate!.year &&
+                                    d.month == widget.selectedDate!.month &&
+                                    d.day == widget.selectedDate!.day;
+                                final isToday =
+                                    d.year == now.year &&
+                                    d.month == now.month &&
+                                    d.day == now.day;
+                                return _CalendarDayCell(
+                                  day: d.day,
+                                  inMonth: inMonth,
+                                  isSelected: isSelected,
+                                  isToday: isToday,
+                                  onTap: () {
+                                    if (!inMonth) {
+                                      final nextIdx = d.year * 12 + d.month;
+                                      final currIdx = _year * 12 + _month;
+                                      setState(() {
+                                        _monthDirection =
+                                            nextIdx >= currIdx ? 1 : -1;
+                                        _year = d.year;
+                                        _month = d.month;
+                                      });
+                                    }
+                                    widget.onSelectDate(d);
+                                  },
+                                );
+                              }(),
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
-                ),
+                ],
               ),
-              const SizedBox(height: 6),
-              for (var row = 0; row < 6; row++) ...[
-                if (row > 0) const SizedBox(height: 2),
-                Row(
-                  children: [
-                    for (var col = 0; col < 7; col++)
-                      Expanded(
-                        child: Center(
-                          child: () {
-                            final idx = row * 7 + col;
-                            final d = DateTime(
-                              _year,
-                              _month,
-                              idx - leadOffset + 1,
-                            );
-                            final inMonth = d.month == _month;
-                            final isSelected =
-                                widget.selectedDate != null &&
-                                d.year == widget.selectedDate!.year &&
-                                d.month == widget.selectedDate!.month &&
-                                d.day == widget.selectedDate!.day;
-                            final isToday =
-                                d.year == now.year &&
-                                d.month == now.month &&
-                                d.day == now.day;
-                            return _CalendarDayCell(
-                              day: d.day,
-                              inMonth: inMonth,
-                              isSelected: isSelected,
-                              isToday: isToday,
-                              onTap: () {
-                                if (!inMonth) {
-                                  setState(() {
-                                    _year = d.year;
-                                    _month = d.month;
-                                  });
-                                }
-                                widget.onSelectDate(d);
-                              },
-                            );
-                          }(),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ],
+            ),
           );
 
     return Container(
-      width: widget.embedded ? double.infinity : 312,
-      padding: const EdgeInsets.all(12),
+      width: widget.embedded ? double.infinity : 420,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       decoration: BoxDecoration(
         color: t.bgElevated,
         border: widget.embedded ? null : Border.all(color: t.dividerStrong),
@@ -219,69 +259,60 @@ class _VlCalendarState extends State<VlCalendar> {
             children: [
               _CircleNavBtn(
                 icon: 'chevron-left',
-                size: 12,
-                onTap: () => setState(() => _year--),
+                size: 16,
+                onTap: () =>
+                    _pickingMonths ? _shiftYear(-1) : _shiftMonth(-1),
               ),
-              if (!_pickingMonths) ...[
-                const SizedBox(width: 4),
-                _CircleNavBtn(
-                  icon: 'arrow-left',
-                  size: 11,
-                  onTap: () => _shiftMonth(-1),
-                ),
-              ],
-              const SizedBox(width: 4),
+              const SizedBox(width: 8),
               Expanded(
                 child: _CalendarTitlePill(
                   label: '$_year年 ${_month.toString().padLeft(2, '0')}月',
+                  expanded: _pickingMonths,
                   onTap: () => setState(() => _pickingMonths = !_pickingMonths),
                 ),
               ),
-              const SizedBox(width: 4),
-              if (!_pickingMonths) ...[
-                _CircleNavBtn(
-                  icon: 'arrow-right',
-                  size: 11,
-                  onTap: () => _shiftMonth(1),
-                ),
-                const SizedBox(width: 4),
-              ],
+              const SizedBox(width: 8),
               _CircleNavBtn(
                 icon: 'chevron-right',
-                size: 12,
-                onTap: () => setState(() => _year++),
+                size: 16,
+                onTap: () => _pickingMonths ? _shiftYear(1) : _shiftMonth(1),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           VlTransitionSwitcher(
             activeKey: _pickingMonths ? 'months' : 'days',
             preset: VlTransitionPreset.panelFade,
             child: body,
           ),
           if (widget.showToday) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Container(
-              padding: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.only(top: 10),
               decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: t.dividerHairline)),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    widget.selectedDate != null
-                        ? _formatDate(widget.selectedDate!)
-                        : '未选择',
-                    style: TextStyle(
-                      color: t.textMuted,
-                      fontSize: scale.fontXs,
-                      fontFamily: 'Consolas',
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  Flexible(
+                    child: Text(
+                      widget.selectedDate != null
+                          ? _formatDate(widget.selectedDate!)
+                          : '未选择',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: t.textMuted,
+                        fontSize: scale.fontMd,
+                        fontFamily: 'Consolas',
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   VlButton(
-                    size: VlButtonSize.xs,
+                    size: VlButtonSize.md,
                     variant: VlButtonVariant.secondary,
                     shape: VlButtonShape.morph,
                     onPressed: () {
@@ -302,6 +333,50 @@ class _VlCalendarState extends State<VlCalendar> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _CalendarPageSwitcher extends StatelessWidget {
+  const _CalendarPageSwitcher({
+    required this.pageKey,
+    required this.direction,
+    required this.child,
+  });
+
+  final ValueKey<String> pageKey;
+  final int direction;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final dir = direction >= 0 ? 1.0 : -1.0;
+    return ClipRect(
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 240),
+        reverseDuration: const Duration(milliseconds: 200),
+        switchInCurve: VlMotion.decel,
+        switchOutCurve: VlMotion.exit,
+        layoutBuilder: (currentChild, previousChildren) => Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            ...previousChildren,
+            ?currentChild,
+          ],
+        ),
+        transitionBuilder: (child, animation) {
+          final isIncoming = child.key == pageKey;
+          final beginX = isIncoming ? dir * 0.22 : -dir * 0.22;
+          return SlideTransition(
+            position: Tween<Offset>(
+              begin: Offset(beginX, 0),
+              end: Offset.zero,
+            ).animate(animation),
+            child: FadeTransition(opacity: animation, child: child),
+          );
+        },
+        child: KeyedSubtree(key: pageKey, child: child),
       ),
     );
   }
@@ -338,8 +413,8 @@ class _CircleNavBtnState extends State<_CircleNavBtn> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
           curve: VlMotion.decel,
-          width: 26,
-          height: 26,
+          width: 36,
+          height: 36,
           decoration: BoxDecoration(
             color: _hover ? t.bgHover : t.bgChip,
             shape: BoxShape.circle,
@@ -357,9 +432,14 @@ class _CircleNavBtnState extends State<_CircleNavBtn> {
 }
 
 class _CalendarTitlePill extends StatefulWidget {
-  const _CalendarTitlePill({required this.label, required this.onTap});
+  const _CalendarTitlePill({
+    required this.label,
+    required this.expanded,
+    required this.onTap,
+  });
 
   final String label;
+  final bool expanded;
   final VoidCallback onTap;
 
   @override
@@ -383,27 +463,36 @@ class _CalendarTitlePillState extends State<_CalendarTitlePill> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
           curve: VlMotion.decel,
-          height: 26,
+          height: 36,
           decoration: ShapeDecoration(
             color: _hover ? t.bgHover : t.bgSurface,
             shape: const StadiumBorder(),
           ),
           alignment: Alignment.center,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                widget.label,
-                style: TextStyle(
-                  color: t.textPrimary,
-                  fontSize: scale.fontSm,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.label,
+                  style: TextStyle(
+                    color: t.textPrimary,
+                    fontSize: scale.fontBase,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 4),
-              VlIcon('chevron-down', size: 11, color: t.textMuted),
-            ],
+                const SizedBox(width: 6),
+                AnimatedRotation(
+                  turns: widget.expanded ? 0.5 : 0.0,
+                  duration: const Duration(milliseconds: 200),
+                  curve: VlMotion.decel,
+                  child: VlIcon('chevron-down', size: 14, color: t.textMuted),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -471,11 +560,11 @@ class _CalendarDayCellState extends State<_CalendarDayCell> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
             curve: VlMotion.decel,
-            width: 34,
-            height: 34,
+            width: 42,
+            height: 42,
             decoration: BoxDecoration(
               color: bg,
-              borderRadius: BorderRadius.circular(round ? 17.0 : 0.0),
+              borderRadius: BorderRadius.circular(round ? 21.0 : 0.0),
               border: border,
             ),
             alignment: Alignment.center,
@@ -483,7 +572,7 @@ class _CalendarDayCellState extends State<_CalendarDayCell> {
               '${widget.day}',
               style: TextStyle(
                 color: !widget.inMonth && !widget.isSelected ? t.textMuted : fg,
-                fontSize: scale.fontSm,
+                fontSize: scale.fontBase,
                 fontWeight: widget.isSelected || widget.isToday
                     ? FontWeight.w800
                     : FontWeight.w600,
@@ -497,7 +586,7 @@ class _CalendarDayCellState extends State<_CalendarDayCell> {
   }
 }
 
-class _CalendarMonthButton extends StatelessWidget {
+class _CalendarMonthButton extends StatefulWidget {
   const _CalendarMonthButton({
     required this.label,
     required this.active,
@@ -509,29 +598,45 @@ class _CalendarMonthButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_CalendarMonthButton> createState() => _CalendarMonthButtonState();
+}
+
+class _CalendarMonthButtonState extends State<_CalendarMonthButton> {
+  bool _hover = false;
+
+  @override
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: VlMotion.fast,
-        curve: VlMotion.decel,
-        decoration: ShapeDecoration(
-          color: active ? t.primary.base : t.bgSurface,
-          shape: StadiumBorder(
-            side: BorderSide(
-              color: active ? t.primary.base : t.dividerHairline,
+    final bg = widget.active
+        ? t.primary.base
+        : (_hover ? t.bgHover : t.bgSurface);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: VlMotion.fast,
+          curve: VlMotion.decel,
+          decoration: ShapeDecoration(
+            color: bg,
+            shape: StadiumBorder(
+              side: BorderSide(
+                color: widget.active ? t.primary.base : t.dividerHairline,
+              ),
             ),
           ),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: TextStyle(
-            color: active ? t.primary.ink : t.textPrimary,
-            fontSize: scale.fontSm,
-            fontWeight: FontWeight.w700,
+          alignment: Alignment.center,
+          child: Text(
+            widget.label,
+            style: TextStyle(
+              color: widget.active ? t.primary.ink : t.textPrimary,
+              fontSize: scale.fontBase,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ),
@@ -561,10 +666,10 @@ class VlTimePicker extends StatefulWidget {
 
 class _VlTimePickerState extends State<VlTimePicker>
     with SingleTickerProviderStateMixin {
-  static const double _dialSize = 220.0;
-  static const double _center = 110.0;
-  static const double _outerR = 84.0;
-  static const double _innerR = 54.0;
+  static const double _dialSize = 276.0;
+  static const double _center = 138.0;
+  static const double _outerR = 106.0;
+  static const double _innerR = 68.0;
 
   final GlobalKey _dialKey = GlobalKey();
   bool _pickingHour = true;
@@ -724,8 +829,8 @@ class _VlTimePickerState extends State<VlTimePicker>
     final scale = context.vlScale;
 
     return Container(
-      width: widget.embedded ? double.infinity : 288,
-      padding: const EdgeInsets.all(12),
+      width: widget.embedded ? double.infinity : 420,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       decoration: BoxDecoration(
         color: t.bgElevated,
         border: widget.embedded ? null : Border.all(color: t.dividerStrong),
@@ -745,13 +850,13 @@ class _VlTimePickerState extends State<VlTimePicker>
                     onTap: () => _setMode(true),
                   ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Text(
                       ':',
                       style: TextStyle(
                         color: t.textMuted,
                         fontWeight: FontWeight.w800,
-                        fontSize: 20,
+                        fontSize: 24,
                       ),
                     ),
                   ),
@@ -763,7 +868,10 @@ class _VlTimePickerState extends State<VlTimePicker>
                 ],
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 5,
+                ),
                 decoration: ShapeDecoration(
                   color: t.bgSurface,
                   shape: StadiumBorder(
@@ -774,127 +882,122 @@ class _VlTimePickerState extends State<VlTimePicker>
                   '24H',
                   style: TextStyle(
                     color: t.textMuted,
-                    fontSize: scale.fontXs,
+                    fontSize: scale.fontSm,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          VlTransitionSwitcher(
-            activeKey: _manualInput ? 'manual' : 'dial',
-            preset: VlTransitionPreset.panelFade,
-            child: _manualInput
-                ? Padding(
-                    key: const ValueKey('manual'),
-                    padding: const EdgeInsets.symmetric(vertical: 28),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        _ManualNumBox(
-                          controller: _hourCtrl,
-                          label: '时',
-                          onSubmitted: _applyManual,
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(
-                            left: 8,
-                            right: 8,
-                            top: 16,
-                          ),
-                          child: Text(
-                            ':',
-                            style: TextStyle(
-                              color: t.textMuted,
-                              fontSize: 20,
-                              fontWeight: FontWeight.w800,
+          SizedBox(
+            height: _kPickerStageHeight - 48.0,
+            child: Center(
+              child: VlTransitionSwitcher(
+                activeKey: _manualInput ? 'manual' : 'dial',
+                preset: VlTransitionPreset.panelFade,
+                child: _manualInput
+                    ? Center(
+                        key: const ValueKey('manual'),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            _ManualNumBox(
+                              controller: _hourCtrl,
+                              label: '时',
+                              onSubmitted: _applyManual,
                             ),
-                          ),
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                left: 10,
+                                right: 10,
+                                top: 18,
+                              ),
+                              child: Text(
+                                ':',
+                                style: TextStyle(
+                                  color: t.textMuted,
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            _ManualNumBox(
+                              controller: _minCtrl,
+                              label: '分',
+                              onSubmitted: _applyManual,
+                            ),
+                          ],
                         ),
-                        _ManualNumBox(
-                          controller: _minCtrl,
-                          label: '分',
-                          onSubmitted: _applyManual,
-                        ),
-                      ],
-                    ),
-                  )
-                : Center(
-                    key: const ValueKey('dial'),
-                    child: VlGestureIgnoreZone(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTapDown: (d) {
-                          _dragging = true;
-                          _updateFromGlobalPointer(d.globalPosition);
-                        },
-                        onTapUp: (_) {
-                          _dragging = false;
-                          if (_pickingHour) {
-                            _setMode(false);
-                          }
-                        },
-                        onPanStart: (d) {
-                          _dragging = true;
-                          _updateFromGlobalPointer(d.globalPosition);
-                        },
-                        onPanUpdate: (d) =>
-                            _updateFromGlobalPointer(d.globalPosition),
-                        onPanEnd: (_) {
-                          _dragging = false;
-                          if (_pickingHour) {
-                            _setMode(false);
-                          }
-                        },
-                        onPanCancel: () => _dragging = false,
-                        child: SizedBox(
-                          key: _dialKey,
-                          width: _dialSize,
-                          height: _dialSize,
-                          child: CustomPaint(
-                            painter: _ClockDialPainter(
-                              tokens: t,
-                              pickingHour: _pickingHour,
-                              hour: widget.hour,
-                              minute: widget.minute,
-                              handAngleDeg: _handAngle,
-                              handRadius: _handRadius,
+                      )
+                    : Center(
+                        key: const ValueKey('dial'),
+                        child: VlGestureIgnoreZone(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapDown: (d) {
+                              _dragging = true;
+                              _updateFromGlobalPointer(d.globalPosition);
+                            },
+                            onTapUp: (_) {
+                              _dragging = false;
+                              if (_pickingHour) {
+                                _setMode(false);
+                              }
+                            },
+                            onPanStart: (d) {
+                              _dragging = true;
+                              _updateFromGlobalPointer(d.globalPosition);
+                            },
+                            onPanUpdate: (d) =>
+                                _updateFromGlobalPointer(d.globalPosition),
+                            onPanEnd: (_) {
+                              _dragging = false;
+                              if (_pickingHour) {
+                                _setMode(false);
+                              }
+                            },
+                            onPanCancel: () => _dragging = false,
+                            child: SizedBox(
+                              key: _dialKey,
+                              width: _dialSize,
+                              height: _dialSize,
+                              child: CustomPaint(
+                                painter: _ClockDialPainter(
+                                  tokens: t,
+                                  pickingHour: _pickingHour,
+                                  hour: widget.hour,
+                                  minute: widget.minute,
+                                  handAngleDeg: _handAngle,
+                                  handRadius: _handRadius,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
+              ),
+            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Container(
-            padding: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.only(top: 10),
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: t.dividerHairline)),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(() => _manualInput = !_manualInput),
-                  child: Container(
-                    width: 28,
-                    height: 28,
-                    color: t.bgChip,
-                    alignment: Alignment.center,
-                    child: VlIcon(
-                      _manualInput ? 'clock' : 'type',
-                      size: 13,
-                      color: t.textSecondary,
-                    ),
-                  ),
+                VlIconButton(
+                  icon: _manualInput ? 'clock' : 'type',
+                  size: VlIconButtonSize.md,
+                  tone: VlIconButtonTone.neutral,
+                  morphOnHover: true,
+                  onPressed: () => setState(() => _manualInput = !_manualInput),
                 ),
                 VlButton(
-                  size: VlButtonSize.xs,
+                  size: VlButtonSize.md,
                   variant: VlButtonVariant.neutral,
-                  shape: VlButtonShape.rect,
+                  shape: VlButtonShape.morph,
                   onPressed: () {
                     final now = DateTime.now();
                     widget.onChanged(now.hour, now.minute);
@@ -930,8 +1033,8 @@ class _TimeDigitBox extends StatelessWidget {
       child: AnimatedContainer(
         duration: VlMotion.fast,
         curve: VlMotion.decel,
-        width: 52,
-        height: 40,
+        width: 64,
+        height: 48,
         decoration: BoxDecoration(
           color: active ? t.primary.soft : t.bgChip,
           border: Border.all(
@@ -944,7 +1047,7 @@ class _TimeDigitBox extends StatelessWidget {
           text,
           style: TextStyle(
             color: active ? t.primary.text : t.textPrimary,
-            fontSize: 20,
+            fontSize: 24,
             fontWeight: FontWeight.w800,
             fontFamily: 'Consolas',
             fontFeatures: const [FontFeature.tabularFigures()],
@@ -977,14 +1080,14 @@ class _ManualNumBox extends StatelessWidget {
           label,
           style: TextStyle(
             color: t.textMuted,
-            fontSize: scale.fontXs,
+            fontSize: scale.fontSm,
             fontWeight: FontWeight.w700,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         SizedBox(
-          width: 68,
-          height: 42,
+          width: 80,
+          height: 48,
           child: TextField(
             controller: controller,
             keyboardType: TextInputType.number,
@@ -997,7 +1100,7 @@ class _ManualNumBox extends StatelessWidget {
             onSubmitted: (_) => onSubmitted(),
             style: TextStyle(
               color: t.textPrimary,
-              fontSize: 18,
+              fontSize: 22,
               fontWeight: FontWeight.w800,
               fontFamily: 'Consolas',
               fontFeatures: const [FontFeature.tabularFigures()],
@@ -1043,25 +1146,27 @@ class _ClockDialPainter extends CustomPainter {
   final double handAngleDeg;
   final double handRadius;
 
-  static const double _c = 110.0;
-  static const double _outerR = 84.0;
-  static const double _innerR = 54.0;
+  static const double _baseSize = 276.0;
+  static const double _c = 138.0;
+  static const double _faceR = 129.0;
+  static const double _outerR = 106.0;
+  static const double _innerR = 68.0;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = size.width / 220.0;
+    final scale = size.width / _baseSize;
     canvas.save();
     canvas.scale(scale, scale);
 
     // Outer face
     canvas.drawCircle(
       const Offset(_c, _c),
-      102,
+      _faceR,
       Paint()..color = tokens.bgActivity,
     );
     canvas.drawCircle(
       const Offset(_c, _c),
-      102,
+      _faceR,
       Paint()
         ..color = tokens.dividerHairline
         ..style = PaintingStyle.stroke
@@ -1090,16 +1195,16 @@ class _ClockDialPainter extends CustomPainter {
       tip,
       Paint()
         ..color = tokens.primary.base
-        ..strokeWidth = 2.0
+        ..strokeWidth = 2.4
         ..strokeCap = StrokeCap.round,
     );
-    canvas.drawCircle(tip, 16.0, Paint()..color = tokens.primary.base);
+    canvas.drawCircle(tip, 20.0, Paint()..color = tokens.primary.base);
     if (!pickingHour && minute % 5 != 0) {
-      canvas.drawCircle(tip, 2.8, Paint()..color = tokens.primary.ink);
+      canvas.drawCircle(tip, 3.2, Paint()..color = tokens.primary.ink);
     }
     canvas.drawCircle(
       const Offset(_c, _c),
-      4.0,
+      4.5,
       Paint()..color = tokens.primary.base,
     );
 
@@ -1111,7 +1216,7 @@ class _ClockDialPainter extends CustomPainter {
             color: selected
                 ? tokens.primary.ink
                 : (inner ? tokens.textMuted : tokens.textPrimary),
-            fontSize: inner ? 11.0 : 12.0,
+            fontSize: inner ? 13.0 : 14.5,
             fontWeight: FontWeight.w700,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
@@ -1168,6 +1273,189 @@ class _ClockDialPainter extends CustomPainter {
       oldDelegate.handRadius != handRadius;
 }
 
+/// Opens a standalone standard-width (460px) 24H time picker dialog sharing the
+/// exact chrome, button sizing, and non-bouncing scroll clamping of
+/// [VlDateTimePicker].
+Future<({int hour, int minute})?> showVlTimePickerDialog({
+  required BuildContext context,
+  required int initialHour,
+  required int initialMinute,
+  String title = '选择时间',
+  String? subtitle,
+  String cancelText = '取消',
+  String confirmText = '确定',
+  String nowText = '此刻',
+}) async {
+  var pickedHour = initialHour.clamp(0, 23);
+  var pickedMinute = initialMinute.clamp(0, 59);
+
+  return showGeneralDialog<({int hour, int minute})>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: title,
+    barrierColor: Colors.black.withValues(alpha: 0.42),
+    transitionDuration: VlMotion.medium,
+    transitionBuilder: vlDialogTransitionBuilder,
+    pageBuilder: (ctx, _, _) => VlPredictiveDialogHost(
+      enabled: true,
+      child: StatefulBuilder(
+        builder: (ctx, setS) {
+          final t = context.vl;
+          final scale = context.vlScale;
+          final viewInsets = MediaQuery.viewInsetsOf(ctx);
+          final safeInsets = MediaQuery.paddingOf(ctx);
+          final maxH = (MediaQuery.sizeOf(ctx).height -
+                  viewInsets.vertical -
+                  safeInsets.vertical -
+                  40)
+              .clamp(240.0, 860.0);
+          return Center(
+            child: Padding(
+              padding: viewInsets + const EdgeInsets.all(16),
+              child: Material(
+                color: Colors.transparent,
+                child: RepaintBoundary(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: 460,
+                      maxHeight: maxH,
+                    ),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: t.bgElevated,
+                        border: Border.all(
+                          color: t.dividerStrong,
+                          width: 1,
+                        ),
+                      ),
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(
+                          ctx,
+                        ).copyWith(overscroll: false),
+                        child: SingleChildScrollView(
+                          physics: const ClampingScrollPhysics(),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Container(height: 3, color: t.primary.base),
+                              Container(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  12,
+                                  12,
+                                  10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: t.bgSurface,
+                                  border: Border(
+                                    bottom: BorderSide(
+                                      color: t.dividerHairline,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            title,
+                                            style: TextStyle(
+                                              color: t.textPrimary,
+                                              fontSize: scale.fontLg,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          if (subtitle != null &&
+                                              subtitle.isNotEmpty) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              subtitle,
+                                              style: TextStyle(
+                                                color: t.primary.text,
+                                                fontSize: scale.fontSm,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    VlIconButton(
+                                      icon: 'close',
+                                      size: VlIconButtonSize.sm,
+                                      morphOnHover: true,
+                                      onPressed: () => Navigator.of(ctx).pop(),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              VlTimePicker(
+                                embedded: true,
+                                hour: pickedHour,
+                                minute: pickedMinute,
+                                nowText: nowText,
+                                onChanged: (h, m) => setS(() {
+                                  pickedHour = h;
+                                  pickedMinute = m;
+                                }),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: t.bgSurface,
+                                  border: Border(
+                                    top: BorderSide(color: t.dividerHairline),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    VlButton(
+                                      size: VlButtonSize.md,
+                                      variant: VlButtonVariant.neutral,
+                                      shape: VlButtonShape.morph,
+                                      onPressed: () => Navigator.of(ctx).pop(),
+                                      child: Text(cancelText),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    VlButton(
+                                      size: VlButtonSize.md,
+                                      variant: VlButtonVariant.primary,
+                                      shape: VlButtonShape.morph,
+                                      onPressed: () => Navigator.of(ctx).pop((
+                                        hour: pickedHour,
+                                        minute: pickedMinute,
+                                      )),
+                                      child: Text(confirmText),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    ),
+  );
+}
+
 class VlDatePicker extends StatelessWidget {
   const VlDatePicker({
     super.key,
@@ -1200,58 +1488,101 @@ class VlDatePicker extends StatelessWidget {
           barrierColor: Colors.black.withValues(alpha: 0.42),
           transitionDuration: VlMotion.medium,
           transitionBuilder: vlDialogTransitionBuilder,
-          pageBuilder: (ctx, _, _) => VlPredictiveDialogHost(
-            enabled: true,
-            child: Dialog(
-              child: StatefulBuilder(
-                builder: (ctx, setS) => ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 340),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Container(height: 3, color: t.primary.base),
-                      Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            VlCalendar(
-                              embedded: true,
-                              selectedDate: temp,
-                              onSelectDate: (d) => setS(() => temp = d),
+          pageBuilder: (ctx, _, _) {
+            final viewInsets = MediaQuery.viewInsetsOf(ctx);
+            final safeInsets = MediaQuery.paddingOf(ctx);
+            final maxH = (MediaQuery.sizeOf(ctx).height -
+                    viewInsets.vertical -
+                    safeInsets.vertical -
+                    40)
+                .clamp(240.0, 860.0);
+            return VlPredictiveDialogHost(
+              enabled: true,
+              child: Center(
+                child: Padding(
+                  padding: viewInsets + const EdgeInsets.all(16),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: RepaintBoundary(
+                      child: StatefulBuilder(
+                        builder: (ctx, setS) => ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: 460,
+                            maxHeight: maxH,
+                          ),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: t.bgElevated,
+                              border: Border.all(
+                                color: t.dividerStrong,
+                                width: 1,
+                              ),
                             ),
-                            const SizedBox(height: 12),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                VlButton(
-                                  size: VlButtonSize.sm,
-                                  variant: VlButtonVariant.ghost,
-                                  onPressed: () => Navigator.of(ctx).pop(),
-                                  child: const Text('取消'),
-                                ),
-                                const SizedBox(width: 8),
-                                VlButton(
-                                  size: VlButtonSize.sm,
-                                  variant: VlButtonVariant.primary,
-                                  onPressed: () {
-                                    onChanged(temp);
-                                    Navigator.of(ctx).pop();
-                                  },
-                                  child: const Text('确定'),
-                                ),
-                              ],
+                            child: ScrollConfiguration(
+                              behavior: ScrollConfiguration.of(
+                                ctx,
+                              ).copyWith(overscroll: false),
+                              child: SingleChildScrollView(
+                                physics: const ClampingScrollPhysics(),
+                                child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Container(height: 3, color: t.primary.base),
+                                  VlCalendar(
+                                    embedded: true,
+                                    selectedDate: temp,
+                                    onSelectDate: (d) => setS(() => temp = d),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: t.bgSurface,
+                                      border: Border(
+                                        top: BorderSide(
+                                          color: t.dividerHairline,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        VlButton(
+                                          size: VlButtonSize.md,
+                                          variant: VlButtonVariant.ghost,
+                                          onPressed: () =>
+                                              Navigator.of(ctx).pop(),
+                                          child: const Text('取消'),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        VlButton(
+                                          size: VlButtonSize.md,
+                                          variant: VlButtonVariant.primary,
+                                          onPressed: () {
+                                            onChanged(temp);
+                                            Navigator.of(ctx).pop();
+                                          },
+                                          child: const Text('确定'),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ],
+                            ),
+                          ),
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
       child: Column(
@@ -1350,252 +1681,321 @@ class _VlDateTimePickerState extends State<VlDateTimePicker> {
           builder: (ctx, setS) {
             final t = context.vl;
             final scale = context.vlScale;
-            final maxH = math.max(360.0, MediaQuery.sizeOf(ctx).height - 32.0);
-            return Dialog(
-              backgroundColor: t.bgElevated,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.zero,
-                side: BorderSide(color: t.dividerStrong),
-              ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: 332, maxHeight: maxH),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Container(height: 3, color: t.primary.base),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
+            final viewInsets = MediaQuery.viewInsetsOf(ctx);
+            final safeInsets = MediaQuery.paddingOf(ctx);
+            final maxH = (MediaQuery.sizeOf(ctx).height -
+                    viewInsets.vertical -
+                    safeInsets.vertical -
+                    40)
+                .clamp(240.0, 860.0);
+            return Center(
+              child: Padding(
+                padding: viewInsets + const EdgeInsets.all(16),
+                child: Material(
+                  color: Colors.transparent,
+                  child: RepaintBoundary(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: 460,
+                        maxHeight: maxH,
+                      ),
+                      child: Container(
                         decoration: BoxDecoration(
-                          color: t.bgSurface,
-                          border: Border(
-                            bottom: BorderSide(color: t.dividerHairline),
+                          color: t.bgElevated,
+                          border: Border.all(
+                            color: t.dividerStrong,
+                            width: 1,
                           ),
                         ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                widget.label ?? '选择日期与时间',
-                                style: TextStyle(
-                                  color: t.textPrimary,
-                                  fontSize: scale.fontBase,
-                                  fontWeight: FontWeight.w800,
+                        child: ScrollConfiguration(
+                          behavior: ScrollConfiguration.of(
+                            ctx,
+                          ).copyWith(overscroll: false),
+                          child: SingleChildScrollView(
+                            physics: const ClampingScrollPhysics(),
+                            child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Container(height: 3, color: t.primary.base),
+                              Container(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  12,
+                                  12,
+                                  10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: t.bgSurface,
+                                  border: Border(
+                                    bottom: BorderSide(
+                                      color: t.dividerHairline,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        widget.label ?? '选择日期与时间',
+                                        style: TextStyle(
+                                          color: t.textPrimary,
+                                          fontSize: scale.fontLg,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                    VlIconButton(
+                                      icon: 'close',
+                                      size: VlIconButtonSize.sm,
+                                      morphOnHover: true,
+                                      onPressed: () => Navigator.of(ctx).pop(),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ),
-                            VlIconButton(
-                              icon: 'close',
-                              size: VlIconButtonSize.sm,
-                              morphOnHover: true,
-                              onPressed: () => Navigator.of(ctx).pop(),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: t.bgSurface,
-                          border: Border(
-                            bottom: BorderSide(color: t.dividerHairline),
-                          ),
-                        ),
-                        child: Stack(
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () => setS(() => activeTab = 0),
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 160,
-                                      ),
-                                      curve: VlMotion.decel,
-                                      height: 38,
-                                      color: activeTab == 0
-                                          ? t.primary.soft
-                                          : t.bgSurface.withValues(alpha: 0),
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          VlIcon(
-                                            'calendar',
-                                            size: 12,
-                                            color: activeTab == 0
-                                                ? t.primary.text
-                                                : t.textSecondary,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            _formatDate(draft),
-                                            style: TextStyle(
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: t.bgSurface,
+                                  border: Border(
+                                    bottom: BorderSide(
+                                      color: t.dividerHairline,
+                                    ),
+                                  ),
+                                ),
+                                child: Stack(
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: GestureDetector(
+                                            behavior: HitTestBehavior.opaque,
+                                            onTap: () =>
+                                                setS(() => activeTab = 0),
+                                            child: AnimatedContainer(
+                                              duration: const Duration(
+                                                milliseconds: 160,
+                                              ),
+                                              curve: VlMotion.decel,
+                                              height: 44,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                  ),
                                               color: activeTab == 0
-                                                  ? t.primary.text
-                                                  : t.textSecondary,
-                                              fontSize: scale.fontXs,
-                                              fontWeight: FontWeight.w700,
-                                              fontFamily: 'Consolas',
-                                              fontFeatures: const [
-                                                FontFeature.tabularFigures(),
-                                              ],
+                                                  ? t.primary.soft
+                                                  : t.bgSurface.withValues(
+                                                      alpha: 0,
+                                                    ),
+                                              child: Center(
+                                                child: FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      VlIcon(
+                                                        'calendar',
+                                                        size: 15,
+                                                        color: activeTab == 0
+                                                            ? t.primary.text
+                                                            : t.textSecondary,
+                                                      ),
+                                                      const SizedBox(width: 7),
+                                                      Text(
+                                                        _formatDate(draft),
+                                                        style: TextStyle(
+                                                          color: activeTab == 0
+                                                              ? t.primary.text
+                                                              : t.textSecondary,
+                                                          fontSize:
+                                                              scale.fontMd,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          fontFamily:
+                                                              'Consolas',
+                                                          fontFeatures: const [
+                                                            FontFeature.tabularFigures(),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
                                             ),
                                           ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Container(
-                                  width: 1,
-                                  height: 38,
-                                  color: t.dividerHairline,
-                                ),
-                                Expanded(
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () => setS(() => activeTab = 1),
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 160,
-                                      ),
-                                      curve: VlMotion.decel,
-                                      height: 38,
-                                      color: activeTab == 1
-                                          ? t.primary.soft
-                                          : t.bgSurface.withValues(alpha: 0),
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          VlIcon(
-                                            'clock',
-                                            size: 12,
-                                            color: activeTab == 1
-                                                ? t.primary.text
-                                                : t.textSecondary,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            _formatTime(draft),
-                                            style: TextStyle(
+                                        ),
+                                        Container(
+                                          width: 1,
+                                          height: 44,
+                                          color: t.dividerHairline,
+                                        ),
+                                        Expanded(
+                                          child: GestureDetector(
+                                            behavior: HitTestBehavior.opaque,
+                                            onTap: () =>
+                                                setS(() => activeTab = 1),
+                                            child: AnimatedContainer(
+                                              duration: const Duration(
+                                                milliseconds: 160,
+                                              ),
+                                              curve: VlMotion.decel,
+                                              height: 44,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                  ),
                                               color: activeTab == 1
-                                                  ? t.primary.text
-                                                  : t.textSecondary,
-                                              fontSize: scale.fontXs,
-                                              fontWeight: FontWeight.w700,
-                                              fontFamily: 'Consolas',
-                                              fontFeatures: const [
-                                                FontFeature.tabularFigures(),
-                                              ],
+                                                  ? t.primary.soft
+                                                  : t.bgSurface.withValues(
+                                                      alpha: 0,
+                                                    ),
+                                              child: Center(
+                                                child: FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      VlIcon(
+                                                        'clock',
+                                                        size: 15,
+                                                        color: activeTab == 1
+                                                            ? t.primary.text
+                                                            : t.textSecondary,
+                                                      ),
+                                                      const SizedBox(width: 7),
+                                                      Text(
+                                                        _formatTime(draft),
+                                                        style: TextStyle(
+                                                          color: activeTab == 1
+                                                              ? t.primary.text
+                                                              : t.textSecondary,
+                                                          fontSize:
+                                                              scale.fontMd,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          fontFamily:
+                                                              'Consolas',
+                                                          fontFeatures: const [
+                                                            FontFeature.tabularFigures(),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
                                             ),
                                           ),
-                                        ],
-                                      ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Positioned(
-                              left: 0,
-                              right: 0,
-                              bottom: 0,
-                              height: 3,
-                              child: IgnorePointer(
-                                child: AnimatedAlign(
-                                  duration: const Duration(milliseconds: 220),
-                                  curve: VlMotion.decel,
-                                  alignment: activeTab == 0
-                                      ? Alignment.centerLeft
-                                      : Alignment.centerRight,
-                                  child: FractionallySizedBox(
-                                    widthFactor: 0.5,
-                                    child: Container(
+                                    Positioned(
+                                      left: 0,
+                                      right: 0,
+                                      bottom: 0,
                                       height: 3,
-                                      decoration: ShapeDecoration(
-                                        color: t.primary.base,
-                                        shape: const StadiumBorder(),
+                                      child: IgnorePointer(
+                                        child: AnimatedAlign(
+                                          duration: const Duration(
+                                            milliseconds: 220,
+                                          ),
+                                          curve: VlMotion.decel,
+                                          alignment: activeTab == 0
+                                              ? Alignment.centerLeft
+                                              : Alignment.centerRight,
+                                          child: FractionallySizedBox(
+                                            widthFactor: 0.5,
+                                            child: Container(
+                                              height: 3,
+                                              decoration: ShapeDecoration(
+                                                color: t.primary.base,
+                                                shape: const StadiumBorder(),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                  ),
+                                  ],
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      VlTransitionSwitcher(
-                        activeKey: activeTab == 0 ? 'date' : 'time',
-                        preset: VlTransitionPreset.slideFadeH,
-                        direction: activeTab == 1 ? 1 : -1,
-                        child: activeTab == 0
-                            ? VlCalendar(
-                                key: const ValueKey('dt-cal'),
-                                embedded: true,
-                                selectedDate: draft,
-                                todayText: widget.todayText,
-                                onSelectDate: (d) {
-                                  final next = DateTime(
-                                    d.year,
-                                    d.month,
-                                    d.day,
-                                    draft.hour,
-                                    draft.minute,
-                                  );
-                                  widget.onChanged(next);
-                                  setS(() {
-                                    draft = next;
-                                    activeTab = 1;
-                                  });
-                                },
-                              )
-                            : VlTimePicker(
-                                key: const ValueKey('dt-time'),
-                                embedded: true,
-                                hour: draft.hour,
-                                minute: draft.minute,
-                                nowText: widget.nowText,
-                                onChanged: (h, m) {
-                                  final next = DateTime(
-                                    draft.year,
-                                    draft.month,
-                                    draft.day,
-                                    h,
-                                    m,
-                                  );
-                                  widget.onChanged(next);
-                                  setS(() => draft = next);
-                                },
+                              VlTransitionSwitcher(
+                                activeKey: activeTab == 0 ? 'date' : 'time',
+                                preset: VlTransitionPreset.slideFadeH,
+                                direction: activeTab == 1 ? 1 : -1,
+                                child: activeTab == 0
+                                    ? VlCalendar(
+                                        key: const ValueKey('dt-cal'),
+                                        embedded: true,
+                                        selectedDate: draft,
+                                        todayText: widget.todayText,
+                                        onSelectDate: (d) {
+                                          final next = DateTime(
+                                            d.year,
+                                            d.month,
+                                            d.day,
+                                            draft.hour,
+                                            draft.minute,
+                                          );
+                                          widget.onChanged(next);
+                                          setS(() {
+                                            draft = next;
+                                            activeTab = 1;
+                                          });
+                                        },
+                                      )
+                                    : VlTimePicker(
+                                        key: const ValueKey('dt-time'),
+                                        embedded: true,
+                                        hour: draft.hour,
+                                        minute: draft.minute,
+                                        nowText: widget.nowText,
+                                        onChanged: (h, m) {
+                                          final next = DateTime(
+                                            draft.year,
+                                            draft.month,
+                                            draft.day,
+                                            h,
+                                            m,
+                                          );
+                                          widget.onChanged(next);
+                                          setS(() => draft = next);
+                                        },
+                                      ),
                               ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                        decoration: BoxDecoration(
-                          border: Border(
-                            top: BorderSide(color: t.dividerHairline),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: t.bgSurface,
+                                  border: Border(
+                                    top: BorderSide(color: t.dividerHairline),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    VlButton(
+                                      size: VlButtonSize.md,
+                                      variant: VlButtonVariant.primary,
+                                      shape: VlButtonShape.morph,
+                                      onPressed: () => Navigator.of(ctx).pop(),
+                                      child: Text(widget.doneText),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            VlButton(
-                              size: VlButtonSize.sm,
-                              variant: VlButtonVariant.primary,
-                              shape: VlButtonShape.morph,
-                              onPressed: () => Navigator.of(ctx).pop(),
-                              child: Text(widget.doneText),
-                            ),
-                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),

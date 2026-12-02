@@ -622,8 +622,12 @@ void main() {
     );
 
     testWidgets(
-      'VlDateTimePicker opens tabbed Date/Time dialog with 24H analog clock',
+      'VlDateTimePicker opens standard-width Date/Time dialog with enlarged controls and year pagination',
       (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(1280, 900);
+        addTearDown(tester.view.reset);
+
         var val = DateTime(2026, 11, 27, 23, 59);
         await tester.pumpWidget(
           _wrapApp(
@@ -636,6 +640,7 @@ void main() {
                 ),
               ),
             ),
+            surfaceSize: const Size(1280, 900),
           ),
         );
         await tester.pumpAndSettle();
@@ -645,15 +650,140 @@ void main() {
         expect(find.text('选择日期与时间'), findsOneWidget);
         expect(find.byType(VlCalendar), findsOneWidget);
 
-        // Switch to Time tab
+        // Dialog matches standard VlDialog width (460) and uses non-bouncing ClampingScrollPhysics.
+        final calRect = tester.getRect(find.byType(VlCalendar));
+        expect(calRect.width, closeTo(458.0, 2.5));
+        final dayViewHeight = calRect.height;
+        final scrollView = tester.widget<SingleChildScrollView>(
+          find.byType(SingleChildScrollView).last,
+        );
+        expect(scrollView.physics, isA<ClampingScrollPhysics>());
+
+        // Day view header has only 2 arrows (month prev/next), no extra outer year arrows.
+        final calScope = find.byType(VlCalendar);
+        expect(
+          find.descendant(
+            of: calScope,
+            matching: find.byWidgetPredicate(
+              (w) => w is VlIcon && w.name == 'chevron-left',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: calScope,
+            matching: find.byWidgetPredicate(
+              (w) => w is VlIcon && w.name == 'chevron-right',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: calScope,
+            matching: find.byWidgetPredicate(
+              (w) => w is VlIcon && w.name == 'arrow-left',
+            ),
+          ),
+          findsNothing,
+        );
+
+        // Bottom buttons use standard VlButtonSize.md.
+        final todayBtn = tester.widget<VlButton>(
+          find.ancestor(of: find.text('今天'), matching: find.byType(VlButton)),
+        );
+        final doneBtn = tester.widget<VlButton>(
+          find.ancestor(of: find.text('完成选择'), matching: find.byType(VlButton)),
+        );
+        expect(todayBtn.size, VlButtonSize.md);
+        expect(doneBtn.size, VlButtonSize.md);
+
+        // Enter month picker (Screenshot 3): enlarged month buttons, unified height + paginated year switching.
+        await tester.tap(find.text('2026年 11月'));
+        await tester.pumpAndSettle();
+        expect(find.text('1月'), findsOneWidget);
+        expect(find.text('12月'), findsOneWidget);
+        expect(
+          tester.getRect(find.byType(VlCalendar)).height,
+          closeTo(dayViewHeight, 0.5),
+        );
+        final janRect = tester.getRect(find.text('1月'));
+        expect(janRect.height, greaterThan(14.0));
+
+        // Switch year back to 2025 and verify animated pagination occurs.
+        await tester.tap(
+          find.descendant(
+            of: calScope,
+            matching: find.byWidgetPredicate(
+              (w) => w is VlIcon && w.name == 'chevron-left',
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(find.text('2025年 11月'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: calScope,
+            matching: find.byType(SlideTransition),
+          ),
+          findsAtLeastNWidgets(2),
+        );
+        await tester.pumpAndSettle();
+
+        // Switch to Time tab: enlarged 24H analog clock, unified height & standard md "此刻" button.
         await tester.tap(find.text('23:59'));
         await tester.pumpAndSettle();
         expect(find.byType(VlTimePicker), findsOneWidget);
+        expect(
+          tester.getRect(find.byType(VlTimePicker)).height,
+          closeTo(dayViewHeight, 0.5),
+        );
         expect(find.text('24H'), findsOneWidget);
+        final nowBtn = tester.widget<VlButton>(
+          find.ancestor(of: find.text('此刻'), matching: find.byType(VlButton)),
+        );
+        expect(nowBtn.size, VlButtonSize.md);
+        final dialPaint = find.descendant(
+          of: find.byType(VlTimePicker),
+          matching: find.byWidgetPredicate(
+            (w) => w is SizedBox && w.width == 276.0 && w.height == 276.0,
+          ),
+        );
+        expect(dialPaint, findsOneWidget);
 
         await tester.tap(find.text('完成选择'));
         await tester.pumpAndSettle();
         expect(find.text('选择日期与时间'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        // Also verify zero overflow on narrow 375x667 viewport (minimum desktop / iPhone SE).
+        tester.view.physicalSize = const Size(375, 667);
+        await tester.pumpWidget(
+          _wrapApp(
+            Center(
+              child: SizedBox(
+                width: 280,
+                child: VlDateTimePicker(
+                  value: val,
+                  onChanged: (next) => val = next,
+                ),
+              ),
+            ),
+            surfaceSize: const Size(375, 667),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('2026-11-27 · 23:59'));
+        await tester.pumpAndSettle();
+        final narrowCalRect = tester.getRect(find.byType(VlCalendar));
+        expect(narrowCalRect.width, closeTo(375.0 - 32.0 - 2.0, 2.5));
+        await tester.tap(find.text('23:59'));
+        await tester.pumpAndSettle();
+        expect(find.byType(VlTimePicker), findsOneWidget);
+        await tester.tap(find.text('完成选择'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
       },
     );
 
@@ -807,7 +937,6 @@ void main() {
       expect(find.text('Transgender 跨性别'), findsNothing);
       expect(find.text('系统配色'), findsOneWidget);
       expect(find.text('自定义配色'), findsOneWidget);
-      expect(find.text('副色策略'), findsOneWidget);
 
       await tester.tap(find.text('系统配色'));
       await tester.pumpAndSettle();
@@ -986,7 +1115,7 @@ void main() {
     );
 
     testWidgets(
-      'VlDockSheet on iOS matches horizontal inset for bottom dock offset and caps on wide screens while Android stays unchanged',
+      'VlDockSheet adapts bottom dock offset on iOS and Android comparing gesture inset vs horizontal margin with cap',
       (tester) async {
         Future<Rect> pumpDocked({
           required Size size,
@@ -1056,13 +1185,116 @@ void main() {
         expect(wideBottom, lessThan(wideLeft));
         expect(wideBottom, closeTo(22.0 + 6.0, 0.5));
 
-        // Android (390pt, safeBottom=24): unchanged (24 + 6 = 30).
-        final androidDock = await pumpDocked(
+        // Android (390pt, dockedInsetX=12, safeBottom=24 >= 12): uses safeBottom (24 + 6).
+        final androidTallGesture = await pumpDocked(
           size: const Size(390, 844),
           platform: TargetPlatform.android,
           safeBottom: 24,
         );
-        expect(844.0 - androidDock.bottom, closeTo(24.0 + 6.0, 0.5));
+        expect(844.0 - androidTallGesture.bottom, closeTo(24.0 + 6.0, 0.5));
+
+        // Android (412pt, dockedInsetX=16, safeBottom=10 < 16): matches horizontal inset (16 + 6).
+        final androidMatchSide = await pumpDocked(
+          size: const Size(412, 915),
+          platform: TargetPlatform.android,
+          safeBottom: 10,
+        );
+        final androidSideLeft = androidMatchSide.left;
+        final androidSideBottom = 915.0 - androidMatchSide.bottom;
+        expect(androidSideBottom, closeTo(androidSideLeft, 0.5));
+        expect(androidSideBottom, closeTo(16.0 + 6.0, 0.5));
+
+        // Android wide (440pt, dockedInsetX=30, safeBottom=10 < 30): capped at 22 + 6.
+        final androidWideCapped = await pumpDocked(
+          size: const Size(440, 956),
+          platform: TargetPlatform.android,
+          safeBottom: 10,
+        );
+        expect(956.0 - androidWideCapped.bottom, closeTo(22.0 + 6.0, 0.5));
+
+        // Android wide (440pt, dockedInsetX=30, safeBottom=24 > cap 22): never dips below safeBottom (24 + 6).
+        final androidWideSafe = await pumpDocked(
+          size: const Size(440, 956),
+          platform: TargetPlatform.android,
+          safeBottom: 24,
+        );
+        expect(956.0 - androidWideSafe.bottom, closeTo(24.0 + 6.0, 0.5));
+
+        // Android 3-button opaque nav (safeBottom=48 > 36): full 12 + 48 + 6 clearance.
+        final android3Btn = await pumpDocked(
+          size: const Size(390, 844),
+          platform: TargetPlatform.android,
+          safeBottom: 48,
+        );
+        expect(844.0 - android3Btn.bottom, closeTo(12.0 + 48.0 + 6.0, 0.5));
+      },
+    );
+
+    testWidgets(
+      'VlSwitch defaults to md on phone/mobile layouts and sm on desktop/tablet layouts',
+      (tester) async {
+        final themeCtrl = VlThemeController(defaultTheme: VlThemePreference.light);
+
+        Future<Size> measureSwitch({
+          required TargetPlatform platform,
+          required double width,
+          VlSwitchSize? size,
+        }) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: themeCtrl.materialTheme.copyWith(platform: platform),
+              home: VlScaleScope(
+                scale: VlScaleMetrics.fromWidth(width),
+                child: Scaffold(
+                  body: Center(
+                    child: VlSwitch(
+                      value: false,
+                      size: size,
+                      onChanged: (_) {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          return tester.getSize(find.byType(VlSwitch));
+        }
+
+        // Phone/mobile viewport layouts (including narrow Windows preview) use md (56x32).
+        expect(
+          await measureSwitch(platform: TargetPlatform.windows, width: 390),
+          const Size(56, 32),
+        );
+        expect(
+          await measureSwitch(platform: TargetPlatform.android, width: 390),
+          const Size(56, 32),
+        );
+        expect(
+          await measureSwitch(platform: TargetPlatform.iOS, width: 390),
+          const Size(56, 32),
+        );
+
+        // Desktop/tablet/dual-pane viewports use compact sm (40x24).
+        expect(
+          await measureSwitch(platform: TargetPlatform.windows, width: 1280),
+          const Size(40, 24),
+        );
+        expect(
+          await measureSwitch(platform: TargetPlatform.android, width: 900),
+          const Size(40, 24),
+        );
+
+        // Explicit size override is always honored.
+        expect(
+          await measureSwitch(
+            platform: TargetPlatform.windows,
+            width: 1280,
+            size: VlSwitchSize.md,
+          ),
+          const Size(56, 32),
+        );
       },
     );
   });

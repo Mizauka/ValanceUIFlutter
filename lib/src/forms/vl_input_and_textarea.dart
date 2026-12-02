@@ -33,6 +33,7 @@ class VlInput extends StatefulWidget {
     this.keyboardType,
     this.inputFormatters,
     this.focusNode,
+    this.textAlign = TextAlign.start,
   });
 
   final String? value;
@@ -56,6 +57,7 @@ class VlInput extends StatefulWidget {
   final TextInputType? keyboardType;
   final List<TextInputFormatter>? inputFormatters;
   final FocusNode? focusNode;
+  final TextAlign textAlign;
 
   @override
   State<VlInput> createState() => _VlInputState();
@@ -172,6 +174,7 @@ class _VlInputState extends State<VlInput> {
               readOnly: widget.readOnly,
               autofocus: widget.autofocus,
               obscureText: widget.obscureText,
+              textAlign: widget.textAlign,
               keyboardType: widget.keyboardType,
               inputFormatters: widget.inputFormatters,
               onChanged: widget.onChanged,

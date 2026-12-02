@@ -12,6 +12,8 @@ import '../primitives/vl_focusable.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
+import 'vl_expandable_header.dart'
+    show VlCollapsibleMobileBar, VlExpandableHeaderController;
 
 enum VlTitleBarMode { desktop, tablet, mobile }
 
@@ -36,6 +38,7 @@ class VlTitleBar extends StatelessWidget {
     this.right,
     this.rightPadding,
     this.transparent = false,
+    this.headerController,
   });
 
   final VlTitleBarMode mode;
@@ -56,6 +59,7 @@ class VlTitleBar extends StatelessWidget {
   final Widget? right;
   final double? rightPadding;
   final bool transparent;
+  final VlExpandableHeaderController? headerController;
 
   @override
   Widget build(BuildContext context) {
@@ -63,13 +67,49 @@ class VlTitleBar extends StatelessWidget {
     final scale = context.vlScale;
     final safePadding = MediaQuery.paddingOf(context);
     final safeTop = safePadding.top;
+    final btnSize = mode == VlTitleBarMode.mobile ? scale.rowHeight : 28.0;
+    final iconSize = mode == VlTitleBarMode.mobile ? 18.0 : 15.0;
+
+    if (mode == VlTitleBarMode.mobile && center == null) {
+      final leading =
+          left ??
+          (showLeftToggle
+              ? VlTitleToggleButton(
+                  icon: 'panel-left',
+                  size: btnSize,
+                  iconSize: iconSize,
+                  active: leftActive,
+                  secondary: false,
+                  onTap: onToggleLeft,
+                )
+              : SizedBox(width: btnSize, height: btnSize));
+      final trailing =
+          right ??
+          (showRightToggle
+              ? VlTitleToggleButton(
+                  icon: 'comment',
+                  size: btnSize,
+                  iconSize: iconSize,
+                  active: rightActive,
+                  secondary: true,
+                  onTap: onToggleRight,
+                )
+              : null);
+      return VlCollapsibleMobileBar(
+        title: centerText ?? '',
+        leading: leading,
+        trailing: trailing,
+        controller: headerController,
+        safeTop: safeTop,
+        rightPadding: rightPadding,
+      );
+    }
+
     final barH =
         (mode == VlTitleBarMode.mobile
             ? scale.rowHeight + scale.panePad * 2
             : 42.0) +
         safeTop;
-    final btnSize = mode == VlTitleBarMode.mobile ? scale.rowHeight : 28.0;
-    final iconSize = mode == VlTitleBarMode.mobile ? 18.0 : 15.0;
 
     return AnimatedContainer(
       duration: VlMotion.fast,
@@ -87,7 +127,7 @@ class VlTitleBar extends StatelessWidget {
             left!
           else if (mode == VlTitleBarMode.mobile)
             showLeftToggle
-                ? _TitleToggleButton(
+                ? VlTitleToggleButton(
                     icon: 'panel-left',
                     size: btnSize,
                     iconSize: iconSize,
@@ -218,7 +258,7 @@ class VlTitleBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (mode != VlTitleBarMode.mobile && showLeftToggle) ...[
-                  _TitleToggleButton(
+                  VlTitleToggleButton(
                     icon: 'panel-left',
                     size: btnSize,
                     iconSize: iconSize,
@@ -229,7 +269,7 @@ class VlTitleBar extends StatelessWidget {
                   const SizedBox(width: 8),
                 ],
                 if (showRightToggle)
-                  _TitleToggleButton(
+                  VlTitleToggleButton(
                     icon: mode == VlTitleBarMode.mobile
                         ? 'comment'
                         : 'panel-right',
@@ -249,13 +289,14 @@ class VlTitleBar extends StatelessWidget {
   }
 }
 
-class _TitleToggleButton extends StatefulWidget {
-  const _TitleToggleButton({
+class VlTitleToggleButton extends StatefulWidget {
+  const VlTitleToggleButton({
+    super.key,
     required this.icon,
     required this.size,
     required this.iconSize,
-    required this.active,
-    required this.secondary,
+    this.active = false,
+    this.secondary = false,
     this.onTap,
   });
 
@@ -267,10 +308,10 @@ class _TitleToggleButton extends StatefulWidget {
   final VoidCallback? onTap;
 
   @override
-  State<_TitleToggleButton> createState() => _TitleToggleButtonState();
+  State<VlTitleToggleButton> createState() => _VlTitleToggleButtonState();
 }
 
-class _TitleToggleButtonState extends State<_TitleToggleButton> {
+class _VlTitleToggleButtonState extends State<VlTitleToggleButton> {
   bool _hover = false;
   bool _pressing = false;
 
@@ -1094,9 +1135,12 @@ class _VlBottomDockState extends State<VlBottomDock>
     final innerW = math.max(1.0, trackBox.size.width - 12.0);
     final cellW = innerW / widget.items.length;
     final raw = (localDx / cellW) - 0.5;
-    if (raw < 0) return vlRubberBand(raw, 0.22);
+    // Pixel-bounded edge rubber band keeps the lifted pill within the outer
+    // dock/viewport margin even on narrow phone windows so it is never clipped.
+    final maxOvershoot = (widget.embedded ? 7.0 : 12.0) / math.max(1.0, cellW);
+    if (raw < 0) return vlRubberBand(raw, maxOvershoot);
     if (raw > _lastIndex) {
-      return _lastIndex + vlRubberBand(raw - _lastIndex, 0.22);
+      return _lastIndex + vlRubberBand(raw - _lastIndex, maxOvershoot);
     }
     return raw;
   }
@@ -1135,7 +1179,10 @@ class _VlBottomDockState extends State<VlBottomDock>
     }
     final pos = _positionAtGlobal(e.position);
     _pos.springTo(pos, VlSprings.follow);
-    _followX.springTo(vlRubberBand(delta.dx * 0.25, 10.0), VlSprings.track);
+    _followX.springTo(
+      vlRubberBand(delta.dx * 0.18, widget.embedded ? 6.0 : 8.0),
+      VlSprings.track,
+    );
     _followY.springTo(vlRubberBand(delta.dy * 0.20, 5.0), VlSprings.track);
 
     final covered = pos.round().clamp(0, _lastIndex);
@@ -1232,7 +1279,7 @@ class _VlBottomDockState extends State<VlBottomDock>
     final scale = context.vlScale;
     final h = scale.dockCapsuleHeight;
     final count = widget.items.length.clamp(1, 8);
-    final pillGrowX = widget.embedded ? 0.08 : 0.10;
+    final pillGrowX = widget.embedded ? 0.06 : 0.10;
     final pillGrowY = widget.embedded ? 0.08 : 0.10;
 
     return LayoutBuilder(
