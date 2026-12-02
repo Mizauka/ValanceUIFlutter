@@ -59,11 +59,11 @@ class VlExpandableHeaderController extends ChangeNotifier {
   bool _expanded = false;
   bool _collapsing = false;
   bool _expandedDuringCurrentDrag = false;
+  bool _dragStartedAtTop = true;
   double _livePull = 0.0;
   double _accumOverscroll = 0.0;
   double _accumCollapseDrag = 0.0;
   double _lastPixels = 0.0;
-  double _lastMaxExtent = 0.0;
   bool _sawScrollNotifThisDrag = false;
 
   int? _activePointer;
@@ -85,6 +85,9 @@ class VlExpandableHeaderController extends ChangeNotifier {
 
   /// Live drag preview progress in `[0.0, 1.0]` while pulling down at top.
   double get livePull => _livePull;
+
+  /// Most recently observed vertical scroll offset.
+  double get lastPixels => _lastPixels;
 
   void _emit({
     bool? scrolled,
@@ -158,11 +161,17 @@ class VlExpandableHeaderController extends ChangeNotifier {
   }
 
   void reset() {
+    syncExternalOffset(0.0);
+  }
+
+  /// Synchronizes header divider/expansion state when switching between
+  /// independently scrolled tabs whose scroll positions are preserved.
+  void syncExternalOffset(double pixels) {
     _accumOverscroll = 0.0;
     _accumCollapseDrag = 0.0;
     _expandedDuringCurrentDrag = false;
-    _lastPixels = 0.0;
-    _lastMaxExtent = 0.0;
+    _dragStartedAtTop = pixels <= _scrolledThreshold;
+    _lastPixels = pixels;
     _activePointer = null;
     _sawScrollNotifThisDrag = false;
     if (visualProgress.value != 0.0) {
@@ -177,7 +186,12 @@ class VlExpandableHeaderController extends ChangeNotifier {
         visualProgress.value = 0.0;
       }
     }
-    _emit(scrolled: false, expanded: false, collapsing: false, livePull: 0.0);
+    _emit(
+      scrolled: pixels > _scrolledThreshold,
+      expanded: false,
+      collapsing: false,
+      livePull: 0.0,
+    );
   }
 
   void handleScrollNotification(ScrollNotification n) {
@@ -185,7 +199,6 @@ class VlExpandableHeaderController extends ChangeNotifier {
     _sawScrollNotifThisDrag = true;
     final pixels = n.metrics.pixels;
     _lastPixels = pixels;
-    _lastMaxExtent = n.metrics.maxScrollExtent;
 
     final nextScrolled = pixels > _scrolledThreshold;
 
@@ -193,6 +206,7 @@ class VlExpandableHeaderController extends ChangeNotifier {
       _accumOverscroll = 0.0;
       _accumCollapseDrag = 0.0;
       _expandedDuringCurrentDrag = false;
+      _dragStartedAtTop = pixels <= _scrolledThreshold;
       if (_livePull > 0) _emit(livePull: 0.0);
       return;
     }
@@ -207,13 +221,27 @@ class VlExpandableHeaderController extends ChangeNotifier {
         _emit(scrolled: true, expanded: false, livePull: 0.0);
         return;
       }
-      // iOS BouncingScrollPhysics overscroll at top (negative pixels)
+      // iOS BouncingScrollPhysics overscroll at top (negative pixels):
+      // only react when the drag began at the top and the user is actively
+      // pulling further into negative pixels (never during ballistic bounce-
+      // back, scroll-to-top from below, or upward drag back toward 0).
       if (pixels < -0.5 && !_expanded && !_collapsing) {
-        final pullDist = -pixels;
-        if (pullDist >= _expandCommitDistance) {
-          _accumOverscroll = 0.0;
-          expand(fromDrag: true);
-        } else {
+        final delta = n.scrollDelta ?? 0.0;
+        final isUserPullingDown =
+            _dragStartedAtTop && n.dragDetails != null && delta < -0.05;
+        if (isUserPullingDown) {
+          final pullDist = -pixels;
+          if (pullDist >= _expandCommitDistance) {
+            _accumOverscroll = 0.0;
+            expand(fromDrag: true);
+          } else {
+            _emit(
+              scrolled: false,
+              livePull: (pullDist / _expandPullDistance).clamp(0.0, 1.0),
+            );
+          }
+        } else if (_livePull > 0.0 && delta > 0.05) {
+          final pullDist = math.max(0.0, -pixels);
           _emit(
             scrolled: false,
             livePull: (pullDist / _expandPullDistance).clamp(0.0, 1.0),
@@ -233,7 +261,9 @@ class VlExpandableHeaderController extends ChangeNotifier {
         return;
       }
       // Negative overscroll = pulling downward / scrolling further up at top
-      if (n.overscroll < -0.1 && pixels <= _scrolledThreshold) {
+      if (_dragStartedAtTop &&
+          n.overscroll < -0.1 &&
+          pixels <= _scrolledThreshold) {
         _accumOverscroll += -n.overscroll;
         if (_accumOverscroll >= _expandCommitDistance) {
           _accumOverscroll = 0.0;
@@ -291,7 +321,7 @@ class VlExpandableHeaderController extends ChangeNotifier {
 
   void handlePointerMove(PointerMoveEvent event) {
     if (event.pointer != _activePointer) return;
-    if (_sawScrollNotifThisDrag && _lastMaxExtent > 0.5) return;
+    if (_sawScrollNotifThisDrag) return;
     final delta = event.position - _pointerStart;
     if (delta.dy.abs() < 8.0 || delta.dy.abs() < delta.dx.abs() * 1.25) {
       return;
@@ -355,6 +385,13 @@ class _VlExpandableHeaderPhysics extends ScrollPhysics {
     if (position.axis == Axis.vertical && controller.isBlockingScroll) {
       if (offset < -0.25) {
         controller.requestCollapseFromScroll(dragDelta: -offset);
+        // On iOS BouncingScrollPhysics, if negative overscroll pixels remain
+        // from the expand pull, let upward drag absorb them back to 0.0
+        // (never past minScrollExtent) so pixels is cleanly 0.0 after collapse.
+        if (position.pixels < position.minScrollExtent) {
+          final gap = position.minScrollExtent - position.pixels;
+          return -math.min(-offset, gap);
+        }
       }
       return 0.0;
     }
@@ -364,12 +401,17 @@ class _VlExpandableHeaderPhysics extends ScrollPhysics {
   @override
   double applyBoundaryConditions(ScrollMetrics position, double value) {
     if (position.axis == Axis.vertical && controller.isBlockingScroll) {
-      if (value > position.pixels + 0.5) {
-        controller.requestCollapseFromScroll(
-          dragDelta: value - position.pixels,
-        );
+      // Allow iOS negative-pixel bounce-back to settle cleanly to 0.0 without
+      // blocking or accidentally triggering collapse, while preventing further
+      // negative pull or any positive scroll past minScrollExtent.
+      if (value <= position.minScrollExtent) {
+        return value < position.pixels ? value - position.pixels : 0.0;
       }
-      return value - position.pixels;
+      final floor = math.max(position.pixels, position.minScrollExtent);
+      if (value > floor + 0.5 && position.pixels >= position.minScrollExtent) {
+        controller.requestCollapseFromScroll(dragDelta: value - floor);
+      }
+      return value - floor;
     }
     return super.applyBoundaryConditions(position, value);
   }
@@ -380,6 +422,11 @@ class _VlExpandableHeaderPhysics extends ScrollPhysics {
     double velocity,
   ) {
     if (position.axis == Axis.vertical && controller.isBlockingScroll) {
+      // On iOS BouncingScrollPhysics, still allow negative overscroll pixels
+      // from pulling down to expand to spring cleanly back to 0.0 on release.
+      if (position.pixels < position.minScrollExtent) {
+        return super.createBallisticSimulation(position, 0.0);
+      }
       return null;
     }
     return super.createBallisticSimulation(position, velocity);

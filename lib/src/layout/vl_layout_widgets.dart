@@ -1434,47 +1434,56 @@ class _VlSnapPagerState extends State<VlSnapPager>
   }) {
     final isCurrent = id == _currentId;
     final isLeaving = animating && id == _leavingId;
+    final isHidden = !isCurrent && !isLeaving;
 
-    final gpuChild = RepaintBoundary(
-      key: ValueKey('snap-page-$id'),
-      child: page,
-    );
+    var dx = 0.0;
+    var opacity = 1.0;
+    var scale = 1.0;
 
-    if (!isCurrent && !isLeaving) {
-      return Offstage(
-        offstage: true,
-        child: TickerMode(enabled: false, child: gpuChild),
-      );
-    }
-
-    if (!animating) {
-      return gpuChild;
-    }
-
-    if (widget.fade) {
-      final t = VlMotion.fadeTabCurve.transform(v.clamp(0.0, 1.0));
-      if (isLeaving) {
-        return IgnorePointer(
-          child: Opacity(opacity: 1.0 - t, child: gpuChild),
-        );
+    if (animating && !isHidden) {
+      if (widget.fade) {
+        final t = VlMotion.fadeTabCurve.transform(v.clamp(0.0, 1.0));
+        if (isLeaving) {
+          opacity = 1.0 - t;
+        } else {
+          opacity = t;
+          scale = 0.996 + 0.004 * t;
+        }
+      } else if (isLeaving) {
+        dx = (forward ? -1.0 : 1.0) * v;
+      } else {
+        dx = _inStartDx * (1.0 - v);
       }
-      return Opacity(
-        opacity: t,
-        child: Transform.scale(scale: 0.996 + 0.004 * t, child: gpuChild),
+    }
+
+    // Keep an invariant widget topology keyed on the outermost Stack child so
+    // transitioning between active, leaving, and offstage states NEVER unmounts
+    // or remounts the page subtree (preserving ScrollControllers, scrollbar
+    // progress, and eliminating tab-switch flashes).
+    Widget content = RepaintBoundary(child: page);
+    if (widget.fade) {
+      content = Opacity(
+        opacity: opacity.clamp(0.0, 1.0),
+        child: Transform.scale(scale: scale, child: content),
+      );
+    } else {
+      content = FractionalTranslation(
+        translation: Offset(dx, 0),
+        child: content,
       );
     }
 
-    if (isLeaving) {
-      final dx = (forward ? -1.0 : 1.0) * v;
-      return IgnorePointer(
-        child: FractionalTranslation(
-          translation: Offset(dx, 0),
-          child: gpuChild,
+    return Offstage(
+      key: ValueKey('snap-page-$id'),
+      offstage: isHidden,
+      child: TickerMode(
+        enabled: !isHidden,
+        child: IgnorePointer(
+          ignoring: isHidden || isLeaving,
+          child: content,
         ),
-      );
-    }
-    final dx = _inStartDx * (1.0 - v);
-    return FractionalTranslation(translation: Offset(dx, 0), child: gpuChild);
+      ),
+    );
   }
 }
 
