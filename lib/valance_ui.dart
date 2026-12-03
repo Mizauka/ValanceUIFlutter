@@ -18,8 +18,16 @@ export 'src/primitives/vl_icon_button.dart';
 export 'src/primitives/vl_primitives.dart';
 export 'src/primitives/vl_shape.dart';
 
+export 'src/charts/vl_chart_canvas_utils.dart';
+export 'src/charts/vl_chart_hover_overlay.dart';
+export 'src/charts/vl_chart_math.dart';
+export 'src/charts/vl_chart_scrubber.dart';
+export 'src/charts/vl_chart_stage.dart';
+
 export 'src/data/vl_data_basics.dart';
+export 'src/data/vl_day_timeline_group.dart';
 export 'src/data/vl_empty_and_stat.dart';
+export 'src/data/vl_metric_grid.dart';
 export 'src/data/vl_table_timeline_chart.dart';
 
 export 'src/forms/vl_date_time_pickers.dart';
@@ -31,6 +39,7 @@ export 'src/forms/vl_selection_controls.dart';
 
 export 'src/layout/vl_flat_components.dart';
 export 'src/layout/vl_layout_widgets.dart';
+export 'src/layout/vl_masonry_grid.dart';
 
 export 'src/navigation/vl_expandable_header.dart';
 export 'src/navigation/vl_navigation_widgets.dart';
