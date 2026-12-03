@@ -353,7 +353,11 @@ class _VlPushPageState extends State<VlPushPage>
                           controller: _headerCtrl,
                           child: Padding(
                             padding: EdgeInsets.only(bottom: imeBottom),
-                            child: _cachedChild,
+                            child: MediaQuery.removeViewInsets(
+                              context: context,
+                              removeBottom: true,
+                              child: _cachedChild,
+                            ),
                           ),
                         ),
                       ),

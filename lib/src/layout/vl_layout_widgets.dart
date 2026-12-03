@@ -538,6 +538,7 @@ class VlScrollArea extends StatefulWidget {
     this.controller,
     this.padding = EdgeInsets.zero,
     this.axis = Axis.vertical,
+    this.keyboardDismissBehavior,
   }) : scrollableBuilder = null;
 
   const VlScrollArea.scrollable({
@@ -546,6 +547,7 @@ class VlScrollArea extends StatefulWidget {
     builder,
     this.controller,
     this.axis = Axis.vertical,
+    this.keyboardDismissBehavior,
   }) : child = null,
        padding = EdgeInsets.zero,
        scrollableBuilder = builder;
@@ -556,6 +558,7 @@ class VlScrollArea extends StatefulWidget {
   final ScrollController? controller;
   final EdgeInsetsGeometry padding;
   final Axis axis;
+  final ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior;
 
   @override
   State<VlScrollArea> createState() => _VlScrollAreaState();
@@ -822,6 +825,13 @@ class _VlScrollAreaState extends State<VlScrollArea> {
       );
     }
 
+    final platform = Theme.of(context).platform;
+    final defaultDismiss =
+        (platform == TargetPlatform.iOS || platform == TargetPlatform.android)
+        ? ScrollViewKeyboardDismissBehavior.onDrag
+        : ScrollViewKeyboardDismissBehavior.manual;
+    final effectiveDismiss = widget.keyboardDismissBehavior ?? defaultDismiss;
+
     final scrollView = ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
       child: NotificationListener<ScrollMetricsNotification>(
@@ -842,6 +852,7 @@ class _VlScrollAreaState extends State<VlScrollArea> {
                   controller: _controller,
                   scrollDirection: widget.axis,
                   padding: widget.padding,
+                  keyboardDismissBehavior: effectiveDismiss,
                   child: innerChild,
                 ),
         ),

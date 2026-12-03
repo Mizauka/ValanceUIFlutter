@@ -459,7 +459,9 @@ class _VlDockSheetState extends State<VlDockSheet>
     );
     // On iOS the expanded sheet must stay below the status bar instead of
     // sliding under the Dynamic Island / notch.
-    final safeTop = isIOS ? math.max(0.0, media.padding.top) : 0.0;
+    final safeTop = isIOS
+        ? math.max(0.0, math.max(media.padding.top, media.viewPadding.top))
+        : 0.0;
     // iOS has a taller home-indicator inset than Android gesture navigation;
     // bring the dock twelve logical pixels closer to the bottom edge.
     final navSafeBottom = isIOS ? math.max(0.0, safeBottom - 12.0) : safeBottom;
@@ -508,24 +510,15 @@ class _VlDockSheetState extends State<VlDockSheet>
             )
             .clamp(baseHalfH, maxAllowedH)
             .toDouble();
-        final expandedNavBottomH =
-            (hasNav
-                ? navH +
-                      (hasGestureBar
-                          ? navSafeBottom + safeBottom / 2
-                          : navSafeBottom + VlDockSheet._navFallbackPad * 2)
-                : 0.0) +
-            outerBorderW;
-        final expandedBodyIme = math.max(0.0, imeBottom - expandedNavBottomH);
         final fullH = imeBottom > 0
             ? math.max(baseFullH, maxAllowedH)
             : baseFullH;
         final halfCap = math.min(
           fullH,
-          math.max(baseHalfH, maxAllowedH - 40.0),
+          math.max(baseHalfH, maxAllowedH - 20.0),
         );
         final halfH = imeBottom > 0
-            ? (baseHalfH + expandedBodyIme).clamp(baseHalfH, halfCap).toDouble()
+            ? (baseHalfH + imeBottom).clamp(baseHalfH, halfCap).toDouble()
             : baseHalfH;
 
         _dockedH = dockedH;
@@ -612,12 +605,11 @@ class _VlDockSheetState extends State<VlDockSheet>
                       ? navFramePad * (1.0 - morphFactor)
                       : fallbackPad)
                 : 0.0;
-            final navBottomH =
-                bottomOffset +
-                safePadBottom +
-                (hasNav ? navH + navPadTop + navPadBottom : 0.0) +
-                outerBorderW;
-            final bodyKeyboardInset = math.max(0.0, imeBottom - navBottomH);
+            // The expanded body extends all the way down to `bottomOffset`
+            // (the nav bar is an overlaid Stack sibling that fades out when
+            // expanded), so the body must clear the full keyboard height above
+            // `bottomOffset` rather than subtracting the hidden nav bar height.
+            final bodyKeyboardInset = math.max(0.0, imeBottom - bottomOffset);
 
             final handleActive = _isDragging || _handleHover.value;
             final applyNavFollow = hasNav && !isExpanded && !_isDragging;
@@ -962,7 +954,7 @@ class _VlDockSheetState extends State<VlDockSheet>
                                                     bodyKeyboardInset,
                                                     math.max(
                                                       0.0,
-                                                      availH - 80.0,
+                                                      availH - 120.0,
                                                     ),
                                                   );
                                             final targetH = math.max(
@@ -973,15 +965,19 @@ class _VlDockSheetState extends State<VlDockSheet>
                                               padding: EdgeInsets.only(
                                                 bottom: padB,
                                               ),
-                                              child: OverflowBox(
-                                                alignment: Alignment.topCenter,
-                                                minWidth:
-                                                    bodyConstraints.maxWidth,
-                                                maxWidth:
-                                                    bodyConstraints.maxWidth,
-                                                minHeight: targetH,
-                                                maxHeight: targetH,
-                                                child: bodyChild!,
+                                              child: MediaQuery.removeViewInsets(
+                                                context: context,
+                                                removeBottom: true,
+                                                child: OverflowBox(
+                                                  alignment: Alignment.topCenter,
+                                                  minWidth:
+                                                      bodyConstraints.maxWidth,
+                                                  maxWidth:
+                                                      bodyConstraints.maxWidth,
+                                                  minHeight: targetH,
+                                                  maxHeight: targetH,
+                                                  child: bodyChild!,
+                                                ),
                                               ),
                                             );
                                           },

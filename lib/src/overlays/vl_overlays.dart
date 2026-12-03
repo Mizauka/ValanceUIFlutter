@@ -1744,7 +1744,11 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
                             math.max(0.0, fullH - 120.0),
                           ),
                         ),
-                        child: _cachedChild,
+                        child: MediaQuery.removeViewInsets(
+                          context: context,
+                          removeBottom: true,
+                          child: _cachedChild,
+                        ),
                       ),
                     ),
                   ),

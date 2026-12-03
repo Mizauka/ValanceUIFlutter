@@ -24,6 +24,7 @@ export 'src/data/vl_table_timeline_chart.dart';
 
 export 'src/forms/vl_date_time_pickers.dart';
 export 'src/forms/vl_input_and_textarea.dart';
+export 'src/forms/vl_ios_keyboard_accessory.dart';
 export 'src/forms/vl_palette_picker.dart';
 export 'src/forms/vl_select.dart';
 export 'src/forms/vl_selection_controls.dart';
