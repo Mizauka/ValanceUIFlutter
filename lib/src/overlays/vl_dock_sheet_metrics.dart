@@ -1,0 +1,433 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show TargetPlatform, immutable;
+
+/// Resting heights for [VlDockSheet].
+enum VlDockDetent { docked, half, full }
+
+/// Pure-Dart geometric layout model for [VlDockSheet].
+///
+/// Captures all platform-specific safe-area, detent, and keyboard inset math
+/// outside the widget tree so cross-platform invariants (iOS notch / home bar,
+/// Android gesture / 3-button nav, Windows, landscape short viewports, IME
+/// + accessory toolbar) can be exhaustively verified without a physical device.
+@immutable
+class VlDockSheetMetrics {
+  const VlDockSheetMetrics({
+    required this.platform,
+    required this.hostWidth,
+    required this.hostHeight,
+    required this.safeTop,
+    required this.safeBottom,
+    required this.navSafeBottom,
+    required this.hasGestureBar,
+    required this.hasNav,
+    required this.navHeight,
+    required this.imeBottom,
+    required this.dockedInsetX,
+    required this.dockedBottomOffset,
+    required this.dockedHeight,
+    required this.maxAllowedHeight,
+    required this.halfHeight,
+    required this.fullHeight,
+    required this.dockRadius,
+    required this.expandedBottomRadius,
+  });
+
+  static const double dockedHeaderHeight = 46.0;
+  static const double expandedHeaderHeight = 56.0;
+  static const double navFramePad = 6.0;
+  static const double navFallbackPad = 12.0;
+  static const double outerBorderWidth = 1.0;
+
+  /// Upper bound for the docked bottom offset when matching the horizontal
+  /// inset on iOS / Android so wider displays never float the dock excessively
+  /// high.
+  static const double maxHorizontalMatchedBottomOffset = 22.0;
+
+  final TargetPlatform platform;
+  final double hostWidth;
+  final double hostHeight;
+  final double safeTop;
+  final double safeBottom;
+  final double navSafeBottom;
+  final bool hasGestureBar;
+  final bool hasNav;
+  final double navHeight;
+  final double imeBottom;
+  final double dockedInsetX;
+  final double dockedBottomOffset;
+  final double dockedHeight;
+  final double maxAllowedHeight;
+  final double halfHeight;
+  final double fullHeight;
+  final double dockRadius;
+  final double expandedBottomRadius;
+
+  /// Stable bottom safe-area inset that survives IME opening (when Flutter
+  /// zeroes `MediaQuery.padding.bottom` while preserving `viewPadding.bottom`).
+  static double resolveSafeBottom({
+    required double paddingBottom,
+    required double viewPaddingBottom,
+    required double imeBottom,
+  }) => math.max(
+    paddingBottom,
+    math.min(viewPaddingBottom, paddingBottom + imeBottom),
+  );
+
+  /// Top safe-area inset applied to the expanded dock sheet.
+  /// On iOS, the expanded sheet must stay below the status bar / Dynamic Island.
+  static double resolveSafeTop({
+    required TargetPlatform platform,
+    required double paddingTop,
+    required double viewPaddingTop,
+  }) => platform == TargetPlatform.iOS
+      ? math.max(0.0, math.max(paddingTop, viewPaddingTop))
+      : 0.0;
+
+  static double dockedInsetXForWidth(double hostW) {
+    final targetW = math.min(380.0, math.max(220.0, hostW - 24.0));
+    return math.max(12.0, (hostW - targetW) / 2);
+  }
+
+  /// Extra bottom offset added to the floating (docked) capsule on desktop /
+  /// generic platforms to clear bottom navigation bars.
+  static double floatingSafeLift(double safeBottom) {
+    if (safeBottom <= 0.0) return 0.0;
+    if (safeBottom > 36.0) return safeBottom;
+    return math.max(0.0, safeBottom - 12.0);
+  }
+
+  /// Docked floating bottom offset:
+  /// - On iOS, matches the horizontal [dockedInsetX] so the embedded bottom
+  ///   nav bar has equal clearance to the bottom, left, and right screen edges,
+  ///   capped at [maxHorizontalMatchedBottomOffset] on wider screens.
+  /// - On Android, tall opaque 3-button nav bars (`safeBottom > 36`) preserve
+  ///   full `dockFloatingInset + safeBottom` clearance; for gesture-bar /
+  ///   fullscreen layouts (`safeBottom <= 36`), compares [safeBottom] with
+  ///   [dockedInsetX].
+  /// - On desktop / other platforms, uses [floatingSafeLift].
+  static double computeDockedBottomOffset({
+    required TargetPlatform platform,
+    required double dockedInsetX,
+    required double dockFloatingInset,
+    required double safeBottom,
+  }) {
+    if (platform == TargetPlatform.iOS) {
+      return dockedInsetX.clamp(
+        dockFloatingInset,
+        maxHorizontalMatchedBottomOffset,
+      );
+    }
+    if (platform == TargetPlatform.android) {
+      if (safeBottom > 36.0) {
+        return dockFloatingInset + safeBottom;
+      }
+      if (safeBottom < dockedInsetX) {
+        final cappedInset = dockedInsetX.clamp(
+          dockFloatingInset,
+          maxHorizontalMatchedBottomOffset,
+        );
+        return math.max(safeBottom, cappedInset);
+      }
+      return safeBottom;
+    }
+    return dockFloatingInset + floatingSafeLift(safeBottom);
+  }
+
+  /// Total vertical clearance from the viewport bottom required so scrollable
+  /// lists behind a docked [VlDockSheet] are never obscured.
+  static double computeDockedClearance({
+    required TargetPlatform platform,
+    required double viewportWidth,
+    required double dockCapsuleHeight,
+    required double dockFloatingInset,
+    required double paddingBottom,
+    required double viewPaddingBottom,
+    required double imeBottom,
+    bool hasNav = true,
+    double extraGap = 16.0,
+  }) {
+    final safeBottom = resolveSafeBottom(
+      paddingBottom: paddingBottom,
+      viewPaddingBottom: viewPaddingBottom,
+      imeBottom: imeBottom,
+    );
+    final navH = hasNav ? dockCapsuleHeight : 0.0;
+    final dockedH =
+        dockedHeaderHeight +
+        (hasNav ? navH + navFramePad : 0.0) +
+        outerBorderWidth * 2;
+    final dockedInsetX = dockedInsetXForWidth(viewportWidth);
+    final bottomOffset = computeDockedBottomOffset(
+      platform: platform,
+      dockedInsetX: dockedInsetX,
+      dockFloatingInset: dockFloatingInset,
+      safeBottom: safeBottom,
+    );
+    return dockedH + bottomOffset + extraGap;
+  }
+
+  /// Computes complete detent & inset geometry for a layout pass.
+  factory VlDockSheetMetrics.compute({
+    required TargetPlatform platform,
+    required double hostWidth,
+    required double hostHeight,
+    required double paddingTop,
+    required double viewPaddingTop,
+    required double paddingBottom,
+    required double viewPaddingBottom,
+    required double imeBottom,
+    required bool hasNav,
+    required double dockCapsuleHeight,
+    required double dockFloatingInset,
+    double halfRatio = 0.58,
+    double fullRatio = 0.88,
+    double expandedBottomRadius = 0.0,
+  }) {
+    final isIOS = platform == TargetPlatform.iOS;
+    final safeBottom = resolveSafeBottom(
+      paddingBottom: paddingBottom,
+      viewPaddingBottom: viewPaddingBottom,
+      imeBottom: imeBottom,
+    );
+    final safeTop = resolveSafeTop(
+      platform: platform,
+      paddingTop: paddingTop,
+      viewPaddingTop: viewPaddingTop,
+    );
+    // iOS has a taller home-indicator inset than Android gesture navigation;
+    // bring the dock twelve logical pixels closer to the bottom edge.
+    final navSafeBottom = isIOS ? math.max(0.0, safeBottom - 12.0) : safeBottom;
+    // Gesture navigation is the ~24–36dp translucent indicator. Windows and
+    // Android three-button navigation either have no bottom inset or a tall
+    // opaque nav bar; those use symmetric fallback padding.
+    final hasGestureBar = safeBottom > 0 && safeBottom <= 36;
+    final navH = hasNav ? dockCapsuleHeight : 0.0;
+    final dockedInsetX = dockedInsetXForWidth(hostWidth);
+    final dockedBottomOffset = computeDockedBottomOffset(
+      platform: platform,
+      dockedInsetX: dockedInsetX,
+      dockFloatingInset: dockFloatingInset,
+      safeBottom: safeBottom,
+    );
+
+    final dockedH =
+        dockedHeaderHeight +
+        (hasNav ? navH + navFramePad * 2 : 0.0) +
+        outerBorderWidth * 2;
+    final maxAllowedH = math.max(dockedH, hostHeight - safeBottom - safeTop);
+    final baseHalfH = math
+        .max(dockedH + 120.0, (hostHeight * halfRatio).roundToDouble())
+        .clamp(dockedH, maxAllowedH)
+        .toDouble();
+    final baseFullH = math
+        .max(
+          dockedH + 180.0,
+          math.max(baseHalfH + 80.0, (hostHeight * fullRatio).roundToDouble()),
+        )
+        .clamp(baseHalfH, maxAllowedH)
+        .toDouble();
+    final fullH = imeBottom > 0
+        ? math.max(baseFullH, maxAllowedH)
+        : baseFullH;
+    final halfTopGap = hostHeight < 500.0 ? 0.0 : 20.0;
+    final halfCap = math.min(
+      fullH,
+      math.max(baseHalfH, maxAllowedH - halfTopGap),
+    );
+    final halfH = imeBottom > 0
+        ? (baseHalfH + imeBottom).clamp(baseHalfH, halfCap).toDouble()
+        : baseHalfH;
+    final dockRadius = hasNav
+        ? navH / 2 + navFramePad + outerBorderWidth
+        : 28.0;
+
+    return VlDockSheetMetrics(
+      platform: platform,
+      hostWidth: hostWidth,
+      hostHeight: hostHeight,
+      safeTop: safeTop,
+      safeBottom: safeBottom,
+      navSafeBottom: navSafeBottom,
+      hasGestureBar: hasGestureBar,
+      hasNav: hasNav,
+      navHeight: navH,
+      imeBottom: imeBottom,
+      dockedInsetX: dockedInsetX,
+      dockedBottomOffset: dockedBottomOffset,
+      dockedHeight: dockedH,
+      maxAllowedHeight: maxAllowedH,
+      halfHeight: halfH,
+      fullHeight: fullH,
+      dockRadius: dockRadius,
+      expandedBottomRadius: expandedBottomRadius,
+    );
+  }
+
+  double targetHeightFor(VlDockDetent detent) => switch (detent) {
+    VlDockDetent.docked => dockedHeight,
+    VlDockDetent.half => halfHeight,
+    VlDockDetent.full => fullHeight,
+  };
+
+  /// Computes per-frame interpolated geometry for a live sheet height
+  /// [rawActiveHeight] (including downward rubber-band values `< dockedHeight`).
+  VlDockSheetFrame frameForHeight(double rawActiveHeight) {
+    final rubberDownOffset = rawActiveHeight < dockedHeight
+        ? (dockedHeight - rawActiveHeight)
+        : 0.0;
+    final boxH = math.max(dockedHeight, rawActiveHeight);
+
+    final span = math.max(1.0, fullHeight - dockedHeight);
+    final expandRatio = ((boxH - dockedHeight) / span).clamp(0.0, 1.0);
+    final morphFactor = (expandRatio / 0.35).clamp(0.0, 1.0);
+
+    final navFade = (1.0 - morphFactor * 1.15).clamp(0.0, 1.0);
+    final navShrinkScale = 1.0 - 0.08 * morphFactor;
+
+    final insetX = (1.0 - morphFactor) * dockedInsetX;
+    final bottomOffset = (1.0 - morphFactor) * dockedBottomOffset;
+    final topRadius = (1.0 - morphFactor) * dockRadius;
+    final bottomRadius =
+        dockRadius + (expandedBottomRadius - dockRadius) * morphFactor;
+    // The card's 1px border is drawn inside its bounds; subtract it from the
+    // safe padding so the nav capsule lands flush on the gesture safe area.
+    final safePadBottom = math.max(
+      0.0,
+      morphFactor * navSafeBottom - outerBorderWidth * morphFactor,
+    );
+    final navPadX = hasNav ? navFramePad + morphFactor * dockedInsetX : 0.0;
+    final fallbackPad =
+        navFramePad + morphFactor * (navFallbackPad - navFramePad);
+    final navPadTop = hasNav
+        ? (hasGestureBar
+              ? navFramePad + morphFactor * (safeBottom / 2 - navFramePad)
+              : fallbackPad)
+        : 0.0;
+    final navPadBottom = hasNav
+        ? (hasGestureBar ? navFramePad * (1.0 - morphFactor) : fallbackPad)
+        : 0.0;
+
+    // The expanded body extends down to `bottomOffset` (the nav bar is an
+    // overlaid Stack sibling that fades out when expanded), so the body must
+    // clear the full keyboard height above `bottomOffset`.
+    final bodyKeyboardInset = math.max(0.0, imeBottom - bottomOffset);
+
+    final headerH =
+        dockedHeaderHeight +
+        (expandedHeaderHeight - dockedHeaderHeight) * morphFactor;
+    final headerPadX = 20.0 - 4.0 * morphFactor;
+    final headerPadTop = 16.0 - 4.0 * morphFactor;
+    final headerPadBottom = 14.0 * morphFactor;
+    final positionedHeight = boxH + safePadBottom;
+    final bodyAvailH = math.max(0.0, positionedHeight - headerH);
+    final bodyLayout = resolveBodyLayout(
+      availHeight: bodyAvailH,
+      bodyKeyboardInset: bodyKeyboardInset,
+    );
+
+    return VlDockSheetFrame(
+      rubberDownOffset: rubberDownOffset,
+      boxHeight: boxH,
+      expandRatio: expandRatio,
+      morphFactor: morphFactor,
+      navFade: navFade,
+      navShrinkScale: navShrinkScale,
+      insetX: insetX,
+      bottomOffset: bottomOffset,
+      topRadius: topRadius,
+      bottomRadius: bottomRadius,
+      safePadBottom: safePadBottom,
+      navPadX: navPadX,
+      navPadTop: navPadTop,
+      navPadBottom: navPadBottom,
+      bodyKeyboardInset: bodyKeyboardInset,
+      headerHeight: headerH,
+      headerPadX: headerPadX,
+      headerPadTop: headerPadTop,
+      headerPadBottom: headerPadBottom,
+      positionedHeight: positionedHeight,
+      sheetTop: hostHeight - bottomOffset - positionedHeight,
+      bodyBottomPadding: bodyLayout.padBottom,
+      bodyTargetHeight: bodyLayout.targetHeight,
+      bodyBottomY: hostHeight - bottomOffset - bodyLayout.padBottom,
+    );
+  }
+
+  static const double minBodyViewportHeight = 80.0;
+
+  /// Resolves the scroll-body bottom keyboard padding and OverflowBox height
+  /// for a given [availHeight] inside the sheet body container.
+  static ({double padBottom, double targetHeight}) resolveBodyLayout({
+    required double availHeight,
+    required double bodyKeyboardInset,
+  }) {
+    if (bodyKeyboardInset <= 0.0 || availHeight < 120.0) {
+      return (padBottom: 0.0, targetHeight: math.max(120.0, availHeight));
+    }
+    final padB = math.min(
+      bodyKeyboardInset,
+      math.max(0.0, availHeight - minBodyViewportHeight),
+    );
+    final targetH = math.max(minBodyViewportHeight, availHeight - padB);
+    return (padBottom: padB, targetHeight: targetH);
+  }
+}
+
+/// Interpolated per-frame geometry snapshot produced by
+/// [VlDockSheetMetrics.frameForHeight].
+@immutable
+class VlDockSheetFrame {
+  const VlDockSheetFrame({
+    required this.rubberDownOffset,
+    required this.boxHeight,
+    required this.expandRatio,
+    required this.morphFactor,
+    required this.navFade,
+    required this.navShrinkScale,
+    required this.insetX,
+    required this.bottomOffset,
+    required this.topRadius,
+    required this.bottomRadius,
+    required this.safePadBottom,
+    required this.navPadX,
+    required this.navPadTop,
+    required this.navPadBottom,
+    required this.bodyKeyboardInset,
+    required this.headerHeight,
+    required this.headerPadX,
+    required this.headerPadTop,
+    required this.headerPadBottom,
+    required this.positionedHeight,
+    required this.sheetTop,
+    required this.bodyBottomPadding,
+    required this.bodyTargetHeight,
+    required this.bodyBottomY,
+  });
+
+  final double rubberDownOffset;
+  final double boxHeight;
+  final double expandRatio;
+  final double morphFactor;
+  final double navFade;
+  final double navShrinkScale;
+  final double insetX;
+  final double bottomOffset;
+  final double topRadius;
+  final double bottomRadius;
+  final double safePadBottom;
+  final double navPadX;
+  final double navPadTop;
+  final double navPadBottom;
+  final double bodyKeyboardInset;
+  final double headerHeight;
+  final double headerPadX;
+  final double headerPadTop;
+  final double headerPadBottom;
+  final double positionedHeight;
+  final double sheetTop;
+  final double bodyBottomPadding;
+  final double bodyTargetHeight;
+  final double bodyBottomY;
+}

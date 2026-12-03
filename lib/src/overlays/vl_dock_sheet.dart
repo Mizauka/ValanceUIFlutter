@@ -11,8 +11,10 @@ import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
+import 'vl_dock_sheet_metrics.dart';
 
-enum VlDockDetent { docked, half, full }
+export 'vl_dock_sheet_metrics.dart'
+    show VlDockDetent, VlDockSheetFrame, VlDockSheetMetrics;
 
 typedef VlDockNavMotion = ({bool pressed, bool dragging, Offset follow});
 
@@ -76,72 +78,8 @@ class VlDockSheet extends StatefulWidget {
   final Widget? navBar;
   final Widget child;
 
-  static const double _dockedHeaderHeight = 46.0;
-  static const double _expandedHeaderHeight = 56.0;
-  static const double _navFramePad = 6.0;
-  static const double _navFallbackPad = 12.0;
-  static const double _outerBorderWidth = 1.0;
-
-  /// Upper bound for the docked bottom offset when matching the horizontal
-  /// inset on iOS / Android so wider displays never float the dock excessively
-  /// high.
-  static const double _maxHorizontalMatchedBottomOffset = 22.0;
-
-  static double _dockedInsetXForWidth(double hostW) {
-    final targetW = math.min(380.0, math.max(220.0, hostW - 24.0));
-    return math.max(12.0, (hostW - targetW) / 2);
-  }
-
-  /// Docked floating bottom offset:
-  /// - On iOS, matches the horizontal [dockedInsetX] so the embedded bottom
-  ///   nav bar has equal clearance to the bottom, left, and right screen edges,
-  ///   capped at [_maxHorizontalMatchedBottomOffset] on wider screens.
-  /// - On Android, tall opaque 3-button nav bars (`safeBottom > 36`) preserve
-  ///   full `dockFloatingInset + safeBottom` clearance; for gesture-bar /
-  ///   fullscreen layouts (`safeBottom <= 36`), compares [safeBottom] with
-  ///   [dockedInsetX]: when `safeBottom < dockedInsetX`, follows [dockedInsetX]
-  ///   capped at [_maxHorizontalMatchedBottomOffset] (never dipping below
-  ///   [safeBottom]), otherwise uses [safeBottom].
-  /// - On desktop / other platforms, preserves the existing [floatingSafeLift]
-  ///   logic.
-  static double _dockedBottomOffset({
-    required TargetPlatform platform,
-    required double dockedInsetX,
-    required double dockFloatingInset,
-    required double safeBottom,
-  }) {
-    if (platform == TargetPlatform.iOS) {
-      return dockedInsetX.clamp(
-        dockFloatingInset,
-        _maxHorizontalMatchedBottomOffset,
-      );
-    }
-    if (platform == TargetPlatform.android) {
-      if (safeBottom > 36.0) {
-        return dockFloatingInset + safeBottom;
-      }
-      if (safeBottom < dockedInsetX) {
-        final cappedInset = dockedInsetX.clamp(
-          dockFloatingInset,
-          _maxHorizontalMatchedBottomOffset,
-        );
-        return math.max(safeBottom, cappedInset);
-      }
-      return safeBottom;
-    }
-    return dockFloatingInset + floatingSafeLift(safeBottom);
-  }
-
-  /// Extra bottom offset added to the floating (docked) capsule to clear bottom
-  /// system navigation / gesture indicator bars (`safeBottom`):
-  /// - Translucent gesture indicators (`<= 36dp`) lift only to `max(12dp, safeBottom)`
-  ///   so we don't double-stack `12dp + safeBottom` into an excessive gap.
-  /// - Tall opaque navigation bars (`> 36dp`) get the full `safeBottom` lift.
-  static double floatingSafeLift(double safeBottom) {
-    if (safeBottom <= 0.0) return 0.0;
-    if (safeBottom > 36.0) return safeBottom;
-    return math.max(0.0, safeBottom - 12.0);
-  }
+  static double floatingSafeLift(double safeBottom) =>
+      VlDockSheetMetrics.floatingSafeLift(safeBottom);
 
   /// Total vertical clearance from the viewport bottom required so scrollable
   /// lists behind a docked [VlDockSheet] are never obscured.
@@ -152,27 +90,17 @@ class VlDockSheet extends StatefulWidget {
   }) {
     final scale = context.vlScale;
     final media = MediaQuery.of(context);
-    final platform = Theme.of(context).platform;
-    final safeBottom = math.max(
-      media.padding.bottom,
-      math.min(
-        media.viewPadding.bottom,
-        media.padding.bottom + media.viewInsets.bottom,
-      ),
-    );
-    final navH = hasNav ? scale.dockCapsuleHeight : 0.0;
-    final dockedH =
-        _dockedHeaderHeight +
-        (hasNav ? navH + _navFramePad : 0.0) +
-        _outerBorderWidth * 2;
-    final dockedInsetX = _dockedInsetXForWidth(media.size.width);
-    final bottomOffset = _dockedBottomOffset(
-      platform: platform,
-      dockedInsetX: dockedInsetX,
+    return VlDockSheetMetrics.computeDockedClearance(
+      platform: Theme.of(context).platform,
+      viewportWidth: media.size.width,
+      dockCapsuleHeight: scale.dockCapsuleHeight,
       dockFloatingInset: scale.dockFloatingInset,
-      safeBottom: safeBottom,
+      paddingBottom: media.padding.bottom,
+      viewPaddingBottom: media.viewPadding.bottom,
+      imeBottom: media.viewInsets.bottom,
+      hasNav: hasNav,
+      extraGap: extraGap,
     );
-    return dockedH + bottomOffset + extraGap;
   }
 
   @override
@@ -450,87 +378,40 @@ class _VlDockSheetState extends State<VlDockSheet>
     final t = context.vl;
     final scale = context.vlScale;
     final media = MediaQuery.of(context);
-    final imeBottom = media.viewInsets.bottom;
     final platform = Theme.of(context).platform;
-    final isIOS = platform == TargetPlatform.iOS;
-    final safeBottom = math.max(
-      media.padding.bottom,
-      math.min(media.viewPadding.bottom, media.padding.bottom + imeBottom),
-    );
-    // On iOS the expanded sheet must stay below the status bar instead of
-    // sliding under the Dynamic Island / notch.
-    final safeTop = isIOS
-        ? math.max(0.0, math.max(media.padding.top, media.viewPadding.top))
-        : 0.0;
-    // iOS has a taller home-indicator inset than Android gesture navigation;
-    // bring the dock twelve logical pixels closer to the bottom edge.
-    final navSafeBottom = isIOS ? math.max(0.0, safeBottom - 12.0) : safeBottom;
-    // Gesture navigation is the ~24–36dp translucent indicator. Windows and
-    // Android three-button navigation either have no bottom inset or a tall
-    // opaque nav bar; those use symmetric fallback padding instead of the
-    // gesture-specific "half above, flush below" rhythm.
-    final hasGestureBar = safeBottom > 0 && safeBottom <= 36;
     final cachedBody = RepaintBoundary(
       child: Container(color: t.bgBase, child: widget.child),
     );
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final hostW = constraints.maxWidth;
-        final hostH = constraints.maxHeight;
         final hasNav = widget.navBar != null;
-        final navH = hasNav ? scale.dockCapsuleHeight : 0.0;
-        const navFramePad = VlDockSheet._navFramePad;
-        const dockedHeaderH = VlDockSheet._dockedHeaderHeight;
-        const outerBorderW = VlDockSheet._outerBorderWidth;
-        final dockedInsetX = VlDockSheet._dockedInsetXForWidth(hostW);
-        final dockedBottomOffset = VlDockSheet._dockedBottomOffset(
+        final metrics = VlDockSheetMetrics.compute(
           platform: platform,
-          dockedInsetX: dockedInsetX,
+          hostWidth: constraints.maxWidth,
+          hostHeight: constraints.maxHeight,
+          paddingTop: media.padding.top,
+          viewPaddingTop: media.viewPadding.top,
+          paddingBottom: media.padding.bottom,
+          viewPaddingBottom: media.viewPadding.bottom,
+          imeBottom: media.viewInsets.bottom,
+          hasNav: hasNav,
+          dockCapsuleHeight: scale.dockCapsuleHeight,
           dockFloatingInset: scale.dockFloatingInset,
-          safeBottom: safeBottom,
+          halfRatio: widget.halfRatio,
+          fullRatio: widget.fullRatio,
+          expandedBottomRadius: widget.expandedBottomRadius,
         );
-
-        final dockedH =
-            dockedHeaderH +
-            (hasNav ? navH + navFramePad * 2 : 0.0) +
-            outerBorderW * 2;
-        final maxAllowedH = math.max(dockedH, hostH - safeBottom - safeTop);
-        final baseHalfH = math
-            .max(dockedH + 120.0, (hostH * widget.halfRatio).roundToDouble())
-            .clamp(dockedH, maxAllowedH)
-            .toDouble();
-        final baseFullH = math
-            .max(
-              dockedH + 180.0,
-              math.max(
-                baseHalfH + 80.0,
-                (hostH * widget.fullRatio).roundToDouble(),
-              ),
-            )
-            .clamp(baseHalfH, maxAllowedH)
-            .toDouble();
-        final fullH = imeBottom > 0
-            ? math.max(baseFullH, maxAllowedH)
-            : baseFullH;
-        final halfCap = math.min(
-          fullH,
-          math.max(baseHalfH, maxAllowedH - 20.0),
-        );
-        final halfH = imeBottom > 0
-            ? (baseHalfH + imeBottom).clamp(baseHalfH, halfCap).toDouble()
-            : baseHalfH;
+        const outerBorderW = VlDockSheetMetrics.outerBorderWidth;
+        final dockedH = metrics.dockedHeight;
+        final halfH = metrics.halfHeight;
+        final fullH = metrics.fullHeight;
 
         _dockedH = dockedH;
         _halfH = halfH;
         _fullH = fullH;
 
-        final detentTarget = _targetForDetent(
-          widget.detent,
-          dockedH,
-          halfH,
-          fullH,
-        );
+        final detentTarget = metrics.targetHeightFor(widget.detent);
         if (!_hasHeightInit) {
           _hasHeightInit = true;
           _height.value = detentTarget;
@@ -544,9 +425,6 @@ class _VlDockSheetState extends State<VlDockSheet>
           }
         }
 
-        final dockRadius = hasNav
-            ? navH / 2 + navFramePad + outerBorderW
-            : 28.0;
         final isExpanded = widget.detent != VlDockDetent.docked;
 
         final navWidget = hasNav
@@ -557,59 +435,26 @@ class _VlDockSheetState extends State<VlDockSheet>
           animation: Listenable.merge([_height, _handleHover]),
           builder: (context, bodyChild) {
             final rawActiveH = _isDragging ? _dragRawH : _height.value;
-            final rubberDownOffset = rawActiveH < dockedH
-                ? (dockedH - rawActiveH)
-                : 0.0;
-            final boxH = math.max(dockedH, rawActiveH);
-
-            final span = math.max(1.0, fullH - dockedH);
-            final expandRatio = ((boxH - dockedH) / span).clamp(0.0, 1.0);
-            final morphFactor = (expandRatio / 0.35).clamp(0.0, 1.0);
+            final frame = metrics.frameForHeight(rawActiveH);
+            final rubberDownOffset = frame.rubberDownOffset;
+            final boxH = frame.boxHeight;
+            final expandRatio = frame.expandRatio;
+            final morphFactor = frame.morphFactor;
             final showExpandedChrome =
                 isExpanded || _isDragging || morphFactor > 0.01;
 
-            final navFade = (1.0 - morphFactor * 1.15).clamp(0.0, 1.0);
-            final navShrinkScale = 1.0 - 0.08 * morphFactor;
+            final navFade = frame.navFade;
+            final navShrinkScale = frame.navShrinkScale;
 
-            final insetX = (1.0 - morphFactor) * dockedInsetX;
-            final bottomOffset = (1.0 - morphFactor) * dockedBottomOffset;
-            final topRadius = (1.0 - morphFactor) * dockRadius;
-            final bottomRadius =
-                dockRadius +
-                (widget.expandedBottomRadius - dockRadius) * morphFactor;
-            // The card's 1px border is drawn inside its bounds; subtract it
-            // from the safe padding so the nav capsule lands exactly on the
-            // top edge of the gesture safe area, not one pixel above it.
-            final safePadBottom = math.max(
-              0.0,
-              morphFactor * navSafeBottom - outerBorderW * morphFactor,
-            );
-            final navPadX = hasNav
-                ? navFramePad + morphFactor * dockedInsetX
-                : 0.0;
-            // Gesture navigation: expanded capsule sits directly on the
-            // gesture safe area with half of its height above. With no safe
-            // area (Windows) or a three-button navigation bar, fall back to
-            // the same fixed margin above and below the capsule.
-            final fallbackPad =
-                navFramePad +
-                morphFactor * (VlDockSheet._navFallbackPad - navFramePad);
-            final navPadTop = hasNav
-                ? (hasGestureBar
-                      ? navFramePad +
-                            morphFactor * (safeBottom / 2 - navFramePad)
-                      : fallbackPad)
-                : 0.0;
-            final navPadBottom = hasNav
-                ? (hasGestureBar
-                      ? navFramePad * (1.0 - morphFactor)
-                      : fallbackPad)
-                : 0.0;
-            // The expanded body extends all the way down to `bottomOffset`
-            // (the nav bar is an overlaid Stack sibling that fades out when
-            // expanded), so the body must clear the full keyboard height above
-            // `bottomOffset` rather than subtracting the hidden nav bar height.
-            final bodyKeyboardInset = math.max(0.0, imeBottom - bottomOffset);
+            final insetX = frame.insetX;
+            final bottomOffset = frame.bottomOffset;
+            final topRadius = frame.topRadius;
+            final bottomRadius = frame.bottomRadius;
+            final safePadBottom = frame.safePadBottom;
+            final navPadX = frame.navPadX;
+            final navPadTop = frame.navPadTop;
+            final navPadBottom = frame.navPadBottom;
+            final bodyKeyboardInset = frame.bodyKeyboardInset;
 
             final handleActive = _isDragging || _handleHover.value;
             final applyNavFollow = hasNav && !isExpanded && !_isDragging;
@@ -617,14 +462,10 @@ class _VlDockSheetState extends State<VlDockSheet>
             final cardBg =
                 Color.lerp(t.bgActivity, t.bgSurface, morphFactor) ??
                 t.bgActivity;
-            final headerH =
-                VlDockSheet._dockedHeaderHeight +
-                (VlDockSheet._expandedHeaderHeight -
-                        VlDockSheet._dockedHeaderHeight) *
-                    morphFactor;
-            final headerPadX = 20.0 - 4.0 * morphFactor;
-            final headerPadTop = 16.0 - 4.0 * morphFactor;
-            final headerPadBottom = 14.0 * morphFactor;
+            final headerH = frame.headerHeight;
+            final headerPadX = frame.headerPadX;
+            final headerPadTop = frame.headerPadTop;
+            final headerPadBottom = frame.headerPadBottom;
             final isFlushBorder = topRadius <= 0.5 && bottomRadius <= 0.5;
             final isExpandedBottomRounded =
                 topRadius <= 0.5 && bottomRadius > 0.5;
@@ -946,24 +787,16 @@ class _VlDockSheetState extends State<VlDockSheet>
                                         color: t.bgBase,
                                         child: LayoutBuilder(
                                           builder: (context, bodyConstraints) {
-                                            final availH =
-                                                bodyConstraints.maxHeight;
-                                            final padB = availH < 120.0
-                                                ? 0.0
-                                                : math.min(
-                                                    bodyKeyboardInset,
-                                                    math.max(
-                                                      0.0,
-                                                      availH - 120.0,
-                                                    ),
-                                                  );
-                                            final targetH = math.max(
-                                              120.0,
-                                              availH - padB,
-                                            );
+                                            final layout =
+                                                VlDockSheetMetrics.resolveBodyLayout(
+                                                  availHeight:
+                                                      bodyConstraints.maxHeight,
+                                                  bodyKeyboardInset:
+                                                      bodyKeyboardInset,
+                                                );
                                             return Padding(
                                               padding: EdgeInsets.only(
-                                                bottom: padB,
+                                                bottom: layout.padBottom,
                                               ),
                                               child: MediaQuery.removeViewInsets(
                                                 context: context,
@@ -974,8 +807,10 @@ class _VlDockSheetState extends State<VlDockSheet>
                                                       bodyConstraints.maxWidth,
                                                   maxWidth:
                                                       bodyConstraints.maxWidth,
-                                                  minHeight: targetH,
-                                                  maxHeight: targetH,
+                                                  minHeight:
+                                                      layout.targetHeight,
+                                                  maxHeight:
+                                                      layout.targetHeight,
                                                   child: bodyChild!,
                                                 ),
                                               ),
