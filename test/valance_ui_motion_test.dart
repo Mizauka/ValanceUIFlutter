@@ -657,11 +657,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(detent, VlDockDetent.half);
 
-    await tester.tap(find.text('全屏'));
+    await tester.tap(find.byKey(const ValueKey('vl-dock-detent-btn')));
     await tester.pumpAndSettle();
     expect(detent, VlDockDetent.full);
 
-    await tester.tap(find.text('收起'));
+    await tester.tap(find.byKey(const ValueKey('vl-dock-detent-btn')));
     await tester.pumpAndSettle();
     expect(detent, VlDockDetent.docked);
     expect(tester.takeException(), isNull);
@@ -725,7 +725,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('全高'));
+      await tester.tap(find.byKey(const ValueKey('vl-sheet-detent-btn')));
       await tester.pumpAndSettle();
       expect(full, isTrue);
       expect(tester.takeException(), isNull);
@@ -814,12 +814,12 @@ void main() {
       expect(headerTopAfter, lessThan(headerTopBefore - 80));
 
       // Cycle half -> full -> docked via pill button; collapse dismisses focus.
-      await tester.tap(find.text('全屏'));
+      await tester.tap(find.byKey(const ValueKey('vl-dock-detent-btn')));
       await tester.pumpAndSettle();
       expect(detent, VlDockDetent.full);
       expect(focusNode.hasFocus, isTrue);
 
-      await tester.tap(find.text('收起'));
+      await tester.tap(find.byKey(const ValueKey('vl-dock-detent-btn')));
       await tester.pumpAndSettle();
       expect(detent, VlDockDetent.docked);
       expect(focusNode.hasFocus, isFalse);
@@ -887,7 +887,7 @@ void main() {
       final titleTopAfter = tester.getTopLeft(find.text('Edit Lab')).dy;
       expect(titleTopAfter, lessThan(titleTopBefore - 80));
 
-      await tester.tap(find.byType(VlIconButton));
+      await tester.tap(find.byKey(const ValueKey('vl-sheet-detent-btn')));
       await tester.pumpAndSettle();
       expect(open, isFalse);
       expect(focusNode.hasFocus, isFalse);
@@ -1032,9 +1032,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // Floating (docked): total bottomOffset = max(12, 24) = 24 (no excessive 12+24 gap).
-      // Card bottom = 844 - 24 = 820; VlBottomDock bottom = 820 - 7 = 813.
+      // Card bottom = 844 - 24 = 820; VlBottomDock bottom = 820 - navFramePad(6) = 814.
       final floatingDockBottom = tester.getRect(find.byType(VlBottomDock)).bottom;
-      expect(floatingDockBottom, closeTo(813.0, 0.5));
+      expect(floatingDockBottom, closeTo(814.0, 0.5));
       final cardTop = tester.getTopLeft(find.text('DOSE')).dy - 14.0;
       expect(VlDockSheet.dockedClearance(sheetCtx), greaterThan(844.0 - cardTop));
 
@@ -1090,8 +1090,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // Expanded (half): hidden nav capsule stays lifted above the 24dp gesture safe area.
       final fixedDockBottom = tester.getRect(find.byType(VlBottomDock)).bottom;
-      expect(fixedDockBottom, lessThanOrEqualTo(844.0 - 24.0 - 6.0));
+      expect(fixedDockBottom, lessThanOrEqualTo(844.0 - 24.0));
 
       // Tall 3-button nav (48dp > 36dp): floating dock lifts by 48dp and clearance grows.
       detent = VlDockDetent.docked;
@@ -1148,7 +1149,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final dock3BtnBottom = tester.getRect(find.byType(VlBottomDock)).bottom;
-      expect(dock3BtnBottom, closeTo(844.0 - 12.0 - 48.0 - 7.0, 0.5));
+      expect(dock3BtnBottom, closeTo(844.0 - 12.0 - 48.0 - 6.0, 0.5));
       expect(VlDockSheet.dockedClearance(sheetCtx), greaterThan(170.0));
       expect(tester.takeException(), isNull);
     },

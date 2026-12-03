@@ -1,0 +1,296 @@
+import 'package:flutter/foundation.dart' show TargetPlatform;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:valance_ui/valance_ui.dart';
+
+class _DeviceProfile {
+  const _DeviceProfile({
+    required this.name,
+    required this.platform,
+    required this.width,
+    required this.height,
+    required this.top,
+    required this.bottom,
+    this.imeHeights = const [0.0, 300.0, 336.0, 376.0],
+  });
+
+  final String name;
+  final TargetPlatform platform;
+  final double width;
+  final double height;
+  final double top;
+  final double bottom;
+  final List<double> imeHeights;
+}
+
+void main() {
+  const profiles = <_DeviceProfile>[
+    _DeviceProfile(
+      name: 'iPhone SE (3rd gen)',
+      platform: TargetPlatform.iOS,
+      width: 375,
+      height: 667,
+      top: 20,
+      bottom: 0,
+      imeHeights: [0.0, 260.0, 300.0],
+    ),
+    _DeviceProfile(
+      name: 'iPhone 15 Pro',
+      platform: TargetPlatform.iOS,
+      width: 393,
+      height: 852,
+      top: 59,
+      bottom: 34,
+      imeHeights: [0.0, 336.0, 376.0],
+    ),
+    _DeviceProfile(
+      name: 'iPhone 16 Pro Max',
+      platform: TargetPlatform.iOS,
+      width: 440,
+      height: 956,
+      top: 62,
+      bottom: 34,
+      imeHeights: [0.0, 346.0, 386.0],
+    ),
+    _DeviceProfile(
+      name: 'iPhone 15 Pro landscape',
+      platform: TargetPlatform.iOS,
+      width: 852,
+      height: 393,
+      top: 0,
+      bottom: 21,
+      imeHeights: [0.0, 210.0, 250.0],
+    ),
+    _DeviceProfile(
+      name: 'Android gesture bar',
+      platform: TargetPlatform.android,
+      width: 412,
+      height: 915,
+      top: 32,
+      bottom: 24,
+      imeHeights: [0.0, 320.0],
+    ),
+    _DeviceProfile(
+      name: 'Android 3-button nav',
+      platform: TargetPlatform.android,
+      width: 412,
+      height: 915,
+      top: 32,
+      bottom: 48,
+      imeHeights: [0.0, 320.0],
+    ),
+    _DeviceProfile(
+      name: 'Windows compact phone width',
+      platform: TargetPlatform.windows,
+      width: 420,
+      height: 820,
+      top: 0,
+      bottom: 0,
+      imeHeights: [0.0],
+    ),
+  ];
+
+  group('VlDockSheetMetrics cross-platform geometry matrix', () {
+    test(
+      'satisfies hard non-overlap, top safe-area, and keyboard clearance invariants across every device x detent x keyboard combination',
+      () {
+        var casesChecked = 0;
+
+        for (final dev in profiles) {
+          final scale = VlScaleMetrics.fromWidth(dev.width);
+          for (final hasNav in const [true, false]) {
+            for (final ime in dev.imeHeights) {
+              // Simulate Flutter MediaQuery when IME opens: padding.bottom zeroes,
+              // viewPadding.bottom retains the hardware bottom inset.
+              final padBottom = ime > 0 ? 0.0 : dev.bottom;
+              final metrics = VlDockSheetMetrics.compute(
+                platform: dev.platform,
+                hostWidth: dev.width,
+                hostHeight: dev.height,
+                paddingTop: dev.top,
+                viewPaddingTop: dev.top,
+                paddingBottom: padBottom,
+                viewPaddingBottom: dev.bottom,
+                imeBottom: ime,
+                hasNav: hasNav,
+                dockCapsuleHeight: scale.dockCapsuleHeight,
+                dockFloatingInset: scale.dockFloatingInset,
+              );
+
+              // Basic finite & monotonic detent invariants
+              expect(
+                metrics.dockedHeight,
+                greaterThan(0.0),
+                reason: '${dev.name} nav=$hasNav ime=$ime',
+              );
+              expect(
+                metrics.halfHeight,
+                greaterThanOrEqualTo(metrics.dockedHeight),
+                reason: '${dev.name} nav=$hasNav ime=$ime',
+              );
+              expect(
+                metrics.fullHeight,
+                greaterThanOrEqualTo(metrics.halfHeight),
+                reason: '${dev.name} nav=$hasNav ime=$ime',
+              );
+
+              // Safe bottom must never collapse to 0 when IME opens
+              expect(
+                metrics.safeBottom,
+                closeTo(dev.bottom, 0.01),
+                reason: '${dev.name} safeBottom stability under ime=$ime',
+              );
+
+              for (final detent in VlDockDetent.values) {
+                final h = metrics.targetHeightFor(detent);
+                final frame = metrics.frameForHeight(h);
+                casesChecked++;
+
+                // All computed coordinates must be finite & non-negative
+                expect(frame.positionedHeight.isFinite, isTrue);
+                expect(frame.bodyBottomPadding.isFinite, isTrue);
+                expect(frame.bodyTargetHeight.isFinite, isTrue);
+                expect(frame.insetX, greaterThanOrEqualTo(0.0));
+                expect(frame.bottomOffset, greaterThanOrEqualTo(0.0));
+                expect(frame.bodyBottomPadding, greaterThanOrEqualTo(0.0));
+                expect(
+                  frame.bodyTargetHeight,
+                  greaterThanOrEqualTo(
+                    VlDockSheetMetrics.minBodyViewportHeight,
+                  ),
+                );
+
+                // iOS expanded sheet MUST stay below Dynamic Island / status bar
+                if (dev.platform == TargetPlatform.iOS &&
+                    detent != VlDockDetent.docked) {
+                  expect(
+                    frame.sheetTop,
+                    greaterThanOrEqualTo(dev.top - 0.5),
+                    reason:
+                        '${dev.name} detent=$detent ime=$ime overlapped iOS status bar (sheetTop=${frame.sheetTop}, top=${dev.top})',
+                  );
+                }
+
+                // Expanded sheet body MUST clear the full keyboard + accessory bar
+                // whenever at least `minBodyViewportHeight` fits above the keyboard.
+                final physicalRoomAboveKeyboard =
+                    (dev.height - ime) -
+                    (frame.sheetTop + frame.headerHeight);
+                if (detent != VlDockDetent.docked &&
+                    ime > 0 &&
+                    physicalRoomAboveKeyboard >=
+                        VlDockSheetMetrics.minBodyViewportHeight) {
+                  expect(
+                    frame.bodyBottomY,
+                    lessThanOrEqualTo(dev.height - ime + 0.5),
+                    reason:
+                        '${dev.name} detent=$detent nav=$hasNav ime=$ime buried body behind keyboard (bodyBottomY=${frame.bodyBottomY}, kbTop=${dev.height - ime})',
+                  );
+                }
+              }
+
+              // Downward rubber-band past docked floor must never produce NaN/negatives
+              final rubber = metrics.frameForHeight(metrics.dockedHeight - 36.0);
+              expect(rubber.rubberDownOffset, closeTo(36.0, 0.01));
+              expect(rubber.boxHeight, closeTo(metrics.dockedHeight, 0.01));
+              expect(rubber.bodyTargetHeight, greaterThanOrEqualTo(120.0));
+            }
+          }
+        }
+
+        expect(casesChecked, greaterThanOrEqualTo(100));
+      },
+    );
+
+    test(
+      'iOS docked bottom offset matches horizontal inset (capped at 22dp) while Android 3-button lifts full safeBottom',
+      () {
+        // iPhone 15 Pro (393w): targetW=369 -> insetX=12 -> bottomOffset=12
+        final ios393 = VlDockSheetMetrics.compute(
+          platform: TargetPlatform.iOS,
+          hostWidth: 393,
+          hostHeight: 852,
+          paddingTop: 59,
+          viewPaddingTop: 59,
+          paddingBottom: 34,
+          viewPaddingBottom: 34,
+          imeBottom: 0,
+          hasNav: true,
+          dockCapsuleHeight: 60,
+          dockFloatingInset: 12,
+        );
+        expect(ios393.dockedBottomOffset, closeTo(ios393.dockedInsetX, 0.01));
+
+        // Wider iPhone 16 Pro Max (440w): insetX=30 -> capped at 22dp
+        final ios440 = VlDockSheetMetrics.compute(
+          platform: TargetPlatform.iOS,
+          hostWidth: 440,
+          hostHeight: 956,
+          paddingTop: 62,
+          viewPaddingTop: 62,
+          paddingBottom: 34,
+          viewPaddingBottom: 34,
+          imeBottom: 0,
+          hasNav: true,
+          dockCapsuleHeight: 60,
+          dockFloatingInset: 12,
+        );
+        expect(
+          ios440.dockedBottomOffset,
+          closeTo(VlDockSheetMetrics.maxHorizontalMatchedBottomOffset, 0.01),
+        );
+
+        // Android 3-button nav (48dp > 36dp): full 12 + 48 = 60dp lift
+        final android3Btn = VlDockSheetMetrics.compute(
+          platform: TargetPlatform.android,
+          hostWidth: 412,
+          hostHeight: 915,
+          paddingTop: 32,
+          viewPaddingTop: 32,
+          paddingBottom: 48,
+          viewPaddingBottom: 48,
+          imeBottom: 0,
+          hasNav: true,
+          dockCapsuleHeight: 60,
+          dockFloatingInset: 12,
+        );
+        expect(android3Btn.dockedBottomOffset, closeTo(60.0, 0.01));
+      },
+    );
+
+    test(
+      'half detent rises significantly when keyboard opens on iPhone 15 Pro so form workspace stays usable',
+      () {
+        final closed = VlDockSheetMetrics.compute(
+          platform: TargetPlatform.iOS,
+          hostWidth: 393,
+          hostHeight: 852,
+          paddingTop: 59,
+          viewPaddingTop: 59,
+          paddingBottom: 34,
+          viewPaddingBottom: 34,
+          imeBottom: 0,
+          hasNav: true,
+          dockCapsuleHeight: 60,
+          dockFloatingInset: 12,
+        );
+        final open = VlDockSheetMetrics.compute(
+          platform: TargetPlatform.iOS,
+          hostWidth: 393,
+          hostHeight: 852,
+          paddingTop: 59,
+          viewPaddingTop: 59,
+          paddingBottom: 0,
+          viewPaddingBottom: 34,
+          imeBottom: 376,
+          hasNav: true,
+          dockCapsuleHeight: 60,
+          dockFloatingInset: 12,
+        );
+        expect(open.halfHeight, greaterThan(closed.halfHeight + 200.0));
+        final openFrame = open.frameForHeight(open.halfHeight);
+        expect(openFrame.bodyTargetHeight, greaterThan(280.0));
+        expect(openFrame.bodyBottomY, closeTo(852.0 - 376.0, 0.5));
+      },
+    );
+  });
+}
