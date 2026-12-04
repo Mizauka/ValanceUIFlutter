@@ -64,19 +64,13 @@ class _VlFolderRowState extends State<VlFolderRow> {
               ? t.bgHover.withValues(alpha: 0.42)
               : t.bgHover.withValues(alpha: 0),
         ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            splashFactory: InkRipple.splashFactory,
-            splashColor: t.primary.base.withValues(alpha: 0.18),
-            highlightColor: t.primary.base.withValues(alpha: 0.08),
-            hoverColor: Colors.transparent,
-            focusColor: Colors.transparent,
-            onTap: widget.onTap,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: widget.horizontalPadding,
-              ),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.horizontalPadding,
+            ),
               child: Row(
                 children: [
                   SizedBox(
@@ -136,8 +130,7 @@ class _VlFolderRowState extends State<VlFolderRow> {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }
 
@@ -310,17 +303,11 @@ class _VlTreeFileRowState extends State<VlTreeFileRow> {
               ? t.bgHover.withValues(alpha: 0.42)
               : t.bgHover.withValues(alpha: 0),
         ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            splashFactory: InkRipple.splashFactory,
-            splashColor: t.primary.base.withValues(alpha: 0.18),
-            highlightColor: t.primary.base.withValues(alpha: 0.08),
-            hoverColor: Colors.transparent,
-            focusColor: Colors.transparent,
-            onTap: _handleTap,
-            child: Stack(
-              alignment: Alignment.center,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _handleTap,
+          child: Stack(
+            alignment: Alignment.center,
               children: [
                 Positioned(
                   left: 0,
@@ -386,8 +373,7 @@ class _VlTreeFileRowState extends State<VlTreeFileRow> {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }
 

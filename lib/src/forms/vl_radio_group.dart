@@ -1,6 +1,4 @@
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart'
-    show Colors, InkRipple, InkWell, Material, MaterialType;
 
 import '../primitives/vl_shape.dart';
 import '../theme/motion.dart';
@@ -131,28 +129,21 @@ class VlRadioGroup<T> extends StatelessWidget {
                   width: 1,
                 ),
               ),
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  splashFactory: InkRipple.splashFactory,
-                  splashColor: accent.base.withValues(alpha: 0.20),
-                  highlightColor: accent.base.withValues(alpha: 0.08),
-                  hoverColor: Colors.transparent,
-                  focusColor: Colors.transparent,
-                  onTap: isDisabled ? null : () => onChanged(opt.value),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        circle,
-                        const SizedBox(width: 9),
-                        Expanded(child: textCol),
-                      ],
-                    ),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: isDisabled ? null : () => onChanged(opt.value),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      circle,
+                      const SizedBox(width: 9),
+                      Expanded(child: textCol),
+                    ],
                   ),
                 ),
               ),

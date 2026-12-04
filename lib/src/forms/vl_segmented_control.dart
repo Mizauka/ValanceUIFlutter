@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../icons/vl_icon.dart';
 import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
+import '../primitives/vl_elastic_press.dart';
 import '../primitives/vl_focusable.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
@@ -63,6 +64,12 @@ class VlSegmentedControl<T> extends StatefulWidget {
 
 class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
     with TickerProviderStateMixin {
+  static final SpringDescription _liftPressSpring =
+      SpringDescription.withDurationAndBounce(
+        duration: const Duration(milliseconds: 260),
+        bounce: 0.22,
+      );
+
   final GlobalKey _trackKey = GlobalKey();
   List<GlobalKey> _itemKeys = [];
   late final VlSpring _thumbX = VlSpring(this, 0.0, rest: 0.4);
@@ -274,7 +281,7 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
       _thumbW.jumpTo(_cells[idx].width);
       return;
     }
-    _lift.springTo(1.0, VlSprings.lift, endsOnArrival: true);
+    _lift.springTo(1.0, _liftPressSpring);
     _thumbX.springTo(_cells[idx].start, VlSprings.travel);
     _thumbW.springTo(_cells[idx].width, VlSprings.travel);
   }
@@ -291,11 +298,18 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
     final localDx = trackBox.globalToLocal(e.position).dx - 2.0;
     final idx = _cellIndexAtLocalX(localDx);
     final cell = _cells[idx];
-    final clampedStart = (localDx - cell.width / 2).clamp(
-      _cells.first.start - 6.0,
-      _cells.last.start + 6.0,
-    );
-    _thumbX.springTo(clampedStart, VlSprings.follow);
+    final rawStart = localDx - cell.width / 2;
+    final minX = _cells.first.start;
+    final maxX = _cells.last.start;
+    final double targetStart;
+    if (rawStart < minX) {
+      targetStart = minX + vlRubberBand(rawStart - minX, 14.0);
+    } else if (rawStart > maxX) {
+      targetStart = maxX + vlRubberBand(rawStart - maxX, 14.0);
+    } else {
+      targetStart = rawStart;
+    }
+    _thumbX.springTo(targetStart, VlSprings.follow);
     _thumbW.springTo(cell.width, VlSprings.follow);
     if (idx != _pressedIndex) {
       HapticFeedback.selectionClick();
@@ -492,12 +506,12 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
                         animation: _thumbMotion,
                         builder: (context, _) {
                           final reduced = VlMotion.reducedOf(context);
-                          final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.0);
+                          final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.25);
                           final jelly = reduced ? 0.0 : _jelly.value;
-                          final sx = (1.0 + 0.08 * lift) * (1.0 + jelly);
+                          final sx = (1.0 + 0.26 * lift) * (1.0 + jelly);
                           final sy =
-                              ((1.0 + 0.08 * lift) * (1.0 - jelly * 1.5))
-                                  .clamp(0.84, 1.12);
+                              ((1.0 + 0.42 * lift) * (1.0 - jelly * 1.35))
+                                  .clamp(0.84, 1.54);
                           return Positioned(
                             left: _thumbX.value,
                             top: 0,
@@ -513,6 +527,20 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
                                     borderRadius: BorderRadius.circular(
                                       innerH / 2,
                                     ),
+                                    boxShadow: lift > 0.02
+                                        ? [
+                                            BoxShadow(
+                                              color: t.primary.base.withValues(
+                                                alpha: (0.26 * lift).clamp(
+                                                  0.0,
+                                                  0.32,
+                                                ),
+                                              ),
+                                              blurRadius: 12 * lift,
+                                              offset: Offset(0, 2.5 * lift),
+                                            ),
+                                          ]
+                                        : null,
                                   ),
                                 ),
                               ),
@@ -698,6 +726,7 @@ class _MorphGridOption<T> extends StatefulWidget {
 
 class _MorphGridOptionState<T> extends State<_MorphGridOption<T>> {
   bool _hover = false;
+  bool _elasticPressing = false;
 
   @override
   Widget build(BuildContext context) {
@@ -708,7 +737,9 @@ class _MorphGridOptionState<T> extends State<_MorphGridOption<T>> {
     final fg = widget.active
         ? t.primary.ink
         : (_hover ? t.textPrimary : t.textSecondary);
-    final radius = widget.active ? widget.height / 2.0 : 0.0;
+    final radius = (widget.active || _elasticPressing)
+        ? widget.height / 2.0
+        : 0.0;
 
     return VlFocusable(
       onActivate: widget.onKeyboardActivate,
@@ -716,49 +747,56 @@ class _MorphGridOptionState<T> extends State<_MorphGridOption<T>> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: (d) => widget.onTap(d.globalPosition),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: VlMotion.decel,
-            height: widget.height,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(radius),
-              border: focused
-                  ? Border.all(
-                      color: widget.active ? t.primary.ink : t.primary.base,
-                      width: 2,
-                    )
-                  : null,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.max,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (widget.option.icon != null) ...[
-                  VlIcon(
-                    widget.option.icon!,
-                    size: widget.small ? 12 : 13,
-                    color: fg,
-                  ),
-                  const SizedBox(width: 5),
-                ],
-                Flexible(
-                  child: Text(
-                    widget.option.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
+        child: VlElasticPress(
+          onPressedChanged: (active) {
+            if (mounted && _elasticPressing != active) {
+              setState(() => _elasticPressing = active);
+            }
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (d) => widget.onTap(d.globalPosition),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: VlMotion.decel,
+              height: widget.height,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(radius),
+                border: focused
+                    ? Border.all(
+                        color: widget.active ? t.primary.ink : t.primary.base,
+                        width: 2,
+                      )
+                    : null,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.max,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (widget.option.icon != null) ...[
+                    VlIcon(
+                      widget.option.icon!,
+                      size: widget.small ? 12 : 13,
                       color: fg,
-                      fontSize: widget.small ? scale.fontSm : scale.fontMd,
-                      fontWeight: FontWeight.w600,
+                    ),
+                    const SizedBox(width: 5),
+                  ],
+                  Flexible(
+                    child: Text(
+                      widget.option.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: widget.small ? scale.fontSm : scale.fontMd,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

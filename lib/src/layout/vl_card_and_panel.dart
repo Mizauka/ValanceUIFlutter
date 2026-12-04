@@ -504,20 +504,25 @@ class _VlCollapseState extends State<VlCollapse>
         enabled: !dismissed,
         child: AnimatedBuilder(
           animation: _ctrl,
-          builder: (context, child) => ClipRect(
-            child: Align(
-              alignment: Alignment.topCenter,
-              heightFactor: reduced
-                  ? (widget.open ? 1.0 : 0.0)
-                  : _sizeAnim.value.clamp(0.0, 1.0),
-              child: Opacity(
-                opacity: reduced
-                    ? _ctrl.value.clamp(0.0, 1.0)
-                    : _fadeAnim.value.clamp(0.0, 1.0),
-                child: child,
+          builder: (context, child) {
+            final openSettled =
+                widget.open && (reduced || _ctrl.isCompleted);
+            if (openSettled) return child!;
+            return ClipRect(
+              child: Align(
+                alignment: Alignment.topCenter,
+                heightFactor: reduced
+                    ? (widget.open ? 1.0 : 0.0)
+                    : _sizeAnim.value.clamp(0.0, 1.0),
+                child: Opacity(
+                  opacity: reduced
+                      ? _ctrl.value.clamp(0.0, 1.0)
+                      : _fadeAnim.value.clamp(0.0, 1.0),
+                  child: child,
+                ),
               ),
-            ),
-          ),
+            );
+          },
           child: RepaintBoundary(child: widget.child),
         ),
       ),

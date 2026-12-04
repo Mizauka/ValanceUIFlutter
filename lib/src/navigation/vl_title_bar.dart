@@ -321,9 +321,6 @@ class _VlTitleToggleButtonState extends State<VlTitleToggleButton> {
     final round = widget.active || activePress;
 
     final radius = round ? widget.size / 2 : 0.0;
-    final rippleBase = widget.active
-        ? fg
-        : (widget.secondary ? t.secondary.base : t.primary.base);
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -351,24 +348,16 @@ class _VlTitleToggleButtonState extends State<VlTitleToggleButton> {
             color: bg,
             borderRadius: BorderRadius.circular(radius),
           ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              splashFactory: InkRipple.splashFactory,
-              splashColor: rippleBase.withValues(alpha: 0.20),
-              highlightColor: rippleBase.withValues(alpha: 0.08),
-              hoverColor: Colors.transparent,
-              focusColor: Colors.transparent,
-              borderRadius: BorderRadius.circular(radius),
-              onTapDown: (_) => setState(() => _pressing = true),
-              onTapCancel: () => setState(() => _pressing = false),
-              onTap: () {
-                if (mounted && _pressing) setState(() => _pressing = false);
-                widget.onTap?.call();
-              },
-              child: Center(
-                child: VlIcon(widget.icon, size: widget.iconSize, color: fg),
-              ),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (_) => setState(() => _pressing = true),
+            onTapCancel: () => setState(() => _pressing = false),
+            onTap: () {
+              if (mounted && _pressing) setState(() => _pressing = false);
+              widget.onTap?.call();
+            },
+            child: Center(
+              child: VlIcon(widget.icon, size: widget.iconSize, color: fg),
             ),
           ),
         ),

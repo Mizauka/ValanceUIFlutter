@@ -6,6 +6,7 @@ import '../layout/vl_transitions_and_pager.dart'
 import '../overlays/vl_dialog.dart'
     show VlPredictiveDialogHost, vlDialogTransitionBuilderFor;
 import '../primitives/vl_button.dart';
+import '../primitives/vl_elastic_press.dart';
 import '../primitives/vl_icon_button.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
@@ -620,39 +621,46 @@ class _VlDateTimePickerState extends State<VlDateTimePicker> {
       return MouseRegion(
         key: _triggerKey,
         cursor: SystemMouseCursors.click,
-        child: Material(
-          color: _open ? t.primary.soft : t.bgChip,
-          shape: const StadiumBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
+        child: VlElasticPress(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
             onTap: _openDialog,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  VlIcon(
-                    'clock',
-                    size: 12,
-                    color: _open ? t.primary.text : t.textMuted,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    text,
-                    style: TextStyle(
-                      color: _open ? t.primary.text : t.textSecondary,
-                      fontSize: scale.fontXs,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: _open ? t.primary.soft : t.bgChip,
+                shape: const StadiumBorder(),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    VlIcon(
+                      'clock',
+                      size: 12,
+                      color: _open ? t.primary.text : t.textMuted,
                     ),
-                  ),
-                  const SizedBox(width: 3),
-                  VlIcon(
-                    'chevron-down',
-                    size: 11,
-                    color: _open ? t.primary.text : t.textMuted,
-                  ),
-                ],
+                    const SizedBox(width: 5),
+                    Text(
+                      text,
+                      style: TextStyle(
+                        color: _open ? t.primary.text : t.textSecondary,
+                        fontSize: scale.fontXs,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(width: 3),
+                    VlIcon(
+                      'chevron-down',
+                      size: 11,
+                      color: _open ? t.primary.text : t.textMuted,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

@@ -7,21 +7,20 @@ import '../layout/vl_push_drawer.dart' show VlGestureIgnoreScope;
 import '../theme/motion.dart';
 import '../theme/vl_spring.dart';
 
-/// Tactile liquid-glass press & out-of-bounds elastic drag wrapper for buttons.
+/// Tactile press & out-of-bounds elastic drag wrapper for buttons.
 ///
 /// While pressed, the child smoothly swells up; dragging the pointer past the
-/// button's bounds magnetically pulls the surface with asymptotic rubber-band
-/// resistance and applies a volume-preserving 2D directional stretch along the
-/// exact pull vector. Releasing snaps back with an under-damped liquid-glass
-/// spring bounce. Automatically yields to enclosing [Scrollable] drags and
-/// disables all displacement/scale under Reduced Motion.
+/// button's bounds magnetically pulls the surface in 2D with asymptotic
+/// rubber-band resistance (strictly axis-aligned with zero angle tilt/shear).
+/// Releasing snaps back with an under-damped spring bounce. Automatically
+/// yields to enclosing [Scrollable] drags and disables motion under Reduced
+/// Motion.
 class VlElasticPress extends StatefulWidget {
   const VlElasticPress({
     super.key,
     this.enabled = true,
     this.maxSwell,
     this.maxPull = 12.0,
-    this.stretchStrength = 0.14,
     this.onPressedChanged,
     required this.child,
   });
@@ -30,14 +29,11 @@ class VlElasticPress extends StatefulWidget {
 
   /// Optional explicit swell factor (e.g. `0.16` scales to `1.16x`). When null,
   /// adapts automatically to the button's measured width so compact circular
-  /// icon buttons swell noticeably (`~1.17x`) while wide CTA buttons stay subtle.
+  /// icon buttons swell noticeably (`~1.16x`) while wide CTA buttons stay subtle.
   final double? maxSwell;
 
   /// Maximum asymptotic magnetic pull distance in logical pixels.
   final double maxPull;
-
-  /// Directional liquid-glass elongation strength along the pull axis.
-  final double stretchStrength;
 
   /// Notified when an elastic press-hold begins or ends so morphing buttons can
   /// keep their rounded pressed state alive while dragged past their bounds.
@@ -221,47 +217,11 @@ class _VlElasticPressState extends State<VlElasticPress>
           }
 
           final swellScale = (1.0 + _resolvedMaxSwell * s).clamp(0.92, 1.32);
-          final dist = math.sqrt(tx * tx + ty * ty);
-          double m00 = swellScale;
-          double m01 = 0.0;
-          double m10 = 0.0;
-          double m11 = swellScale;
-
-          if (dist > 0.15 && widget.stretchStrength > 0.0) {
-            final c = tx / dist;
-            final sn = ty / dist;
-            final norm = vlSaturate(
-              dist / math.max(4.0, _resolvedMaxPull * 0.72),
-            );
-            final widthAtten = (68.0 / math.max(68.0, _measuredSize.width))
-                .clamp(0.35, 1.0);
-            final k = widget.stretchStrength * widthAtten * norm;
-            final a = 1.0 + k;
-            final b = 1.0 / math.sqrt(a);
-            m00 = swellScale * (a * c * c + b * sn * sn);
-            m01 = swellScale * ((a - b) * c * sn);
-            m10 = m01;
-            m11 = swellScale * (a * sn * sn + b * c * c);
-          }
-
-          final matrix = Matrix4(
-            m00,
-            m10,
-            0.0,
-            0.0,
-            m01,
-            m11,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            tx,
-            ty,
-            0.0,
-            1.0,
-          );
+          final matrix = Matrix4.identity()
+            ..setEntry(0, 3, tx)
+            ..setEntry(1, 3, ty)
+            ..setEntry(0, 0, swellScale)
+            ..setEntry(1, 1, swellScale);
 
           return Transform(
             alignment: Alignment.center,

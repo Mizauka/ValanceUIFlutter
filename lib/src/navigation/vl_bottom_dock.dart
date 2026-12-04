@@ -47,6 +47,12 @@ class VlBottomDock extends StatefulWidget {
 
 class _VlBottomDockState extends State<VlBottomDock>
     with TickerProviderStateMixin {
+  static final SpringDescription _liftPressSpring =
+      SpringDescription.withDurationAndBounce(
+        duration: const Duration(milliseconds: 260),
+        bounce: 0.22,
+      );
+
   final GlobalKey _trackKey = GlobalKey();
   VlDockSheetNavBridge? _bridge;
 
@@ -194,9 +200,9 @@ class _VlBottomDockState extends State<VlBottomDock>
     final innerW = math.max(1.0, trackBox.size.width - 12.0);
     final cellW = innerW / widget.items.length;
     final raw = (localDx / cellW) - 0.5;
-    // Pixel-bounded edge rubber band keeps the lifted pill within the outer
-    // dock/viewport margin even on narrow phone windows so it is never clipped.
-    final maxOvershoot = (widget.embedded ? 7.0 : 12.0) / math.max(1.0, cellW);
+    // Generous edge rubber band lets the enlarged active pill visibly overhang
+    // past the capsule ends while dragging, matching liquid-glass dock feel.
+    final maxOvershoot = (widget.embedded ? 12.0 : 18.0) / math.max(1.0, cellW);
     if (raw < 0) return vlRubberBand(raw, maxOvershoot);
     if (raw > _lastIndex) {
       return _lastIndex + vlRubberBand(raw - _lastIndex, maxOvershoot);
@@ -227,7 +233,7 @@ class _VlBottomDockState extends State<VlBottomDock>
       _syncBridge();
       return;
     }
-    _lift.springTo(1.0, VlSprings.lift, endsOnArrival: true);
+    _lift.springTo(1.0, _liftPressSpring);
     _swell.springTo(1.0, VlSprings.press);
     _pos.springTo(tappedIdx.toDouble(), VlSprings.travel);
     _syncBridge();
@@ -359,8 +365,8 @@ class _VlBottomDockState extends State<VlBottomDock>
     final scale = context.vlScale;
     final h = scale.dockCapsuleHeight;
     final count = widget.items.length.clamp(1, 8);
-    final pillGrowX = widget.embedded ? 0.06 : 0.10;
-    final pillGrowY = widget.embedded ? 0.08 : 0.10;
+    final pillGrowX = widget.embedded ? 0.24 : 0.28;
+    final pillGrowY = widget.embedded ? 0.36 : 0.42;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -404,16 +410,22 @@ class _VlBottomDockState extends State<VlBottomDock>
                       animation: _pillMotion,
                       builder: (context, _) {
                         final reduced = VlMotion.reducedOf(context);
-                        final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.0);
+                        final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.25);
                         final jelly = reduced ? 0.0 : _jelly.value;
                         final sx = (1.0 + pillGrowX * lift) * (1.0 + jelly);
-                        // Compress height up to ~15% at peak horizontal stretch.
+                        // Bold liquid-glass swell clearly overflows the dock
+                        // frame when pressed/dragged while still compressing
+                        // gracefully during high-velocity slides.
                         final sy =
-                            ((1.0 + pillGrowY * lift) * (1.0 - jelly * 1.6))
-                                .clamp(0.84, 1.15);
+                            ((1.0 + pillGrowY * lift) * (1.0 - jelly * 1.4))
+                                .clamp(0.84, 1.54);
                         final left = _pos.value * cellW;
                         final color =
-                            Color.lerp(t.primary.base, t.primary.hover, lift) ??
+                            Color.lerp(
+                              t.primary.base,
+                              t.primary.hover,
+                              lift.clamp(0.0, 1.0),
+                            ) ??
                             t.primary.base;
                         return Positioned(
                           left: left,
@@ -430,6 +442,18 @@ class _VlBottomDockState extends State<VlBottomDock>
                                   borderRadius: BorderRadius.circular(
                                     math.max(0.0, (h - 12.0) / 2),
                                   ),
+                                  boxShadow: lift > 0.02
+                                      ? [
+                                          BoxShadow(
+                                            color: color.withValues(
+                                              alpha:
+                                                  (0.26 * lift).clamp(0.0, 0.32),
+                                            ),
+                                            blurRadius: 14 * lift,
+                                            offset: Offset(0, 3 * lift),
+                                          ),
+                                        ]
+                                      : null,
                                 ),
                               ),
                             ),

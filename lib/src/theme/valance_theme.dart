@@ -649,9 +649,9 @@ ThemeData buildValanceMaterialTheme(VlThemeTokens tokens) {
     cardColor: tokens.bgSurface,
     dividerColor: tokens.dividerHairline,
     shadowColor: Colors.transparent,
-    splashFactory: InkRipple.splashFactory,
-    splashColor: tokens.primary.base.withValues(alpha: 0.18),
-    highlightColor: tokens.primary.base.withValues(alpha: 0.08),
+    splashFactory: NoSplash.splashFactory,
+    splashColor: Colors.transparent,
+    highlightColor: Colors.transparent,
     hoverColor: tokens.bgHover.withValues(alpha: 0.55),
     focusColor: tokens.primary.soft.withValues(alpha: 0.55),
     textSelectionTheme: TextSelectionThemeData(

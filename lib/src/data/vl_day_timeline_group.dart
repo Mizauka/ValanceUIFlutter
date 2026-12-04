@@ -284,17 +284,11 @@ class _VlTimelineHeaderRowState extends State<_VlTimelineHeaderRow> {
             : _hover
             ? t.bgHover.withValues(alpha: 0.46)
             : baseBg,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            splashFactory: InkRipple.splashFactory,
-            splashColor: t.primary.base.withValues(alpha: 0.14),
-            highlightColor: t.primary.base.withValues(alpha: 0.06),
-            hoverColor: Colors.transparent,
-            focusColor: Colors.transparent,
-            onTap: widget.onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
               child: IntrinsicHeight(
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -378,8 +372,7 @@ class _VlTimelineHeaderRowState extends State<_VlTimelineHeaderRow> {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }
 
@@ -442,17 +435,11 @@ class _VlTimelineEntryRowState<T> extends State<_VlTimelineEntryRow<T>> {
         curve: VlMotion.standard,
         clipBehavior: Clip.antiAlias,
         color: rowBg,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            splashFactory: InkRipple.splashFactory,
-            splashColor: t.primary.base.withValues(alpha: 0.14),
-            highlightColor: t.primary.base.withValues(alpha: 0.06),
-            hoverColor: Colors.transparent,
-            focusColor: Colors.transparent,
-            onTap: widget.onTapRow,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTapRow,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
               child: IntrinsicHeight(
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -571,7 +558,6 @@ class _VlTimelineEntryRowState<T> extends State<_VlTimelineEntryRow<T>> {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }

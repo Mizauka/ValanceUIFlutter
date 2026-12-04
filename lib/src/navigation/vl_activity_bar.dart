@@ -509,53 +509,48 @@ class _ActivityRailButtonState extends State<_ActivityRailButton> {
               width: widget.expanded ? double.infinity : widget.btnSize,
               height: widget.btnSize,
               decoration: BoxDecoration(color: bg, borderRadius: radius),
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  onTap: widget.onTap,
-                  onHighlightChanged: (v) {
-                    if (_pressing != v) setState(() => _pressing = v);
-                  },
-                  borderRadius: BorderRadius.circular(widget.btnSize / 2),
-                  splashFactory: InkRipple.splashFactory,
-                  splashColor: widget.isActive
-                      ? fg.withValues(alpha: 0.22)
-                      : stripColor.withValues(alpha: 0.20),
-                  highlightColor: widget.isActive
-                      ? fg.withValues(alpha: 0.10)
-                      : stripColor.withValues(alpha: 0.08),
-                  hoverColor: Colors.transparent,
-                  child: Padding(
-                    padding: widget.expanded
-                        ? const EdgeInsets.symmetric(horizontal: 11)
-                        : EdgeInsets.zero,
-                    child: Row(
-                      mainAxisAlignment: widget.expanded
-                          ? MainAxisAlignment.start
-                          : MainAxisAlignment.center,
-                      children: [
-                        VlIcon(
-                          widget.item.icon,
-                          size: widget.iconSize,
-                          color: fg,
-                        ),
-                        if (widget.expanded) ...[
-                          const SizedBox(width: 9),
-                          Expanded(
-                            child: Text(
-                              widget.item.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: fg,
-                                fontSize: scale.fontMd,
-                                fontWeight: FontWeight.w600,
-                              ),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (_) {
+                  if (!_pressing) setState(() => _pressing = true);
+                },
+                onTapCancel: () {
+                  if (_pressing) setState(() => _pressing = false);
+                },
+                onTap: () {
+                  if (_pressing) setState(() => _pressing = false);
+                  widget.onTap();
+                },
+                child: Padding(
+                  padding: widget.expanded
+                      ? const EdgeInsets.symmetric(horizontal: 11)
+                      : EdgeInsets.zero,
+                  child: Row(
+                    mainAxisAlignment: widget.expanded
+                        ? MainAxisAlignment.start
+                        : MainAxisAlignment.center,
+                    children: [
+                      VlIcon(
+                        widget.item.icon,
+                        size: widget.iconSize,
+                        color: fg,
+                      ),
+                      if (widget.expanded) ...[
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Text(
+                            widget.item.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: fg,
+                              fontSize: scale.fontMd,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                        ],
+                        ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
               ),

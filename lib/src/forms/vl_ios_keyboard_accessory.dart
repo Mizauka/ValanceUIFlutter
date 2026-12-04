@@ -149,10 +149,9 @@ class _VlIosKeyboardAccessoryHostState
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    InkWell(
+                    GestureDetector(
                       key: const ValueKey('vl-ios-keyboard-done-btn'),
-                      canRequestFocus: false,
-                      borderRadius: BorderRadius.circular(14),
+                      behavior: HitTestBehavior.opaque,
                       onTap: _handleDonePressed,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(

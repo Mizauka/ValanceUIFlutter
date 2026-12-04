@@ -116,16 +116,6 @@ class _VlIconButtonState extends State<VlIconButton> {
             (_hovering && widget.morphOnHover));
 
     final radius = isCircle ? s / 2.0 : 0.0;
-    final bool isSolidAccent =
-        widget.active || (!_isDisabled && _hovering && widget.morphOnHover);
-    final Color rippleBase = isSolidAccent
-        ? colors.fg
-        : switch (widget.tone) {
-            VlIconButtonTone.secondary => t.secondary.base,
-            VlIconButtonTone.danger => t.danger.base,
-            VlIconButtonTone.primary ||
-            VlIconButtonTone.neutral => t.primary.base,
-          };
     Widget content = AnimatedContainer(
       duration: VlMotion.morph,
       curve: VlMotion.standard,
@@ -144,61 +134,45 @@ class _VlIconButtonState extends State<VlIconButton> {
               )
             : null,
       ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          splashFactory: InkRipple.splashFactory,
-          splashColor: rippleBase.withValues(alpha: 0.20),
-          highlightColor: rippleBase.withValues(alpha: 0.08),
-          hoverColor: Colors.transparent,
-          focusColor: Colors.transparent,
-          borderRadius: BorderRadius.circular(radius),
-          onTapDown: _isDisabled
-              ? null
-              : (d) {
-                  _lastTapGlobalPosition = d.globalPosition;
-                  setState(() => _pressing = true);
-                },
-          onTapCancel: () => setState(() => _pressing = false),
-          onTap: _isDisabled
-              ? null
-              : () {
-                  if (mounted && _pressing) setState(() => _pressing = false);
-                  final pos = _lastTapGlobalPosition;
-                  if (pos != null) widget.onPressedWithOrigin?.call(pos);
-                  widget.onPressed?.call();
-                },
-          child: Center(
-            child: TweenAnimationBuilder<Color?>(
-              tween: ColorTween(end: colors.fg),
-              duration: VlMotion.morph,
-              curve: VlMotion.standard,
-              builder: (context, animatedFg, _) {
-                final fg = animatedFg ?? colors.fg;
-                final inner = widget.child != null
-                    ? IconTheme.merge(
-                        data: IconThemeData(color: fg, size: _iconSize()),
-                        child: widget.child!,
-                      )
-                    : (widget.icon != null
-                        ? VlIcon(widget.icon!, size: _iconSize(), color: fg)
-                        : const SizedBox.shrink());
-                if (widget.iconTurns == 0.0 && widget.child == null) {
-                  return AnimatedRotation(
-                    turns: widget.iconTurns,
-                    duration: VlMotion.medium,
-                    curve: VlMotion.decel,
-                    child: inner,
-                  );
-                }
-                return AnimatedRotation(
-                  turns: widget.iconTurns,
-                  duration: VlMotion.medium,
-                  curve: VlMotion.decel,
-                  child: inner,
-                );
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: _isDisabled
+            ? null
+            : (d) {
+                _lastTapGlobalPosition = d.globalPosition;
+                setState(() => _pressing = true);
               },
-            ),
+        onTapCancel: () => setState(() => _pressing = false),
+        onTap: _isDisabled
+            ? null
+            : () {
+                if (mounted && _pressing) setState(() => _pressing = false);
+                final pos = _lastTapGlobalPosition;
+                if (pos != null) widget.onPressedWithOrigin?.call(pos);
+                widget.onPressed?.call();
+              },
+        child: Center(
+          child: TweenAnimationBuilder<Color?>(
+            tween: ColorTween(end: colors.fg),
+            duration: VlMotion.morph,
+            curve: VlMotion.standard,
+            builder: (context, animatedFg, _) {
+              final fg = animatedFg ?? colors.fg;
+              final inner = widget.child != null
+                  ? IconTheme.merge(
+                      data: IconThemeData(color: fg, size: _iconSize()),
+                      child: widget.child!,
+                    )
+                  : (widget.icon != null
+                      ? VlIcon(widget.icon!, size: _iconSize(), color: fg)
+                      : const SizedBox.shrink());
+              return AnimatedRotation(
+                turns: widget.iconTurns,
+                duration: VlMotion.medium,
+                curve: VlMotion.decel,
+                child: inner,
+              );
+            },
           ),
         ),
       ),

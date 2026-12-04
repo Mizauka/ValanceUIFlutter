@@ -55,8 +55,7 @@ class VlPillBadge extends StatelessWidget {
   }
 }
 
-/// Flat interactive folder header row with rotating chevron, folder icon,
-/// optional count pill or meta text, hover fill, and InkRipple.
+/// Compact severity/intensity dot meter with optional overflow counter.
 
 class VlSeverityDots extends StatelessWidget {
   const VlSeverityDots({

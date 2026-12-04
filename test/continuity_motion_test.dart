@@ -565,7 +565,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
 
-      // Button must swell, pull down-left (tx < 0, ty > 0), and apply diagonal stretch (m01 != 0).
+      // Button must swell uniformly, pull down-left (tx < 0, ty > 0), and apply
+      // ZERO shear/tilt angle (m01 == 0, m10 == 0).
       final elasticTransforms = tester
           .widgetList<Transform>(
             find.descendant(
@@ -578,9 +579,11 @@ void main() {
       final m = elasticTransforms.first.transform.storage;
       expect(m[0], greaterThan(1.04)); // swollen X scale
       expect(m[5], greaterThan(1.04)); // swollen Y scale
+      expect((m[0] - m[5]).abs(), lessThan(1e-4)); // strictly uniform (no tilt)
+      expect(m[1].abs(), lessThan(1e-4)); // zero off-diagonal shear
+      expect(m[4].abs(), lessThan(1e-4)); // zero off-diagonal shear
       expect(m[12], lessThan(-2.0)); // magnetic pull left
       expect(m[13], greaterThan(2.0)); // magnetic pull down
-      expect(m[1].abs(), greaterThan(0.01)); // 2D diagonal directional stretch
 
       // Release far out of bounds -> cancels tap and springs smoothly back to rest.
       await gesture.up();
@@ -628,6 +631,123 @@ void main() {
       await tester.pump(const Duration(milliseconds: 60));
       expect(hasNonIdentityTransform(), isFalse);
       await rmGesture.up();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'VlBottomDock & VlSegmentedControl boldly enlarge active pill past track frame when pressed/dragged, and morphGrid options support VlElasticPress',
+    (tester) async {
+      var dockTab = 'curve';
+      var segVal = 'day';
+      var gridVal = 'sys';
+
+      await tester.pumpWidget(
+        _wrap(
+          StatefulBuilder(
+            builder: (context, setState) => Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                VlSegmentedControl<String>(
+                  key: const ValueKey('test-sliding-seg'),
+                  value: segVal,
+                  options: const [
+                    VlSegmentOption(value: 'day', label: 'D'),
+                    VlSegmentOption(value: 'week', label: 'W'),
+                    VlSegmentOption(value: 'month', label: 'M'),
+                  ],
+                  onChanged: (v) => setState(() => segVal = v),
+                ),
+                const SizedBox(height: 28),
+                SizedBox(
+                  width: 300,
+                  child: VlSegmentedControl<String>(
+                    key: const ValueKey('test-morph-grid'),
+                    variant: VlSegmentVariant.morphGrid,
+                    columns: 3,
+                    value: gridVal,
+                    options: const [
+                      VlSegmentOption(value: 'sys', label: 'System'),
+                      VlSegmentOption(value: 'light', label: 'Light'),
+                      VlSegmentOption(value: 'dark', label: 'Dark'),
+                    ],
+                    onChanged: (v) => setState(() => gridVal = v),
+                  ),
+                ),
+                const SizedBox(height: 28),
+                VlBottomDock(
+                  key: const ValueKey('test-bottom-dock'),
+                  activeId: dockTab,
+                  items: const [
+                    VlDockItem(id: 'curve', icon: 'curve', label: 'Curve'),
+                    VlDockItem(id: 'records', icon: 'clock', label: 'Records'),
+                    VlDockItem(id: 'plan', icon: 'calendar', label: 'Plan'),
+                  ],
+                  onSelect: (v) => setState(() => dockTab = v),
+                ),
+              ],
+            ),
+          ),
+          platform: TargetPlatform.windows,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. SegmentedControl sliding pill overflows boldly (sy > 1.25) when pressed.
+      final segGesture = await tester.startGesture(
+        tester.getCenter(find.text('D')),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final segPills = tester
+          .widgetList<Transform>(
+            find.descendant(
+              of: find.byKey(const ValueKey('test-sliding-seg')),
+              matching: find.byType(Transform),
+            ),
+          )
+          .where((tr) => tr.transform.storage[5] > 1.25);
+      expect(segPills, isNotEmpty);
+      await segGesture.up();
+      await tester.pumpAndSettle();
+
+      // 2. morphGrid option wraps VlElasticPress and moves magnetically on drag.
+      final gridCenter = tester.getCenter(find.text('Light'));
+      final gridGesture = await tester.startGesture(gridCenter);
+      await gridGesture.moveTo(gridCenter + const Offset(60, 40));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final gridDragged = tester
+          .widgetList<Transform>(
+            find.descendant(
+              of: find.byKey(const ValueKey('test-morph-grid')),
+              matching: find.byType(Transform),
+            ),
+          )
+          .where((tr) => tr.transform.storage[12] > 2.0);
+      expect(gridDragged, isNotEmpty);
+      await gridGesture.up();
+      await tester.pumpAndSettle();
+
+      // 3. VlBottomDock active pill overflows boldly (sy > 1.25) when pressed.
+      final dockGesture = await tester.startGesture(
+        tester.getCenter(find.text('Curve')),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final dockPills = tester
+          .widgetList<Transform>(
+            find.descendant(
+              of: find.byKey(const ValueKey('test-bottom-dock')),
+              matching: find.byType(Transform),
+            ),
+          )
+          .where((tr) => tr.transform.storage[5] > 1.25);
+      expect(dockPills, isNotEmpty);
+      await dockGesture.up();
       await tester.pumpAndSettle();
     },
   );
