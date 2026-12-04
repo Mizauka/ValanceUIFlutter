@@ -8,6 +8,7 @@ import '../navigation/vl_expandable_header.dart'
         VlExpandableHeaderBodyShift,
         VlExpandableHeaderController,
         VlExpandableHeaderTopInset;
+import '../overlays/vl_dock_sheet.dart' show VlDockSheet;
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
@@ -582,6 +583,31 @@ class VlWorkbenchShell extends StatelessWidget {
                     ?titlebar,
                     Expanded(child: center),
                   ],
+                ),
+              if (mobileDock != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: VlDockSheet.dockedClearance(context, extraGap: 8.0),
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.bottomCenter,
+                          end: Alignment.topCenter,
+                          colors: [
+                            t.bgBase,
+                            t.bgBase.withValues(alpha: 0.97),
+                            t.bgBase.withValues(alpha: 0.84),
+                            t.bgBase.withValues(alpha: 0.44),
+                            t.bgBase.withValues(alpha: 0.0),
+                          ],
+                          stops: const [0.0, 0.34, 0.66, 0.86, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ?mobileDock,
             ],

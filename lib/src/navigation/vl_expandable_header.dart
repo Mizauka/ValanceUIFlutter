@@ -5,7 +5,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 
 /// Inherited lookup exposing the nearest [VlExpandableHeaderController] so
@@ -844,7 +843,6 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
       animation: listenable,
       builder: (context, _) {
         final p = _anim.value.clamp(0.0, 1.0);
-        final scrolled = widget.controller?.scrolled ?? false;
         final titleScale = ui.lerpDouble(1.0, widget.expandedTitleScale, p)!;
         final contentH = collapsedH + widget.expandedExtraHeight * p;
 
@@ -852,38 +850,33 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
         final safeStop = totalH > 0
             ? (topInset / totalH).clamp(0.0, 0.85)
             : 0.0;
-        final s1 = (safeStop + (1.0 - safeStop) * 0.24).clamp(0.0, 1.0);
-        final s2 = (safeStop + (1.0 - safeStop) * 0.56).clamp(0.0, 1.0);
-        final s3 = (safeStop + (1.0 - safeStop) * 0.84).clamp(0.0, 1.0);
+        final s1 = (safeStop + (1.0 - safeStop) * 0.36).clamp(0.0, 1.0);
+        final s2 = (safeStop + (1.0 - safeStop) * 0.66).clamp(0.0, 1.0);
+        final s3 = (safeStop + (1.0 - safeStop) * 0.88).clamp(0.0, 1.0);
 
         return SizedBox(
           height: totalH,
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Borderless pure-color gradient scrim right behind the header
-              // text/buttons so scrolling content glides behind the header and
-              // dissolves smoothly to opaque bgBase at the top edge.
+              // Always-on borderless pure-color gradient scrim right behind the
+              // header title/buttons so scrolling content glides behind cleanly
+              // from the very first pixel (zero transparent-to-gradient flash).
               IgnorePointer(
-                child: AnimatedOpacity(
-                  opacity: scrolled ? 1.0 : 0.0,
-                  duration: VlMotion.fast,
-                  curve: VlMotion.standard,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          t.bgBase,
-                          t.bgBase,
-                          t.bgBase.withValues(alpha: 0.92),
-                          t.bgBase.withValues(alpha: 0.60),
-                          t.bgBase.withValues(alpha: 0.20),
-                          t.bgBase.withValues(alpha: 0.0),
-                        ],
-                        stops: [0.0, safeStop, s1, s2, s3, 1.0],
-                      ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        t.bgBase,
+                        t.bgBase,
+                        t.bgBase.withValues(alpha: 0.97),
+                        t.bgBase.withValues(alpha: 0.85),
+                        t.bgBase.withValues(alpha: 0.45),
+                        t.bgBase.withValues(alpha: 0.0),
+                      ],
+                      stops: [0.0, safeStop, s1, s2, s3, 1.0],
                     ),
                   ),
                 ),

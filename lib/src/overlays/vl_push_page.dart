@@ -308,6 +308,7 @@ class _VlPushPageState extends State<VlPushPage>
         widget.open && !_closing && (!isAndroid || widget.backProgress == null);
     final imeBottom = media.viewInsets.bottom;
     final safeTop = math.max(media.padding.top, media.viewPadding.top);
+    final safeBottom = math.max(media.padding.bottom, media.viewPadding.bottom);
     final btnSize = scale.rowHeight;
     final collapsedBarH = scale.rowHeight + scale.panePad * 2 + safeTop;
     final cornerR = widget.cornerRadius.clamp(0.0, 200.0);
@@ -388,6 +389,31 @@ class _VlPushPageState extends State<VlPushPage>
                       trailing: _cachedTrailing,
                     ),
                   ),
+                  if (imeBottom <= 0.0)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: safeBottom + 44.0,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.bottomCenter,
+                              end: Alignment.topCenter,
+                              colors: [
+                                t.bgBase,
+                                t.bgBase.withValues(alpha: 0.96),
+                                t.bgBase.withValues(alpha: 0.80),
+                                t.bgBase.withValues(alpha: 0.38),
+                                t.bgBase.withValues(alpha: 0.0),
+                              ],
+                              stops: const [0.0, 0.30, 0.60, 0.84, 1.0],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
