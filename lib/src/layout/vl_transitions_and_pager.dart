@@ -514,15 +514,19 @@ class _VlSnapPagerState extends State<VlSnapPager>
   }
 }
 
-/// Coordinates scroll-invariant vertical FLIP offsets for visible
-/// [VlFlipListTile] descendants during live filtering, sorting, or deletions.
+/// Coordinates vertical FLIP transitions for visible [VlFlipListTile]
+/// descendants strictly across explicit [filterKey] changes (live search,
+/// severity/category filter switches, or sorts).
 ///
-/// Only visible mounted tiles measure and animate via `Transform.translate`,
-/// keeping virtualized `ListView.builder` lists cheap while statically
-/// exempting viewport width resizes.
+/// Normal scrolling, accordion expand/collapse, and viewport resizes NEVER
+/// trigger FLIP animations, preventing cards from fighting [VlCollapse] or
+/// overlapping neighbors during scroll.
 class VlFlipListScope extends StatefulWidget {
-  const VlFlipListScope({super.key, required this.child});
+  const VlFlipListScope({super.key, this.filterKey, required this.child});
 
+  /// Opaque key representing the current filter/sort criteria (for example
+  /// `'$_search|$_severity'`). FLIP runs ONLY when this value changes.
+  final Object? filterKey;
   final Widget child;
 
   @override
@@ -531,14 +535,59 @@ class VlFlipListScope extends StatefulWidget {
 
 class _VlFlipListCoordinator {
   final GlobalKey scopeKey = GlobalKey();
-  final Map<Object, double> lastContentY = {};
-  double? lastViewportWidth;
+  final Map<Object, _VlFlipListTileState> _mountedTiles = {};
+  final Map<Object, double> _pendingSnapshot = {};
+  double? _snapshotWidth;
+  int _epoch = 0;
 
-  void syncViewportWidth(double width) {
-    if (lastViewportWidth != null && (lastViewportWidth! - width).abs() > 1.0) {
-      lastContentY.clear();
+  void register(Object itemKey, _VlFlipListTileState tile) {
+    _mountedTiles[itemKey] = tile;
+  }
+
+  void unregister(Object itemKey, _VlFlipListTileState tile) {
+    if (_mountedTiles[itemKey] == tile) {
+      _mountedTiles.remove(itemKey);
     }
-    lastViewportWidth = width;
+  }
+
+  void captureAndScheduleFlip(BuildContext scopeContext) {
+    final scopeBox =
+        scopeKey.currentContext?.findRenderObject() as RenderBox?;
+    _pendingSnapshot.clear();
+    if (scopeBox == null || !scopeBox.hasSize) return;
+    _snapshotWidth = scopeBox.size.width;
+    for (final entry in _mountedTiles.entries) {
+      final y = entry.value._readVisualLocalY(scopeBox);
+      if (y != null) {
+        _pendingSnapshot[entry.key] = y;
+      }
+    }
+    if (_pendingSnapshot.isEmpty) return;
+
+    final targetEpoch = ++_epoch;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (targetEpoch != _epoch) return;
+      final box = scopeKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) {
+        _pendingSnapshot.clear();
+        return;
+      }
+      final widthChanged =
+          _snapshotWidth != null && (box.size.width - _snapshotWidth!).abs() > 1.0;
+      if (!widthChanged) {
+        for (final entry in _mountedTiles.entries) {
+          final prevY = _pendingSnapshot[entry.key];
+          if (prevY == null) continue;
+          final nextY = entry.value._readLayoutLocalY(box);
+          if (nextY == null) continue;
+          final delta = prevY - nextY;
+          if (delta.abs() >= 1.5 && delta.abs() <= 640.0) {
+            entry.value._playFlipFrom(delta);
+          }
+        }
+      }
+      _pendingSnapshot.clear();
+    });
   }
 }
 
@@ -563,6 +612,15 @@ class _VlFlipListScopeState extends State<VlFlipListScope> {
   final _VlFlipListCoordinator _coordinator = _VlFlipListCoordinator();
 
   @override
+  void didUpdateWidget(covariant VlFlipListScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.filterKey != widget.filterKey &&
+        !VlMotion.reducedOf(context)) {
+      _coordinator.captureAndScheduleFlip(context);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return _VlFlipListInherited(
       coordinator: _coordinator,
@@ -571,9 +629,9 @@ class _VlFlipListScopeState extends State<VlFlipListScope> {
   }
 }
 
-/// Wraps a visible list row inside a [VlFlipListScope] so when filtering or
-/// reordering shifts its content-space Y position, it glides smoothly from its
-/// previous coordinate using GPU-only `Transform.translate`.
+/// Wraps a visible list row inside a [VlFlipListScope] so when the enclosing
+/// scope's `filterKey` changes, matching visible items glide smoothly from
+/// their previous vertical position using GPU-only `Transform.translate`.
 class VlFlipListTile extends StatefulWidget {
   const VlFlipListTile({
     super.key,
@@ -591,78 +649,67 @@ class VlFlipListTile extends StatefulWidget {
 class _VlFlipListTileState extends State<VlFlipListTile>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
+  _VlFlipListCoordinator? _coord;
   double _startDeltaY = 0.0;
-  bool _scheduled = false;
 
   @override
   void initState() {
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 260),
+      duration: const Duration(milliseconds: 240),
       value: 1.0,
     );
-    _scheduleMeasure();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextCoord = _VlFlipListInherited.maybeOf(context);
+    if (_coord != nextCoord) {
+      _coord?.unregister(widget.itemKey, this);
+      _coord = nextCoord;
+      _coord?.register(widget.itemKey, this);
+    }
   }
 
   @override
   void didUpdateWidget(covariant VlFlipListTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _scheduleMeasure();
+    if (oldWidget.itemKey != widget.itemKey) {
+      _coord?.unregister(oldWidget.itemKey, this);
+      _coord?.register(widget.itemKey, this);
+    }
   }
 
   @override
   void dispose() {
+    _coord?.unregister(widget.itemKey, this);
     _ctrl.dispose();
     super.dispose();
   }
 
-  void _scheduleMeasure() {
-    if (_scheduled) return;
-    _scheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scheduled = false;
-      _measureAndFlip();
-    });
+  double? _readLayoutLocalY(RenderBox scopeBox) {
+    if (!mounted) return null;
+    final tileBox = context.findRenderObject() as RenderBox?;
+    if (tileBox == null || !tileBox.hasSize) return null;
+    return scopeBox.globalToLocal(tileBox.localToGlobal(Offset.zero)).dy;
   }
 
-  void _measureAndFlip() {
-    if (!mounted) return;
-    final coord = _VlFlipListInherited.maybeOf(context);
-    if (coord == null) return;
-    final scopeBox =
-        coord.scopeKey.currentContext?.findRenderObject() as RenderBox?;
-    final tileBox = context.findRenderObject() as RenderBox?;
-    if (scopeBox == null ||
-        !scopeBox.hasSize ||
-        tileBox == null ||
-        !tileBox.hasSize) {
-      return;
-    }
-
-    coord.syncViewportWidth(scopeBox.size.width);
-
-    final scrollState = Scrollable.maybeOf(context);
-    final scrollPx = scrollState?.position.hasPixels == true
-        ? scrollState!.position.pixels
-        : 0.0;
-    final localY = scopeBox.globalToLocal(tileBox.localToGlobal(Offset.zero)).dy;
-    final contentY = localY + scrollPx;
-
-    final prevY = coord.lastContentY[widget.itemKey];
-    coord.lastContentY[widget.itemKey] = contentY;
-
-    if (prevY == null || VlMotion.reducedOf(context)) return;
-
+  double? _readVisualLocalY(RenderBox scopeBox) {
+    final layoutY = _readLayoutLocalY(scopeBox);
+    if (layoutY == null) return null;
     final currentVisualDelta =
         _startDeltaY * (1.0 - Curves.easeInOut.transform(_ctrl.value));
-    final rawDelta = (prevY - contentY) + currentVisualDelta;
-    if (rawDelta.abs() < 1.5 || rawDelta.abs() > 640.0) return;
+    return layoutY + currentVisualDelta;
+  }
 
-    _startDeltaY = rawDelta;
+  void _playFlipFrom(double deltaY) {
+    if (!mounted || VlMotion.reducedOf(context)) return;
+    _startDeltaY = deltaY;
     _ctrl.duration = VlMotion.scaledDuration(
       context,
-      const Duration(milliseconds: 280),
+      const Duration(milliseconds: 260),
     );
     _ctrl.forward(from: 0.0);
   }

@@ -97,9 +97,23 @@ class _VlTabBarState extends State<VlTabBar> with TickerProviderStateMixin {
     }
     if (oldWidget.activeId != widget.activeId) {
       _scheduleMeasure(enableAnim: _hasMeasured);
-    } else if (oldWidget.tabs.length != widget.tabs.length) {
-      _scheduleMeasure(enableAnim: _hasMeasured);
+    } else if (oldWidget.tabs.length != widget.tabs.length ||
+        _tabsLayoutChanged(oldWidget.tabs, widget.tabs)) {
+      _scheduleMeasure(enableAnim: false);
     }
+  }
+
+  bool _tabsLayoutChanged(List<VlTabItem> a, List<VlTabItem> b) {
+    if (a.length != b.length) return true;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id ||
+          a[i].title != b[i].title ||
+          a[i].subtitle != b[i].subtitle ||
+          a[i].pinned != b[i].pinned) {
+        return true;
+      }
+    }
+    return false;
   }
 
   @override
@@ -258,42 +272,58 @@ class _VlTabBarState extends State<VlTabBar> with TickerProviderStateMixin {
                                       ],
                                     ),
                                     if (_hasMeasured && activeTab != null)
-                                      AnimatedBuilder(
-                                        animation: _barMotion,
-                                        builder: (context, _) {
-                                          final j = reduced
-                                              ? 0.0
-                                              : _jelly.value;
-                                          final sx = (1.0 + j).clamp(0.9, 1.2);
-                                          final sy = (1.0 - j * 1.25).clamp(
-                                            0.84,
-                                            1.05,
-                                          );
-                                          return Positioned(
-                                            top: 0,
-                                            left: _barX.value,
-                                            width: math.max(0.0, _barW.value),
-                                            height: 3,
-                                            child: IgnorePointer(
-                                              child: Transform(
-                                                alignment: Alignment.topCenter,
-                                                transform:
-                                                    Matrix4.diagonal3Values(
-                                                      sx,
-                                                      sy,
-                                                      1.0,
+                                      Positioned.fill(
+                                        child: IgnorePointer(
+                                          child: AnimatedBuilder(
+                                            animation: _barMotion,
+                                            builder: (context, _) {
+                                              final j = reduced
+                                                  ? 0.0
+                                                  : _jelly.value;
+                                              final sx = (1.0 + j).clamp(
+                                                0.9,
+                                                1.2,
+                                              );
+                                              final sy = (1.0 - j * 1.25).clamp(
+                                                0.84,
+                                                1.05,
+                                              );
+                                              return Stack(
+                                                clipBehavior: Clip.none,
+                                                children: [
+                                                  Positioned(
+                                                    top: 0,
+                                                    left: _barX.value,
+                                                    width: math.max(
+                                                      0.0,
+                                                      _barW.value,
                                                     ),
-                                                child: AnimatedContainer(
-                                                  duration: reduced
-                                                      ? VlMotion.reducedFade
-                                                      : VlMotion.normal,
-                                                  curve: VlMotion.standard,
-                                                  color: activeAccent,
-                                                ),
-                                              ),
-                                            ),
-                                          );
-                                        },
+                                                    height: 3,
+                                                    child: Transform(
+                                                      alignment:
+                                                          Alignment.topCenter,
+                                                      transform:
+                                                          Matrix4.diagonal3Values(
+                                                            sx,
+                                                            sy,
+                                                            1.0,
+                                                          ),
+                                                      child: AnimatedContainer(
+                                                        duration: reduced
+                                                            ? VlMotion
+                                                                  .reducedFade
+                                                            : VlMotion.normal,
+                                                        curve:
+                                                            VlMotion.standard,
+                                                        color: activeAccent,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              );
+                                            },
+                                          ),
+                                        ),
                                       ),
                                   ],
                                 ),

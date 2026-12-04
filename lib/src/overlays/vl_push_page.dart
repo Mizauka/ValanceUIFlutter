@@ -8,7 +8,6 @@ import 'package:flutter/scheduler.dart'
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
-import '../icons/vl_icon.dart';
 import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
 import '../navigation/vl_expandable_header.dart'
     show
@@ -523,52 +522,17 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     final btnSize = scale.rowHeight;
     final collapsedBarH = scale.rowHeight + scale.panePad * 2 + safeTop;
     final cornerR = widget.cornerRadius.clamp(0.0, 200.0);
-    final backLabel = _cachedSharedTitle?.backLabel;
 
-    final Widget leadingWidget = (backLabel != null && backLabel.isNotEmpty)
-        ? GestureDetector(
-            key: const ValueKey('vl-push-page-back-btn'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              _dismissKeyboard();
-              widget.onClose();
-            },
-            child: Container(
-              height: btnSize,
-              padding: const EdgeInsets.only(left: 4, right: 8),
-              decoration: BoxDecoration(color: t.bgActivity),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  VlIcon('chevron-left', size: 17.0, color: t.textPrimary),
-                  const SizedBox(width: 2),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 68),
-                    child: Text(
-                      backLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: t.textSecondary,
-                        fontSize: scale.fontSm,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          )
-        : VlTitleToggleButton(
-            key: const ValueKey('vl-push-page-back-btn'),
-            icon: 'chevron-left',
-            size: btnSize,
-            iconSize: 18.0,
-            onTap: () {
-              _dismissKeyboard();
-              widget.onClose();
-            },
-          );
+    final Widget leadingWidget = VlTitleToggleButton(
+      key: const ValueKey('vl-push-page-back-btn'),
+      icon: 'chevron-left',
+      size: btnSize,
+      iconSize: 18.0,
+      onTap: () {
+        _dismissKeyboard();
+        widget.onClose();
+      },
+    );
 
     return Positioned.fill(
       key: _hostKey,
@@ -767,60 +731,66 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                     );
                   }
 
-                  // Mode b/e: Container Continuity Expand from sourceRect.
+                  // Mode b/e: Aspect-preserving clipped container morph from
+                  // sourceRect (zero non-uniform distortion of text or charts).
                   if (localSourceRect != null) {
-                    final sx = ui.lerpDouble(
-                      (localSourceRect.width / w).clamp(0.18, 1.0),
-                      1.0,
+                    final fullRect = Offset.zero & Size(w, h);
+                    final currentRect = Rect.lerp(
+                      localSourceRect,
+                      fullRect,
                       visibility,
                     )!;
-                    final sy = ui.lerpDouble(
-                      (localSourceRect.height / h).clamp(0.12, 1.0),
-                      1.0,
-                      visibility,
-                    )!;
-                    final tx =
-                        ui.lerpDouble(localSourceRect.left, 0.0, visibility)! +
-                        parallaxOffset;
-                    final ty = ui.lerpDouble(
-                      localSourceRect.top,
-                      0.0,
-                      visibility,
-                    )!;
-                    final curRadius = ui.lerpDouble(8.0, cornerR, visibility)!;
+                    final curRadius = ui.lerpDouble(10.0, cornerR, visibility)!;
                     final containerFade = const Interval(
                       0.0,
-                      0.25,
+                      0.22,
                       curve: Curves.easeOut,
                     ).transform(visibility);
+                    final contentFade = const Interval(
+                      0.14,
+                      0.56,
+                      curve: Curves.easeOut,
+                    ).transform(visibility);
+                    final uniformScale = ui.lerpDouble(0.94, 1.0, visibility)!;
+                    final isSettled =
+                        visibility >= 0.995 && parallaxOffset.abs() < 0.5;
 
-                    Widget surface = pageBody;
-                    if (curRadius > 0.5) {
-                      surface = ClipRRect(
-                        borderRadius: BorderRadius.circular(curRadius),
+                    Widget innerSurface = isSettled
+                        ? pageBody
+                        : ColoredBox(
+                            color: t.bgBase,
+                            child: Transform.translate(
+                              offset: currentRect.topLeft,
+                              child: Opacity(
+                                opacity: contentFade.clamp(0.0, 1.0),
+                                child: Transform.scale(
+                                  scale: uniformScale,
+                                  alignment: Alignment.topLeft,
+                                  child: pageBody,
+                                ),
+                              ),
+                            ),
+                          );
+
+                    Widget clippedSurface;
+                    if (isSettled) {
+                      clippedSurface = cornerR > 0.5
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(cornerR),
+                              clipBehavior: Clip.antiAlias,
+                              child: innerSurface,
+                            )
+                          : innerSurface;
+                    } else {
+                      clippedSurface = ClipRRect(
+                        clipper: _VlRectClipper(
+                          rect: currentRect,
+                          radius: curRadius,
+                        ),
                         clipBehavior: Clip.antiAlias,
-                        child: surface,
+                        child: innerSurface,
                       );
                     }
-                    surface = DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: curRadius > 0.5
-                            ? BorderRadius.circular(curRadius)
-                            : null,
-                        boxShadow: visibility < 0.995
-                            ? [
-                                BoxShadow(
-                                  color: Colors.black.withValues(
-                                    alpha: 0.16 * visibility,
-                                  ),
-                                  blurRadius: 20,
-                                  offset: const Offset(0, 8),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: surface,
-                    );
 
                     return ClipRect(
                       child: Stack(
@@ -831,23 +801,49 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                               ignoring: !widget.open || _closing,
                               child: ColoredBox(
                                 color: Colors.black.withValues(
-                                  alpha: 0.24 * visibility,
+                                  alpha: 0.22 * visibility,
                                 ),
                               ),
                             ),
                           ),
-                          Opacity(
-                            opacity: containerFade.clamp(0.0, 1.0),
-                            child: Transform.translate(
-                              offset: Offset(tx, ty),
-                              child: Transform(
-                                alignment: Alignment.topLeft,
-                                transform: Matrix4.diagonal3Values(sx, sy, 1.0),
-                                child: VlGestureIgnoreZone(
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [surface, ?edgeSwipeOverlay],
+                          if (!isSettled)
+                            Positioned.fromRect(
+                              rect: currentRect.shift(
+                                Offset(parallaxOffset, 0),
+                              ),
+                              child: IgnorePointer(
+                                child: Opacity(
+                                  opacity: containerFade.clamp(0.0, 1.0),
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: t.bgBase,
+                                      borderRadius: BorderRadius.circular(
+                                        curRadius.clamp(0.0, 200.0),
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(
+                                            alpha: 0.16 * visibility,
+                                          ),
+                                          blurRadius: 22,
+                                          offset: const Offset(0, 8),
+                                        ),
+                                      ],
+                                    ),
                                   ),
+                                ),
+                              ),
+                            ),
+                          Transform.translate(
+                            offset: Offset(parallaxOffset, 0),
+                            child: Opacity(
+                              opacity: isSettled
+                                  ? 1.0
+                                  : containerFade.clamp(0.0, 1.0),
+                              child: VlGestureIgnoreZone(
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [clippedSurface, ?edgeSwipeOverlay],
                                 ),
                               ),
                             ),
@@ -994,4 +990,21 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       ),
     );
   }
+}
+
+class _VlRectClipper extends CustomClipper<RRect> {
+  const _VlRectClipper({required this.rect, required this.radius});
+
+  final Rect rect;
+  final double radius;
+
+  @override
+  RRect getClip(Size size) => RRect.fromRectAndRadius(
+    rect,
+    Radius.circular(radius.clamp(0.0, 200.0)),
+  );
+
+  @override
+  bool shouldReclip(covariant _VlRectClipper oldClipper) =>
+      oldClipper.rect != rect || oldClipper.radius != radius;
 }

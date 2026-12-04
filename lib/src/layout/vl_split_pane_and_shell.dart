@@ -615,18 +615,43 @@ class VlWorkbenchShell extends StatelessWidget {
                 final p = mobileDockProgress!.value.clamp(0.0, 1.0);
                 final active = !reduced && p > 0.002;
                 final surfaceScale = active ? 1.0 - 0.06 * p : 1.0;
-                final cornerR = active ? 14.0 * p : 0.0;
+                final cornerR = active ? 12.0 * p : 0.0;
+                final recessedBg = !active
+                    ? t.bgBase
+                    : (t.isDark
+                          ? Color.lerp(t.bgBase, Colors.black, 0.55 * p)!
+                          : Color.lerp(t.bgBase, t.bgActivity, p)!);
                 return ColoredBox(
-                  color: active ? Colors.black : t.bgBase,
+                  color: recessedBg,
                   child: Transform.scale(
                     scale: surfaceScale,
                     alignment: Alignment.center,
-                    child: ClipRRect(
-                      borderRadius: cornerR > 0.5
-                          ? BorderRadius.circular(cornerR)
-                          : BorderRadius.zero,
-                      clipBehavior: cornerR > 0.5 ? Clip.antiAlias : Clip.none,
-                      child: child,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: cornerR > 0.5
+                            ? BorderRadius.circular(cornerR)
+                            : null,
+                        boxShadow: active
+                            ? [
+                                BoxShadow(
+                                  color: Colors.black.withValues(
+                                    alpha: 0.12 * p,
+                                  ),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: ClipRRect(
+                        borderRadius: cornerR > 0.5
+                            ? BorderRadius.circular(cornerR)
+                            : BorderRadius.zero,
+                        clipBehavior: cornerR > 0.5
+                            ? Clip.antiAlias
+                            : Clip.none,
+                        child: child,
+                      ),
                     ),
                   ),
                 );

@@ -66,7 +66,7 @@ class _VlMasonryGridState extends State<VlMasonryGrid>
       if (!mounted) return;
       final duration = VlMotion.scaledDuration(
         context,
-        const Duration(milliseconds: 360),
+        const Duration(milliseconds: 300),
       );
       _flipCtrl.duration = duration;
       _flipCtrl.forward(from: 0.0);
@@ -276,14 +276,7 @@ class RenderVlMasonryGrid extends RenderBox
     }
     final start = pd.flipStartOffset!;
     final end = pd.offset;
-    final t = Curves.easeInOut.transform(_flipProgress.clamp(0.0, 1.0));
-    final isCrossRow =
-        _totalCols > 1 &&
-        (end.dy - start.dy).abs() > 24.0 &&
-        (end.dx - start.dx).abs() > 24.0;
-    if (isCrossRow) {
-      return t < 0.45 ? start : end;
-    }
+    final t = VlMotion.continuity.transform(_flipProgress.clamp(0.0, 1.0));
     return Offset.lerp(start, end, t) ?? end;
   }
 
@@ -461,7 +454,7 @@ class RenderVlMasonryGrid extends RenderBox
       return;
     }
 
-    final t = Curves.easeInOut.transform(_flipProgress.clamp(0.0, 1.0));
+    final t = VlMotion.continuity.transform(_flipProgress.clamp(0.0, 1.0));
     final stationary = <RenderBox>[];
     final moving = <RenderBox>[];
 
@@ -481,14 +474,15 @@ class RenderVlMasonryGrid extends RenderBox
       context.paintChild(c, offset + pd.offset);
     }
 
-    // Paint moving tiles above stationary siblings during transit; z-order
-    // naturally returns to document order once settled.
+    // Paint moving tiles above stationary siblings at 100% opacity so cards
+    // glide smoothly without semi-transparent ghosting; z-order returns once
+    // settled. Newly inserted cards gently fade in.
     for (final c in moving) {
       final pd = c.parentData! as VlMasonryParentData;
       if (pd.isNewlyInserted) {
         final alpha = _reducedMotion
             ? t
-            : ((t - 0.18) / 0.82).clamp(0.0, 1.0);
+            : ((t - 0.14) / 0.86).clamp(0.0, 1.0);
         final aByte = (alpha * 255).round().clamp(0, 255);
         if (aByte >= 254) {
           context.paintChild(c, offset + pd.offset);
@@ -504,45 +498,8 @@ class RenderVlMasonryGrid extends RenderBox
 
       final start = pd.flipStartOffset!;
       final end = pd.offset;
-      final dx = end.dx - start.dx;
-      final dy = end.dy - start.dy;
-      final isCrossRow =
-          _totalCols > 1 && dy.abs() > 24.0 && dx.abs() > 24.0;
-
-      if (isCrossRow) {
-        final edgeShift = math.min(64.0, size.width * 0.14);
-        if (t < 0.45) {
-          final p1 = (t / 0.45).clamp(0.0, 1.0);
-          final exitDx =
-              (dy > 0 ? edgeShift : -edgeShift) * Curves.easeIn.transform(p1);
-          final aByte = ((1.0 - p1) * 255).round().clamp(0, 255);
-          if (aByte > 0) {
-            context.pushOpacity(
-              offset + start + Offset(exitDx, 0),
-              aByte,
-              (ctx, off) => ctx.paintChild(c, off),
-            );
-          }
-        } else {
-          final p2 = ((t - 0.45) / 0.55).clamp(0.0, 1.0);
-          final enterDx =
-              (dy > 0 ? -edgeShift : edgeShift) *
-              (1.0 - Curves.easeOut.transform(p2));
-          final aByte = (p2 * 255).round().clamp(0, 255);
-          if (aByte >= 254) {
-            context.paintChild(c, offset + end + Offset(enterDx, 0));
-          } else if (aByte > 0) {
-            context.pushOpacity(
-              offset + end + Offset(enterDx, 0),
-              aByte,
-              (ctx, off) => ctx.paintChild(c, off),
-            );
-          }
-        }
-      } else {
-        final cur = Offset.lerp(start, end, t) ?? end;
-        context.paintChild(c, offset + cur);
-      }
+      final cur = Offset.lerp(start, end, t) ?? end;
+      context.paintChild(c, offset + cur);
     }
   }
 
@@ -854,7 +811,7 @@ class VlEditableDashboardTile<T extends Object> extends StatelessWidget {
     Widget buildHeader() => Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: t.primary.soft.withValues(alpha: 0.72),
+        color: Color.lerp(t.bgBase, t.primary.soft, 0.72)!,
         border: Border(
           bottom: BorderSide(color: t.primary.base.withValues(alpha: 0.28)),
         ),
@@ -992,8 +949,8 @@ class VlEditableDashboardTile<T extends Object> extends StatelessWidget {
               width: isHovered ? 2.0 : 1.25,
             ),
             color: isHovered
-                ? t.primary.soft.withValues(alpha: 0.22)
-                : Colors.transparent,
+                ? Color.lerp(t.bgBase, t.primary.soft, 0.22)!
+                : t.bgBase,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

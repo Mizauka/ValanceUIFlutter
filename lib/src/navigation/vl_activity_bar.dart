@@ -79,6 +79,8 @@ class _VlActivityBarState extends State<VlActivityBar>
   bool _hasMeasured = false;
   bool _measureScheduled = false;
   bool _pendingAnim = false;
+  double? _lastHostW;
+  double? _lastHostH;
 
   GlobalKey _keyFor(String id) =>
       _itemKeys.putIfAbsent(id, () => GlobalKey());
@@ -257,34 +259,40 @@ class _VlActivityBarState extends State<VlActivityBar>
       width: w,
       color: t.bgActivity,
       child: LayoutBuilder(
-        builder: (context, constraints) =>
-            NotificationListener<SizeChangedLayoutNotification>(
-              onNotification: (_) {
-                _scheduleMeasure(enableAnim: false);
-                return false;
-              },
-              child: SizeChangedLayoutNotifier(
-                child: VlScrollArea(
-                  padding: EdgeInsets.fromLTRB(
-                    padX,
-                    padY + mediaPad.top,
-                    padX,
-                    padY + mediaPad.bottom,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: math.max(
-                        0.0,
-                        constraints.maxHeight -
-                            (padY * 2 + mediaPad.top + mediaPad.bottom),
-                      ),
-                    ),
-                    child: Stack(
-                      key: _stackKey,
-                      clipBehavior: Clip.none,
-                      children: [
-                        if (_hasMeasured && activeItem != null)
-                          AnimatedBuilder(
+        builder: (context, constraints) {
+          final hostW = constraints.maxWidth;
+          final hostH = constraints.maxHeight;
+          if (_lastHostW != hostW || _lastHostH != hostH) {
+            _lastHostW = hostW;
+            _lastHostH = hostH;
+            _scheduleMeasure(enableAnim: false);
+          }
+          final innerW = math.max(0.0, w - padX * 2);
+          final minH = math.max(
+            0.0,
+            hostH - (padY * 2 + mediaPad.top + mediaPad.bottom),
+          );
+          return NotificationListener<SizeChangedLayoutNotification>(
+            onNotification: (_) {
+              _scheduleMeasure(enableAnim: false);
+              return false;
+            },
+            child: SizeChangedLayoutNotifier(
+              child: VlScrollArea(
+                padding: EdgeInsets.fromLTRB(
+                  padX,
+                  padY + mediaPad.top,
+                  padX,
+                  padY + mediaPad.bottom,
+                ),
+                child: Stack(
+                  key: _stackKey,
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (_hasMeasured && activeItem != null)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: AnimatedBuilder(
                             animation: _pillMotion,
                             builder: (context, _) {
                               final j = reduced ? 0.0 : _jelly.value;
@@ -294,93 +302,99 @@ class _VlActivityBarState extends State<VlActivityBar>
                               final pillW = math.max(0.0, _pillW.value);
                               final pillH = math.max(0.0, _pillH.value);
                               final showPill = widget.activeVisible;
-                              return Positioned.fill(
-                                child: IgnorePointer(
-                                  child: Stack(
-                                    clipBehavior: Clip.none,
-                                    children: [
-                                      Positioned(
-                                        left: -padX,
-                                        top: _pillY.value + (pillH - 22.0) / 2,
-                                        child: AnimatedOpacity(
+                              return Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Positioned(
+                                    left: -padX,
+                                    top: _pillY.value + (pillH - 22.0) / 2,
+                                    child: AnimatedOpacity(
+                                      duration: reduced
+                                          ? VlMotion.reducedFade
+                                          : VlMotion.fast,
+                                      opacity: showPill ? 1.0 : 0.0,
+                                      child: Transform(
+                                        alignment: Alignment.center,
+                                        transform: Matrix4.diagonal3Values(
+                                          1.0,
+                                          sy,
+                                          1.0,
+                                        ),
+                                        child: AnimatedContainer(
                                           duration: reduced
                                               ? VlMotion.reducedFade
-                                              : VlMotion.fast,
-                                          opacity: showPill ? 1.0 : 0.0,
-                                          child: Transform(
-                                            alignment: Alignment.center,
-                                            transform: Matrix4.diagonal3Values(
-                                              1.0,
-                                              sy,
-                                              1.0,
-                                            ),
-                                            child: AnimatedContainer(
-                                              duration: reduced
-                                                  ? VlMotion.reducedFade
-                                                  : VlMotion.normal,
-                                              curve: VlMotion.standard,
-                                              width: 3.5,
-                                              height: 22.0,
-                                              color: activeColor,
-                                            ),
-                                          ),
+                                              : VlMotion.normal,
+                                          curve: VlMotion.standard,
+                                          width: 3.5,
+                                          height: 22.0,
+                                          color: activeColor,
                                         ),
                                       ),
-                                      Positioned(
-                                        left: _pillX.value,
-                                        top: _pillY.value,
-                                        width: pillW,
-                                        height: pillH,
-                                        child: AnimatedOpacity(
-                                          duration: reduced
-                                              ? VlMotion.reducedFade
-                                              : VlMotion.fast,
-                                          opacity: showPill ? 1.0 : 0.0,
-                                          child: Transform(
-                                            alignment: Alignment.center,
-                                            transform: Matrix4.diagonal3Values(
-                                              sx,
-                                              sy,
-                                              1.0,
-                                            ),
-                                            child: AnimatedContainer(
-                                              duration: reduced
-                                                  ? VlMotion.reducedFade
-                                                  : VlMotion.normal,
-                                              curve: VlMotion.standard,
-                                              decoration: BoxDecoration(
-                                                color: activeColor,
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                      btnSize / 2,
-                                                    ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                                    ),
                                   ),
-                                ),
+                                  Positioned(
+                                    left: _pillX.value,
+                                    top: _pillY.value,
+                                    width: pillW,
+                                    height: pillH,
+                                    child: AnimatedOpacity(
+                                      duration: reduced
+                                          ? VlMotion.reducedFade
+                                          : VlMotion.fast,
+                                      opacity: showPill ? 1.0 : 0.0,
+                                      child: Transform(
+                                        alignment: Alignment.center,
+                                        transform: Matrix4.diagonal3Values(
+                                          sx,
+                                          sy,
+                                          1.0,
+                                        ),
+                                        child: AnimatedContainer(
+                                          duration: reduced
+                                              ? VlMotion.reducedFade
+                                              : VlMotion.normal,
+                                          curve: VlMotion.standard,
+                                          decoration: BoxDecoration(
+                                            color: activeColor,
+                                            borderRadius:
+                                                BorderRadius.circular(
+                                                  btnSize / 2,
+                                                ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               );
                             },
                           ),
-                        Column(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            buildTopColumn(),
-                            if (widget.bottomItems.isNotEmpty) ...[
-                              SizedBox(height: scale.activityGap),
-                              buildBottomColumn(),
-                            ],
-                          ],
                         ),
-                      ],
+                      ),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: innerW,
+                        maxWidth: innerW,
+                        minHeight: minH,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          buildTopColumn(),
+                          if (widget.bottomItems.isNotEmpty) ...[
+                            SizedBox(height: scale.activityGap),
+                            buildBottomColumn(),
+                          ],
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
+          );
+        },
       ),
     );
   }

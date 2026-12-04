@@ -104,6 +104,18 @@ void main() {
           );
       expect(transforms, isNotEmpty);
 
+      // Light mode recessed backdrop behind the 0.94 surface must use theme
+      // tones (never harsh solid black).
+      final backdropBox = tester.widget<ColoredBox>(
+        find
+            .ancestor(
+              of: find.byWidget(transforms.first),
+              matching: find.byType(ColoredBox),
+            )
+            .first,
+      );
+      expect(backdropBox.color, isNot(Colors.black));
+
       // Reduced motion keeps underlying surface unscaled (1.0).
       await tester.pumpWidget(
         _wrap(
@@ -262,6 +274,33 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(find.text('Day Detail'), findsOneWidget);
+
+      // Verify VlActivityBar centers icons horizontally and pins bottomItems
+      // strictly to the bottom of the rail (never collapsing to x=0 or mid-Y).
+      final railRect = tester.getRect(find.byType(VlActivityBar));
+      final icons = tester.widgetList<VlIcon>(
+        find.descendant(
+          of: find.byType(VlActivityBar),
+          matching: find.byType(VlIcon),
+        ),
+      );
+      expect(icons.length, 3);
+      final settingsIconRect = tester.getRect(
+        find
+            .descendant(
+              of: find.byType(VlActivityBar),
+              matching: find.byType(VlIcon),
+            )
+            .last,
+      );
+      expect(
+        settingsIconRect.center.dx,
+        closeTo(railRect.center.dx, 1.5),
+      );
+      expect(
+        settingsIconRect.bottom,
+        greaterThan(railRect.bottom - 48.0),
+      );
     },
   );
 
@@ -307,7 +346,15 @@ void main() {
 
       setHostState(() => open = true);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 40));
+      await tester.pump(const Duration(milliseconds: 60));
+
+      // Verify zero non-uniform aspect-ratio distortion (sx == sy on all transforms).
+      for (final tr in tester.widgetList<Transform>(find.byType(Transform))) {
+        final sx = tr.transform.storage[0];
+        final sy = tr.transform.storage[5];
+        expect((sx - sy).abs(), lessThan(0.02));
+      }
+
       // Interrupt mid-flight and reopen cleanly
       setHostState(() => open = false);
       await tester.pump(const Duration(milliseconds: 30));
@@ -316,7 +363,7 @@ void main() {
 
       expect(find.text('Stats Detail'), findsOneWidget);
       expect(find.text('DELAYED_TABLE'), findsOneWidget);
-      expect(find.text('Curve'), findsOneWidget);
+      expect(find.byKey(const ValueKey('vl-push-page-back-btn')), findsOneWidget);
 
       setHostState(() => open = false);
       await tester.pumpAndSettle();
@@ -395,41 +442,69 @@ void main() {
     expect(removedCalls, 1);
   });
 
-  testWidgets('VlFlipListScope slides visible items on filter without crashing on dark mode', (
-    tester,
-  ) async {
-    var items = ['Alpha', 'Beta', 'Gamma'];
-    late StateSetter setHostState;
+  testWidgets(
+    'VlFlipListScope slides visible items ONLY on filterKey change and never on accordion expand',
+    (tester) async {
+      var items = ['Alpha', 'Beta', 'Gamma'];
+      var filterKey = 'all';
+      var expanded = false;
+      late StateSetter setHostState;
 
-    await tester.pumpWidget(
-      _wrap(
-        StatefulBuilder(
-          builder: (context, setState) {
-            setHostState = setState;
-            return VlFlipListScope(
-              child: ListView(
-                children: [
-                  for (final it in items)
-                    VlFlipListTile(
-                      key: ValueKey('flip-$it'),
-                      itemKey: it,
-                      child: SizedBox(height: 44, child: Text(it)),
-                    ),
-                ],
-              ),
-            );
-          },
+      await tester.pumpWidget(
+        _wrap(
+          StatefulBuilder(
+            builder: (context, setState) {
+              setHostState = setState;
+              return VlFlipListScope(
+                filterKey: filterKey,
+                child: ListView(
+                  children: [
+                    for (final it in items)
+                      VlFlipListTile(
+                        key: ValueKey('flip-$it'),
+                        itemKey: it,
+                        child: Column(
+                          children: [
+                            SizedBox(height: 44, child: Text(it)),
+                            if (it == 'Alpha' && expanded)
+                              const SizedBox(height: 80),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+          brightness: Brightness.dark,
         ),
-        brightness: Brightness.dark,
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    setHostState(() => items = ['Gamma']);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 80));
-    await tester.pumpAndSettle();
-    expect(find.text('Gamma'), findsOneWidget);
-    expect(find.text('Alpha'), findsNothing);
-  });
+      // Expanding an item without changing filterKey must NOT schedule FLIP transforms.
+      setHostState(() => expanded = true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      final transformsDuringExpand = tester
+          .widgetList<Transform>(
+            find.descendant(
+              of: find.byType(VlFlipListScope),
+              matching: find.byType(Transform),
+            ),
+          )
+          .where((tr) => tr.transform.storage[13].abs() > 0.5);
+      expect(transformsDuringExpand, isEmpty);
+
+      // Changing filterKey triggers smooth FLIP glide cleanly.
+      setHostState(() {
+        filterKey = 'gamma';
+        items = ['Gamma'];
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.pumpAndSettle();
+      expect(find.text('Gamma'), findsOneWidget);
+      expect(find.text('Alpha'), findsNothing);
+    },
+  );
 }
