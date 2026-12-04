@@ -386,33 +386,37 @@ class _VlQuadrantPainter extends CustomPainter {
     final halfW = plotRect.width * 0.5;
     final halfH = plotRect.height * 0.5;
 
-    // 1. Subtle quadrant tints (precision-instrument restraint)
-    final tintAlpha = tokens.isDark ? 0.075 : 0.055;
-    void fillQuad(Rect r, Color c) {
-      canvas.drawRect(r, Paint()..color = c.withValues(alpha: tintAlpha));
+    // 1. Soft overlapping radial corner washes (smooth continuous affect field, no hard seams)
+    final washAlpha = tokens.isDark ? 0.17 : 0.13;
+    final fullRect = Offset.zero & size;
+    void drawCornerWash(Alignment center, Color c) {
+      canvas.drawRect(
+        fullRect,
+        Paint()
+          ..shader = RadialGradient(
+            center: center,
+            radius: 1.05,
+            colors: [
+              c.withValues(alpha: washAlpha),
+              c.withValues(alpha: washAlpha * 0.32),
+              c.withValues(alpha: 0.0),
+            ],
+            stops: const [0.0, 0.48, 1.0],
+          ).createShader(fullRect),
+      );
     }
 
-    fillQuad(
-      Rect.fromLTRB(cx, plotRect.top, plotRect.right, cy),
-      tokens.success.base,
-    );
-    fillQuad(
-      Rect.fromLTRB(cx, cy, plotRect.right, plotRect.bottom),
-      tokens.info.base,
-    );
-    fillQuad(
-      Rect.fromLTRB(plotRect.left, plotRect.top, cx, cy),
-      tokens.danger.base,
-    );
-    fillQuad(
-      Rect.fromLTRB(plotRect.left, cy, cx, plotRect.bottom),
-      tokens.primary.base,
-    );
+    drawCornerWash(Alignment.topRight, tokens.success.base);
+    drawCornerWash(Alignment.bottomRight, tokens.info.base);
+    drawCornerWash(Alignment.topLeft, tokens.danger.base);
+    drawCornerWash(Alignment.bottomLeft, tokens.primary.base);
 
-    // 2. Concentric guide rings (0.5 and 1.0) + subtle gridlines
+    // 2. Delicate concentric guide rings (0.5 and 1.0) + soft hairline axes
     final gridPaint = Paint()
-      ..color = tokens.dividerHairline.withValues(alpha: tokens.isDark ? 0.65 : 0.85)
-      ..strokeWidth = 0.8
+      ..color = tokens.dividerHairline.withValues(
+        alpha: tokens.isDark ? 0.35 : 0.50,
+      )
+      ..strokeWidth = 0.75
       ..style = PaintingStyle.stroke;
 
     for (final frac in const [0.5, 1.0]) {
@@ -426,26 +430,12 @@ class _VlQuadrantPainter extends CustomPainter {
       );
     }
 
-    // Subtle quarter gridlines
-    for (final q in const [-0.5, 0.5]) {
-      final gx = cx + q * halfW;
-      final gy = cy - q * halfH;
-      canvas.drawLine(
-        Offset(gx, plotRect.top),
-        Offset(gx, plotRect.bottom),
-        gridPaint..color = tokens.dividerHairline.withValues(alpha: 0.42),
-      );
-      canvas.drawLine(
-        Offset(plotRect.left, gy),
-        Offset(plotRect.right, gy),
-        gridPaint..color = tokens.dividerHairline.withValues(alpha: 0.42),
-      );
-    }
-
-    // Primary axes
+    // Soft hairline axes (recessed so the color field stays organic)
     final axisPaint = Paint()
-      ..color = tokens.dividerStrong.withValues(alpha: 0.85)
-      ..strokeWidth = 1.1;
+      ..color = tokens.dividerStrong.withValues(
+        alpha: tokens.isDark ? 0.45 : 0.42,
+      )
+      ..strokeWidth = 0.9;
     canvas.drawLine(
       Offset(plotRect.left, cy),
       Offset(plotRect.right, cy),

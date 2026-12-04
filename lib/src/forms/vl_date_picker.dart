@@ -196,6 +196,7 @@ class VlDateTimePicker extends StatefulWidget {
     this.doneText = '完成选择',
     this.todayText = '今天',
     this.nowText = '此刻',
+    this.compact = false,
   });
 
   final DateTime value;
@@ -205,6 +206,7 @@ class VlDateTimePicker extends StatefulWidget {
   final String doneText;
   final String todayText;
   final String nowText;
+  final bool compact;
 
   @override
   State<VlDateTimePicker> createState() => _VlDateTimePickerState();
@@ -570,6 +572,61 @@ class _VlDateTimePickerState extends State<VlDateTimePicker> {
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
+
+    if (widget.compact) {
+      final now = DateTime.now();
+      final isNearNow = now.difference(widget.value).inMinutes.abs() <= 2;
+      final isSameDay =
+          now.year == widget.value.year &&
+          now.month == widget.value.month &&
+          now.day == widget.value.day;
+      final text = isNearNow
+          ? '${widget.nowText} ${_formatTime(widget.value)}'
+          : isSameDay
+          ? _formatTime(widget.value)
+          : '${widget.value.month}/${widget.value.day} ${_formatTime(widget.value)}';
+
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Material(
+          color: _open ? t.primary.soft : t.bgChip,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: _openDialog,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  VlIcon(
+                    'clock',
+                    size: 12,
+                    color: _open ? t.primary.text : t.textMuted,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    text,
+                    style: TextStyle(
+                      color: _open ? t.primary.text : t.textSecondary,
+                      fontSize: scale.fontXs,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(width: 3),
+                  VlIcon(
+                    'chevron-down',
+                    size: 11,
+                    color: _open ? t.primary.text : t.textMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
