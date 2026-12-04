@@ -178,6 +178,14 @@ class _VlIconButtonState extends State<VlIconButton> {
                     : (widget.icon != null
                         ? VlIcon(widget.icon!, size: _iconSize(), color: fg)
                         : const SizedBox.shrink());
+                if (widget.iconTurns == 0.0 && widget.child == null) {
+                  return AnimatedRotation(
+                    turns: widget.iconTurns,
+                    duration: VlMotion.medium,
+                    curve: VlMotion.decel,
+                    child: inner,
+                  );
+                }
                 return AnimatedRotation(
                   turns: widget.iconTurns,
                   duration: VlMotion.medium,

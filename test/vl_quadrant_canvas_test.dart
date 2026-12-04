@@ -174,9 +174,9 @@ void main() {
     });
   });
 
-  group('VlAnimatedCollapse, VlIconButton.iconTurns, and icons', () {
-    testWidgets('VlAnimatedCollapse keeps child mounted during collapse and unmounts at 0', (tester) async {
-      var expanded = true;
+  group('VlCollapse, VlIconButton.iconTurns, and icons', () {
+    testWidgets('VlCollapse keeps child mounted during collapse and unmounts at 0', (tester) async {
+      var open = true;
       late StateSetter outerSetState;
 
       await tester.pumpWidget(
@@ -185,9 +185,8 @@ void main() {
             body: StatefulBuilder(
               builder: (context, setState) {
                 outerSetState = setState;
-                return VlAnimatedCollapse(
-                  expanded: expanded,
-                  duration: const Duration(milliseconds: 240),
+                return VlCollapse(
+                  open: open,
                   child: const SizedBox(
                     key: ValueKey('collapse-body'),
                     height: 120,
@@ -201,21 +200,21 @@ void main() {
       );
 
       expect(find.byKey(const ValueKey('collapse-body')), findsOneWidget);
-      expect(tester.getSize(find.byType(VlAnimatedCollapse)).height, closeTo(120, 1));
+      expect(tester.getSize(find.byType(VlCollapse)).height, closeTo(120, 1));
 
-      // Trigger collapse: mid-way through, child MUST still be mounted and visibly shrinking!
-      outerSetState(() => expanded = false);
+      // Trigger collapse: mid-way through, child stays mounted and visibly shrinking.
+      outerSetState(() => open = false);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 80));
+      await tester.pump(const Duration(milliseconds: 120));
       expect(find.byKey(const ValueKey('collapse-body')), findsOneWidget);
-      final midHeight = tester.getSize(find.byType(VlAnimatedCollapse)).height;
+      final midHeight = tester.getSize(find.byType(VlCollapse)).height;
       expect(midHeight, greaterThan(0));
       expect(midHeight, lessThan(120));
 
       // After settling, child is unmounted cleanly and height is 0.
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('collapse-body')), findsNothing);
-      expect(tester.getSize(find.byType(VlAnimatedCollapse)).height, closeTo(0, 0.5));
+      expect(tester.getSize(find.byType(VlCollapse)).height, closeTo(0, 0.5));
     });
 
     testWidgets('VlIconButton.iconTurns rotates only inner icon and icons exist', (tester) async {
