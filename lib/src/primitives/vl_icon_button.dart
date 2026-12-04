@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../icons/vl_icon.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
+import 'vl_elastic_press.dart';
 
 enum VlIconButtonSize { xs, sm, md, lg }
 
@@ -49,6 +50,7 @@ class VlIconButton extends StatefulWidget {
 class _VlIconButtonState extends State<VlIconButton> {
   bool _hovering = false;
   bool _pressing = false;
+  bool _elasticPressing = false;
   bool _focused = false;
   Offset? _lastTapGlobalPosition;
 
@@ -108,7 +110,10 @@ class _VlIconButtonState extends State<VlIconButton> {
     final colors = _colors(t);
     final isCircle =
         !_isDisabled &&
-        (widget.active || _pressing || (_hovering && widget.morphOnHover));
+        (widget.active ||
+            _pressing ||
+            _elasticPressing ||
+            (_hovering && widget.morphOnHover));
 
     final radius = isCircle ? s / 2.0 : 0.0;
     final bool isSolidAccent =
@@ -197,6 +202,16 @@ class _VlIconButtonState extends State<VlIconButton> {
           ),
         ),
       ),
+    );
+
+    content = VlElasticPress(
+      enabled: !_isDisabled,
+      onPressedChanged: (active) {
+        if (mounted && _elasticPressing != active) {
+          setState(() => _elasticPressing = active);
+        }
+      },
+      child: content,
     );
 
     if (_isDisabled) {

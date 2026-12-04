@@ -13,6 +13,7 @@ export 'src/icons/vl_icon.dart';
 
 export 'src/primitives/vl_avatar.dart';
 export 'src/primitives/vl_button.dart';
+export 'src/primitives/vl_elastic_press.dart';
 export 'src/primitives/vl_focusable.dart';
 export 'src/primitives/vl_icon_button.dart';
 export 'src/primitives/vl_primitives.dart';

@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../icons/vl_icon.dart';
+import '../primitives/vl_elastic_press.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import 'vl_expandable_header.dart'
@@ -305,17 +306,19 @@ class VlTitleToggleButton extends StatefulWidget {
 class _VlTitleToggleButtonState extends State<VlTitleToggleButton> {
   bool _hover = false;
   bool _pressing = false;
+  bool _elasticPressing = false;
 
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
+    final activePress = _pressing || _elasticPressing;
     final bg = widget.active
         ? (widget.secondary ? t.secondary.base : t.primary.base)
-        : (_hover || _pressing ? t.bgHover : t.bgChip);
+        : (_hover || activePress ? t.bgHover : t.bgChip);
     final fg = widget.active
         ? (widget.secondary ? t.secondary.ink : t.primary.ink)
-        : (_hover || _pressing ? t.textPrimary : t.textSecondary);
-    final round = widget.active || _pressing;
+        : (_hover || activePress ? t.textPrimary : t.textSecondary);
+    final round = widget.active || activePress;
 
     final radius = round ? widget.size / 2 : 0.0;
     final rippleBase = widget.active
@@ -331,33 +334,41 @@ class _VlTitleToggleButtonState extends State<VlTitleToggleButton> {
         _hover = false;
         _pressing = false;
       }),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        curve: VlMotion.decel,
-        clipBehavior: Clip.antiAlias,
-        width: widget.size,
-        height: widget.size,
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(radius),
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            splashFactory: InkRipple.splashFactory,
-            splashColor: rippleBase.withValues(alpha: 0.20),
-            highlightColor: rippleBase.withValues(alpha: 0.08),
-            hoverColor: Colors.transparent,
-            focusColor: Colors.transparent,
+      child: VlElasticPress(
+        enabled: widget.onTap != null,
+        onPressedChanged: (active) {
+          if (mounted && _elasticPressing != active) {
+            setState(() => _elasticPressing = active);
+          }
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: VlMotion.decel,
+          clipBehavior: Clip.antiAlias,
+          width: widget.size,
+          height: widget.size,
+          decoration: BoxDecoration(
+            color: bg,
             borderRadius: BorderRadius.circular(radius),
-            onTapDown: (_) => setState(() => _pressing = true),
-            onTapCancel: () => setState(() => _pressing = false),
-            onTap: () {
-              if (mounted && _pressing) setState(() => _pressing = false);
-              widget.onTap?.call();
-            },
-            child: Center(
-              child: VlIcon(widget.icon, size: widget.iconSize, color: fg),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              splashFactory: InkRipple.splashFactory,
+              splashColor: rippleBase.withValues(alpha: 0.20),
+              highlightColor: rippleBase.withValues(alpha: 0.08),
+              hoverColor: Colors.transparent,
+              focusColor: Colors.transparent,
+              borderRadius: BorderRadius.circular(radius),
+              onTapDown: (_) => setState(() => _pressing = true),
+              onTapCancel: () => setState(() => _pressing = false),
+              onTap: () {
+                if (mounted && _pressing) setState(() => _pressing = false);
+                widget.onTap?.call();
+              },
+              child: Center(
+                child: VlIcon(widget.icon, size: widget.iconSize, color: fg),
+              ),
             ),
           ),
         ),

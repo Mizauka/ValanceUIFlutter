@@ -615,7 +615,10 @@ class VlWorkbenchShell extends StatelessWidget {
                 final p = mobileDockProgress!.value.clamp(0.0, 1.0);
                 final active = !reduced && p > 0.002;
                 final surfaceScale = active ? 1.0 - 0.06 * p : 1.0;
-                final cornerR = active ? 12.0 * p : 0.0;
+                final devR = mobileDrawerCornerRadius.clamp(0.0, 200.0);
+                final cornerR = !active
+                    ? 0.0
+                    : (devR > 0.5 ? devR : 14.0 * p);
                 final recessedBg = !active
                     ? t.bgBase
                     : (t.isDark

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../icons/vl_icon.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
+import 'vl_elastic_press.dart';
 
 enum VlButtonVariant { primary, secondary, neutral, outline, ghost, danger }
 
@@ -57,6 +58,7 @@ class VlButton extends StatefulWidget {
 class _VlButtonState extends State<VlButton> {
   bool _hovering = false;
   bool _pressing = false;
+  bool _elasticPressing = false;
   bool _focused = false;
   Offset? _lastTapGlobalPosition;
 
@@ -173,7 +175,8 @@ class _VlButtonState extends State<VlButton> {
       VlButtonShape.pill => true,
       VlButtonShape.circle => true,
       VlButtonShape.morph =>
-        !_isDisabled && (_hovering || _pressing || widget.active),
+        !_isDisabled &&
+        (_hovering || _pressing || _elasticPressing || widget.active),
     };
     final radius = round ? h / 2.0 : 0.0;
 
@@ -292,6 +295,16 @@ class _VlButtonState extends State<VlButton> {
           ),
         ),
       ),
+    );
+
+    btn = VlElasticPress(
+      enabled: !_isDisabled,
+      onPressedChanged: (active) {
+        if (mounted && _elasticPressing != active) {
+          setState(() => _elasticPressing = active);
+        }
+      },
+      child: btn,
     );
 
     if (_isDisabled) {

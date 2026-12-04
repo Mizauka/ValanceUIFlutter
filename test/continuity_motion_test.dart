@@ -74,6 +74,7 @@ void main() {
               setHostState = setState;
               return VlWorkbenchShell(
                 isMobile: true,
+                mobileDrawerCornerRadius: 42.0,
                 mobileDockProgress: progress,
                 center: const Center(child: Text('HOME_SURFACE')),
                 mobileDock: VlDockSheet(
@@ -127,6 +128,18 @@ void main() {
             .first,
       );
       expect(backdropBox.color, isNot(Colors.black));
+
+      // Recessed surface corner radius must follow the physical device corner
+      // radius (42.0) rather than falling back to a sharp hardcoded 12px curve.
+      final recessedClip = tester.widget<ClipRRect>(
+        find
+            .descendant(
+              of: find.byWidget(transforms.first),
+              matching: find.byType(ClipRRect),
+            )
+            .first,
+      );
+      expect(recessedClip.borderRadius, BorderRadius.circular(42.0));
 
       // Reduced motion keeps underlying surface unscaled (1.0).
       await tester.pumpWidget(
@@ -517,6 +530,105 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Gamma'), findsOneWidget);
       expect(find.text('Alpha'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'VlElasticPress swells on press, stretches diagonally when dragged out of bounds, rebounds on release, and honors Reduced Motion',
+    (tester) async {
+      var taps = 0;
+      await tester.pumpWidget(
+        _wrap(
+          Center(
+            child: VlIconButton(
+              key: const ValueKey('elastic-icon-btn'),
+              icon: 'check',
+              size: VlIconButtonSize.lg,
+              onPressed: () => taps++,
+            ),
+          ),
+          platform: TargetPlatform.windows,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final btnFinder = find.byKey(const ValueKey('elastic-icon-btn'));
+      final center = tester.getCenter(btnFinder);
+
+      // Press down and drag far down-left out of bounds.
+      final gesture = await tester.startGesture(center);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.moveTo(center + const Offset(-90, 90));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+
+      // Button must swell, pull down-left (tx < 0, ty > 0), and apply diagonal stretch (m01 != 0).
+      final elasticTransforms = tester
+          .widgetList<Transform>(
+            find.descendant(
+              of: find.byType(VlElasticPress),
+              matching: find.byType(Transform),
+            ),
+          )
+          .toList();
+      expect(elasticTransforms, isNotEmpty);
+      final m = elasticTransforms.first.transform.storage;
+      expect(m[0], greaterThan(1.04)); // swollen X scale
+      expect(m[5], greaterThan(1.04)); // swollen Y scale
+      expect(m[12], lessThan(-2.0)); // magnetic pull left
+      expect(m[13], greaterThan(2.0)); // magnetic pull down
+      expect(m[1].abs(), greaterThan(0.01)); // 2D diagonal directional stretch
+
+      // Release far out of bounds -> cancels tap and springs smoothly back to rest.
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(taps, 0);
+      bool hasNonIdentityTransform() => tester
+          .widgetList<Transform>(
+            find.descendant(
+              of: find.byType(VlElasticPress),
+              matching: find.byType(Transform),
+            ),
+          )
+          .any((tr) {
+            final s = tr.transform.storage;
+            return (s[0] - 1.0).abs() > 1e-3 ||
+                (s[5] - 1.0).abs() > 1e-3 ||
+                s[1].abs() > 1e-3 ||
+                s[12].abs() > 0.1 ||
+                s[13].abs() > 0.1;
+          });
+      expect(hasNonIdentityTransform(), isFalse);
+
+      // Normal tap still triggers onPressed cleanly.
+      await tester.tap(btnFinder);
+      await tester.pumpAndSettle();
+      expect(taps, 1);
+
+      // Reduced Motion disables elastic swell & drag completely.
+      await tester.pumpWidget(
+        _wrap(
+          Center(
+            child: VlIconButton(
+              key: const ValueKey('elastic-icon-btn'),
+              icon: 'check',
+              size: VlIconButtonSize.lg,
+              onPressed: () => taps++,
+            ),
+          ),
+          disableAnimations: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final rmGesture = await tester.startGesture(tester.getCenter(btnFinder));
+      await rmGesture.moveTo(center + const Offset(-60, 60));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(hasNonIdentityTransform(), isFalse);
+      await rmGesture.up();
+      await tester.pumpAndSettle();
     },
   );
 }

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../icons/vl_icon.dart';
 import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
+import '../primitives/vl_elastic_press.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
@@ -778,13 +779,15 @@ class _VlDockSheetState extends State<VlDockSheet>
                                         const SizedBox(width: 8),
                                         MouseRegion(
                                           cursor: SystemMouseCursors.click,
-                                          child: GestureDetector(
-                                            behavior: HitTestBehavior.opaque,
-                                            onTap: _cycleDetent,
-                                            child: AnimatedContainer(
-                                              key: const ValueKey(
-                                                'vl-dock-detent-btn',
-                                              ),
+                                          child: VlElasticPress(
+                                            enabled: !_isDragging,
+                                            child: GestureDetector(
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: _cycleDetent,
+                                              child: AnimatedContainer(
+                                                key: const ValueKey(
+                                                  'vl-dock-detent-btn',
+                                                ),
                                               duration: VlMotion.normal,
                                               curve: VlMotion.decel,
                                               height: 26,
@@ -834,6 +837,7 @@ class _VlDockSheetState extends State<VlDockSheet>
                                                   color: isExpanded
                                                       ? t.primary.ink
                                                       : t.textPrimary,
+                                                ),
                                                 ),
                                               ),
                                             ),

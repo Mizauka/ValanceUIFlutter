@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
+import '../layout/vl_push_drawer.dart' show VlGestureIgnoreScope;
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 
@@ -1023,6 +1024,7 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
     );
 
     if (widget.controller != null) {
+      final ignoreRegistry = VlGestureIgnoreScope.maybeRegistryOf(context);
       bar = Listener(
         behavior: HitTestBehavior.translucent,
         onPointerSignal: (event) {
@@ -1030,8 +1032,14 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
             widget.controller!.handlePointerScroll(event);
           }
         },
-        onPointerDown: widget.controller!.handlePointerDown,
-        onPointerMove: widget.controller!.handlePointerMove,
+        onPointerDown: (e) {
+          if (ignoreRegistry?.isIgnored(e.pointer) == true) return;
+          widget.controller!.handlePointerDown(e);
+        },
+        onPointerMove: (e) {
+          if (ignoreRegistry?.isIgnored(e.pointer) == true) return;
+          widget.controller!.handlePointerMove(e);
+        },
         onPointerUp: widget.controller!.handlePointerUpOrCancel,
         onPointerCancel: widget.controller!.handlePointerUpOrCancel,
         child: bar,
