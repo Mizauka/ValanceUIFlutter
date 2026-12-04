@@ -76,7 +76,8 @@ class VlQuadrantCanvas extends StatefulWidget {
     this.labels = const VlQuadrantLabels(),
     this.onPointAdded,
     this.onStrokeAdded,
-    this.borderRadius = 14.0,
+    this.borderRadius = 0.0,
+    this.showBorder = false,
     this.showCentroidReadout = true,
   });
 
@@ -97,6 +98,7 @@ class VlQuadrantCanvas extends StatefulWidget {
   final ValueChanged<VlQuadrantPoint>? onPointAdded;
   final ValueChanged<VlQuadrantStroke>? onStrokeAdded;
   final double borderRadius;
+  final bool showBorder;
   final bool showCentroidReadout;
 
   @override
@@ -227,17 +229,29 @@ class _VlQuadrantCanvasState extends State<VlQuadrantCanvas> {
       },
     );
 
-    final decorated = ClipRRect(
-      borderRadius: BorderRadius.circular(widget.borderRadius),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: t.bgSurface,
-          borderRadius: BorderRadius.circular(widget.borderRadius),
-          border: Border.all(color: t.dividerHairline),
-        ),
-        child: painterWidget,
-      ),
-    );
+    final decorated = widget.borderRadius > 0
+        ? ClipRRect(
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: t.bgActivity,
+                borderRadius: BorderRadius.circular(widget.borderRadius),
+                border: widget.showBorder
+                    ? Border.all(color: t.dividerHairline)
+                    : null,
+              ),
+              child: painterWidget,
+            ),
+          )
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              color: t.bgActivity,
+              border: widget.showBorder
+                  ? Border.all(color: t.dividerHairline)
+                  : null,
+            ),
+            child: painterWidget,
+          );
 
     if (!widget.interactive) return decorated;
 

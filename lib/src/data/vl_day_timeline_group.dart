@@ -15,6 +15,8 @@ class VlDayTimelineEntry<T> {
     required this.title,
     this.subtitle = '',
     this.isActive = false,
+    this.actionIcon,
+    this.actionTooltip,
   });
 
   final T item;
@@ -23,6 +25,8 @@ class VlDayTimelineEntry<T> {
   final String title;
   final String subtitle;
   final bool isActive;
+  final String? actionIcon;
+  final String? actionTooltip;
 }
 
 /// Borderless interactive single-day timeline block containing a date header
@@ -299,12 +303,12 @@ class _VlDayTimelineGroupState<T> extends State<VlDayTimelineGroup<T>> {
                     const SizedBox(width: 8),
                     VlIconButton(
                       size: VlIconButtonSize.md,
-                      icon: widget.entryActionIcon,
+                      icon: entry.actionIcon ?? widget.entryActionIcon,
                       tone: entry.isActive
                           ? VlIconButtonTone.primary
                           : VlIconButtonTone.neutral,
                       morphOnHover: true,
-                      tooltip: widget.entryActionTooltip,
+                      tooltip: entry.actionTooltip ?? widget.entryActionTooltip,
                       onPressed: () => widget.onEntryAction!(entry.item),
                     ),
                   ],
