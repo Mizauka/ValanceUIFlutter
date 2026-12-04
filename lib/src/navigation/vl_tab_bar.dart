@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,6 +7,8 @@ import '../icons/vl_icon.dart';
 import '../layout/vl_scroll_area.dart' show VlScrollArea;
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
+import '../theme/vl_spring.dart';
+
 class VlTabItem {
   const VlTabItem({
     required this.id,
@@ -23,7 +27,7 @@ class VlTabItem {
   final bool pinned;
 }
 
-class VlTabBar extends StatelessWidget {
+class VlTabBar extends StatefulWidget {
   const VlTabBar({
     super.key,
     required this.tabs,
@@ -44,9 +48,137 @@ class VlTabBar extends StatelessWidget {
   final String emptyText;
 
   @override
+  State<VlTabBar> createState() => _VlTabBarState();
+}
+
+class _VlTabBarState extends State<VlTabBar> with TickerProviderStateMixin {
+  static final SpringDescription _desktopTabSpring =
+      SpringDescription.withDurationAndBounce(
+        duration: const Duration(milliseconds: 280),
+        bounce: 0.08,
+      );
+
+  final GlobalKey _trackKey = GlobalKey();
+  final Map<String, GlobalKey> _tabKeys = {};
+  late final VlSpring _barX = VlSpring(this, 0.0, rest: 0.4);
+  late final VlSpring _barW = VlSpring(this, 0.0, rest: 0.4);
+  late final VlSpring _jelly = VlSpring(this, 0.0, rest: 3e-3);
+  late final Listenable _barMotion = Listenable.merge([_barX, _barW, _jelly]);
+
+  bool _hasMeasured = false;
+  bool _measureScheduled = false;
+  bool _pendingAnim = false;
+
+  GlobalKey _keyFor(String id) =>
+      _tabKeys.putIfAbsent(id, () => GlobalKey());
+
+  VlTabItem? get _activeTab {
+    for (final tab in widget.tabs) {
+      if (tab.id == widget.activeId) return tab;
+    }
+    return null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _barX.addListener(_onBarMoved);
+    _scheduleMeasure(enableAnim: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant VlTabBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final ids = widget.tabs.map((e) => e.id).toSet();
+    _tabKeys.removeWhere((k, _) => !ids.contains(k));
+    if (widget.tabs.isEmpty) {
+      if (_hasMeasured) _hasMeasured = false;
+      return;
+    }
+    if (oldWidget.activeId != widget.activeId) {
+      _scheduleMeasure(enableAnim: _hasMeasured);
+    } else if (oldWidget.tabs.length != widget.tabs.length) {
+      _scheduleMeasure(enableAnim: _hasMeasured);
+    }
+  }
+
+  @override
+  void dispose() {
+    _barX
+      ..removeListener(_onBarMoved)
+      ..dispose();
+    _barW.dispose();
+    _jelly.dispose();
+    super.dispose();
+  }
+
+  void _onBarMoved() {
+    if (mounted && VlMotion.reducedOf(context)) {
+      if (_jelly.value.abs() > 1e-4) _jelly.jumpTo(0.0);
+      return;
+    }
+    final v = _barX.velocity;
+    final braking = math.max(0.0, -_barX.acceleration * v.sign);
+    final target =
+        0.12 * vlSaturate(v.abs() / 460.0) -
+        0.07 * vlSaturate(braking / 2600.0);
+    if ((target - _jelly.target).abs() > 1e-4) {
+      _jelly.springTo(target, VlSprings.jelly);
+    }
+  }
+
+  void _scheduleMeasure({required bool enableAnim}) {
+    _pendingAnim = _pendingAnim || enableAnim;
+    if (_measureScheduled) return;
+    _measureScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measureScheduled = false;
+      final animate = _pendingAnim;
+      _pendingAnim = false;
+      _measureActiveTab(enableAnim: animate);
+    });
+  }
+
+  void _measureActiveTab({required bool enableAnim}) {
+    if (!mounted) return;
+    final trackBox = _trackKey.currentContext?.findRenderObject() as RenderBox?;
+    final tabBox =
+        _tabKeys[widget.activeId]?.currentContext?.findRenderObject()
+            as RenderBox?;
+    if (trackBox == null ||
+        !trackBox.hasSize ||
+        tabBox == null ||
+        !tabBox.hasSize) {
+      if (_hasMeasured && _activeTab == null) {
+        setState(() => _hasMeasured = false);
+      }
+      return;
+    }
+    final origin = trackBox.globalToLocal(tabBox.localToGlobal(Offset.zero));
+    final width = tabBox.size.width;
+    final reduced = VlMotion.reducedOf(context);
+    if (!_hasMeasured || !enableAnim || reduced) {
+      _barX.jumpTo(origin.dx);
+      _barW.jumpTo(width);
+      _jelly.jumpTo(0.0);
+      if (!_hasMeasured) {
+        setState(() => _hasMeasured = width > 0);
+      }
+    } else {
+      _barX.springTo(origin.dx, _desktopTabSpring);
+      _barW.springTo(width, _desktopTabSpring);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
+    final reduced = VlMotion.reducedOf(context);
+    final activeTab = _activeTab;
+    final activeAccent = (activeTab?.secondaryTone ?? false)
+        ? t.secondary.base
+        : t.primary.base;
 
     return Container(
       height: 44,
@@ -55,13 +187,13 @@ class VlTabBar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: tabs.isEmpty
+            child: widget.tabs.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        emptyText,
+                        widget.emptyText,
                         style: TextStyle(
                           color: t.textMuted,
                           fontSize: scale.fontSm,
@@ -69,34 +201,114 @@ class VlTabBar extends StatelessWidget {
                       ),
                     ),
                   )
-                : VlScrollArea.scrollable(
-                    axis: Axis.horizontal,
-                    builder: (context, controller) => ListView.separated(
-                      controller: controller,
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.only(bottom: 4),
-                      itemCount: tabs.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 2),
-                      itemBuilder: (_, i) {
-                        final tab = tabs[i];
-                        return _VlTabTile(
-                          tab: tab,
-                          active: tab.id == activeId,
-                          onSelect: () => onSelect(tab.id),
-                          onClose: (!tab.pinned && onClose != null)
-                              ? () => onClose!(tab.id)
-                              : null,
-                        );
-                      },
+                : NotificationListener<SizeChangedLayoutNotification>(
+                    onNotification: (_) {
+                      _scheduleMeasure(enableAnim: false);
+                      return false;
+                    },
+                    child: SizeChangedLayoutNotifier(
+                      child: VlScrollArea.scrollable(
+                        axis: Axis.horizontal,
+                        builder: (context, controller) =>
+                            SingleChildScrollView(
+                              controller: controller,
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: SizedBox(
+                                height: 40,
+                                child: Stack(
+                                  key: _trackKey,
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        for (
+                                          var i = 0;
+                                          i < widget.tabs.length;
+                                          i++
+                                        ) ...[
+                                          if (i > 0) const SizedBox(width: 2),
+                                          _VlTabTile(
+                                            key: ValueKey(
+                                              'vl-tab-${widget.tabs[i].id}',
+                                            ),
+                                            measureKey: _keyFor(
+                                              widget.tabs[i].id,
+                                            ),
+                                            tab: widget.tabs[i],
+                                            active:
+                                                widget.tabs[i].id ==
+                                                widget.activeId,
+                                            sharedIndicatorActive: _hasMeasured,
+                                            onSelect: () => widget.onSelect(
+                                              widget.tabs[i].id,
+                                            ),
+                                            onClose:
+                                                (!widget.tabs[i].pinned &&
+                                                    widget.onClose != null)
+                                                ? () => widget.onClose!(
+                                                    widget.tabs[i].id,
+                                                  )
+                                                : null,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    if (_hasMeasured && activeTab != null)
+                                      AnimatedBuilder(
+                                        animation: _barMotion,
+                                        builder: (context, _) {
+                                          final j = reduced
+                                              ? 0.0
+                                              : _jelly.value;
+                                          final sx = (1.0 + j).clamp(0.9, 1.2);
+                                          final sy = (1.0 - j * 1.25).clamp(
+                                            0.84,
+                                            1.05,
+                                          );
+                                          return Positioned(
+                                            top: 0,
+                                            left: _barX.value,
+                                            width: math.max(0.0, _barW.value),
+                                            height: 3,
+                                            child: IgnorePointer(
+                                              child: Transform(
+                                                alignment: Alignment.topCenter,
+                                                transform:
+                                                    Matrix4.diagonal3Values(
+                                                      sx,
+                                                      sy,
+                                                      1.0,
+                                                    ),
+                                                child: AnimatedContainer(
+                                                  duration: reduced
+                                                      ? VlMotion.reducedFade
+                                                      : VlMotion.normal,
+                                                  curve: VlMotion.standard,
+                                                  color: activeAccent,
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                      ),
                     ),
                   ),
           ),
-          if (actions != null)
+          if (widget.actions != null)
             Container(
-              padding: EdgeInsets.fromLTRB(6, 0, actionsRightPadding, 4),
+              padding: EdgeInsets.fromLTRB(6, 0, widget.actionsRightPadding, 4),
               color: t.bgSurface,
               alignment: Alignment.center,
-              child: actions!,
+              child: widget.actions!,
             ),
         ],
       ),
@@ -106,14 +318,19 @@ class VlTabBar extends StatelessWidget {
 
 class _VlTabTile extends StatefulWidget {
   const _VlTabTile({
+    super.key,
+    required this.measureKey,
     required this.tab,
     required this.active,
+    required this.sharedIndicatorActive,
     required this.onSelect,
     this.onClose,
   });
 
+  final GlobalKey measureKey;
   final VlTabItem tab;
   final bool active;
+  final bool sharedIndicatorActive;
   final VoidCallback onSelect;
   final VoidCallback? onClose;
 
@@ -129,6 +346,7 @@ class _VlTabTileState extends State<_VlTabTile> {
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
+    final reduced = VlMotion.reducedOf(context);
     final accentColor = widget.tab.secondaryTone
         ? t.secondary.base
         : t.primary.base;
@@ -153,9 +371,12 @@ class _VlTabTileState extends State<_VlTabTile> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onSelect,
           child: ConstrainedBox(
+            key: widget.measureKey,
             constraints: const BoxConstraints(minWidth: 120, maxWidth: 240),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+              duration: reduced
+                  ? VlMotion.reducedFade
+                  : const Duration(milliseconds: 180),
               curve: VlMotion.standard,
               color: widget.active
                   ? t.bgBase
@@ -164,25 +385,22 @@ class _VlTabTileState extends State<_VlTabTile> {
                 fit: StackFit.passthrough,
                 alignment: Alignment.centerLeft,
                 children: [
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: 3,
-                    child: IgnorePointer(
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween<double>(end: widget.active ? 1.0 : 0.0),
-                        duration: const Duration(milliseconds: 200),
-                        curve: VlMotion.decel,
-                        builder: (context, sx, child) => Transform.scale(
-                          scaleX: sx,
-                          alignment: Alignment.center,
-                          child: child,
+                  if (!widget.sharedIndicatorActive)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: 3,
+                      child: IgnorePointer(
+                        child: AnimatedOpacity(
+                          duration: reduced
+                              ? VlMotion.reducedFade
+                              : VlMotion.normal,
+                          opacity: widget.active ? 1.0 : 0.0,
+                          child: Container(color: accentColor),
                         ),
-                        child: Container(color: accentColor),
                       ),
                     ),
-                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 0, 10, 0),
                     child: Row(
@@ -190,7 +408,9 @@ class _VlTabTileState extends State<_VlTabTile> {
                       children: [
                         if (widget.tab.icon != null) ...[
                           AnimatedContainer(
-                            duration: const Duration(milliseconds: 220),
+                            duration: reduced
+                                ? VlMotion.reducedFade
+                                : const Duration(milliseconds: 200),
                             curve: VlMotion.decel,
                             width: 20,
                             height: 20,

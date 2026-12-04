@@ -72,6 +72,8 @@ class _VlTransitionSwitcherState extends State<VlTransitionSwitcher>
       _ctrl.duration = nextDuration;
     }
     if (widget.activeKey != _currentKey) {
+      final reduced = mounted && VlMotion.reducedOf(context);
+      _ctrl.duration = reduced ? VlMotion.reducedFade : nextDuration;
       _leavingKey = _currentKey;
       _leavingChild = _currentChild;
       _currentKey = widget.activeKey;
@@ -192,7 +194,9 @@ class _VlTransitionSwitcherState extends State<VlTransitionSwitcher>
 
   @override
   Widget build(BuildContext context) {
-    final isSequentialOutIn = widget.preset != VlTransitionPreset.fadeThrough;
+    final reduced = VlMotion.reducedOf(context);
+    final isSequentialOutIn =
+        !reduced && widget.preset != VlTransitionPreset.fadeThrough;
     final inLayer = RepaintBoundary(
       key: ValueKey('in-$_currentKey'),
       child: _currentChild,
@@ -211,6 +215,18 @@ class _VlTransitionSwitcherState extends State<VlTransitionSwitcher>
           final t = _ctrl.value;
           if (outLayer == null) {
             return inLayer;
+          }
+
+          if (reduced) {
+            return Stack(
+              fit: StackFit.passthrough,
+              children: [
+                IgnorePointer(
+                  child: Opacity(opacity: (1.0 - t).clamp(0.0, 1.0), child: outLayer),
+                ),
+                Opacity(opacity: t.clamp(0.0, 1.0), child: inLayer),
+              ],
+            );
           }
 
           if (isSequentialOutIn) {
@@ -288,9 +304,7 @@ class _VlSnapPagerState extends State<VlSnapPager>
           duration: VlMotion.fadeTabDuration,
           value: 1.0,
         )..addStatusListener((status) {
-          if (status == AnimationStatus.completed &&
-              widget.fade &&
-              _leavingId != null) {
+          if (status == AnimationStatus.completed && _leavingId != null) {
             _clearLeaving();
           }
         });
@@ -357,7 +371,11 @@ class _VlSnapPagerState extends State<VlSnapPager>
       if (!_visitedIds.contains(_currentId)) {
         _visitedIds.add(_currentId);
       }
-      if (widget.fade) {
+      if (widget.fade || (mounted && VlMotion.reducedOf(context))) {
+        final reduced = mounted && VlMotion.reducedOf(context);
+        _fadeCtrl.duration = reduced
+            ? VlMotion.reducedFade
+            : VlMotion.fadeTabDuration;
         _fadeCtrl.forward(from: 0.0);
       } else {
         final initialV = prevWasAnimating && prevForward == nextForward
@@ -386,15 +404,17 @@ class _VlSnapPagerState extends State<VlSnapPager>
 
   @override
   Widget build(BuildContext context) {
+    final reduced = VlMotion.reducedOf(context);
+    final useFade = widget.fade || reduced;
     final pageMap = {for (final p in widget.pages) p.id: p.child};
     final forward = _currIdx >= _prevIdx;
-    final listenable = widget.fade ? _fadeCtrl : _slideSpring;
+    final listenable = useFade ? _fadeCtrl : _slideSpring;
 
     return ClipRect(
       child: AnimatedBuilder(
         animation: listenable,
         builder: (context, _) {
-          final v = widget.fade ? _fadeCtrl.value : _slideSpring.value;
+          final v = useFade ? _fadeCtrl.value : _slideSpring.value;
           final animating = _leavingId != null && v < 1.0;
           final orderedIds = <String>[
             for (final id in _visitedIds)
@@ -420,6 +440,8 @@ class _VlSnapPagerState extends State<VlSnapPager>
                   v: v,
                   animating: animating,
                   forward: forward,
+                  useFade: useFade,
+                  reduced: reduced,
                 ),
             ],
           );
@@ -434,6 +456,8 @@ class _VlSnapPagerState extends State<VlSnapPager>
     required double v,
     required bool animating,
     required bool forward,
+    required bool useFade,
+    required bool reduced,
   }) {
     final isCurrent = id == _currentId;
     final isLeaving = animating && id == _leavingId;
@@ -444,13 +468,13 @@ class _VlSnapPagerState extends State<VlSnapPager>
     var scale = 1.0;
 
     if (animating && !isHidden) {
-      if (widget.fade) {
+      if (useFade) {
         final t = VlMotion.fadeTabCurve.transform(v.clamp(0.0, 1.0));
         if (isLeaving) {
           opacity = 1.0 - t;
         } else {
           opacity = t;
-          scale = 0.996 + 0.004 * t;
+          scale = reduced ? 1.0 : 0.996 + 0.004 * t;
         }
       } else if (isLeaving) {
         dx = (forward ? -1.0 : 1.0) * v;
@@ -464,7 +488,7 @@ class _VlSnapPagerState extends State<VlSnapPager>
     // or remounts the page subtree (preserving ScrollControllers, scrollbar
     // progress, and eliminating tab-switch flashes).
     Widget content = RepaintBoundary(child: page);
-    if (widget.fade) {
+    if (useFade) {
       content = Opacity(
         opacity: opacity.clamp(0.0, 1.0),
         child: Transform.scale(scale: scale, child: content),
@@ -486,6 +510,174 @@ class _VlSnapPagerState extends State<VlSnapPager>
           child: content,
         ),
       ),
+    );
+  }
+}
+
+/// Coordinates scroll-invariant vertical FLIP offsets for visible
+/// [VlFlipListTile] descendants during live filtering, sorting, or deletions.
+///
+/// Only visible mounted tiles measure and animate via `Transform.translate`,
+/// keeping virtualized `ListView.builder` lists cheap while statically
+/// exempting viewport width resizes.
+class VlFlipListScope extends StatefulWidget {
+  const VlFlipListScope({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<VlFlipListScope> createState() => _VlFlipListScopeState();
+}
+
+class _VlFlipListCoordinator {
+  final GlobalKey scopeKey = GlobalKey();
+  final Map<Object, double> lastContentY = {};
+  double? lastViewportWidth;
+
+  void syncViewportWidth(double width) {
+    if (lastViewportWidth != null && (lastViewportWidth! - width).abs() > 1.0) {
+      lastContentY.clear();
+    }
+    lastViewportWidth = width;
+  }
+}
+
+class _VlFlipListInherited extends InheritedWidget {
+  const _VlFlipListInherited({
+    required this.coordinator,
+    required super.child,
+  });
+
+  final _VlFlipListCoordinator coordinator;
+
+  static _VlFlipListCoordinator? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_VlFlipListInherited>()
+      ?.coordinator;
+
+  @override
+  bool updateShouldNotify(_VlFlipListInherited oldWidget) =>
+      coordinator != oldWidget.coordinator;
+}
+
+class _VlFlipListScopeState extends State<VlFlipListScope> {
+  final _VlFlipListCoordinator _coordinator = _VlFlipListCoordinator();
+
+  @override
+  Widget build(BuildContext context) {
+    return _VlFlipListInherited(
+      coordinator: _coordinator,
+      child: KeyedSubtree(key: _coordinator.scopeKey, child: widget.child),
+    );
+  }
+}
+
+/// Wraps a visible list row inside a [VlFlipListScope] so when filtering or
+/// reordering shifts its content-space Y position, it glides smoothly from its
+/// previous coordinate using GPU-only `Transform.translate`.
+class VlFlipListTile extends StatefulWidget {
+  const VlFlipListTile({
+    super.key,
+    required this.itemKey,
+    required this.child,
+  });
+
+  final Object itemKey;
+  final Widget child;
+
+  @override
+  State<VlFlipListTile> createState() => _VlFlipListTileState();
+}
+
+class _VlFlipListTileState extends State<VlFlipListTile>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  double _startDeltaY = 0.0;
+  bool _scheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+      value: 1.0,
+    );
+    _scheduleMeasure();
+  }
+
+  @override
+  void didUpdateWidget(covariant VlFlipListTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _scheduleMeasure();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _scheduleMeasure() {
+    if (_scheduled) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      _measureAndFlip();
+    });
+  }
+
+  void _measureAndFlip() {
+    if (!mounted) return;
+    final coord = _VlFlipListInherited.maybeOf(context);
+    if (coord == null) return;
+    final scopeBox =
+        coord.scopeKey.currentContext?.findRenderObject() as RenderBox?;
+    final tileBox = context.findRenderObject() as RenderBox?;
+    if (scopeBox == null ||
+        !scopeBox.hasSize ||
+        tileBox == null ||
+        !tileBox.hasSize) {
+      return;
+    }
+
+    coord.syncViewportWidth(scopeBox.size.width);
+
+    final scrollState = Scrollable.maybeOf(context);
+    final scrollPx = scrollState?.position.hasPixels == true
+        ? scrollState!.position.pixels
+        : 0.0;
+    final localY = scopeBox.globalToLocal(tileBox.localToGlobal(Offset.zero)).dy;
+    final contentY = localY + scrollPx;
+
+    final prevY = coord.lastContentY[widget.itemKey];
+    coord.lastContentY[widget.itemKey] = contentY;
+
+    if (prevY == null || VlMotion.reducedOf(context)) return;
+
+    final currentVisualDelta =
+        _startDeltaY * (1.0 - Curves.easeInOut.transform(_ctrl.value));
+    final rawDelta = (prevY - contentY) + currentVisualDelta;
+    if (rawDelta.abs() < 1.5 || rawDelta.abs() > 640.0) return;
+
+    _startDeltaY = rawDelta;
+    _ctrl.duration = VlMotion.scaledDuration(
+      context,
+      const Duration(milliseconds: 280),
+    );
+    _ctrl.forward(from: 0.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      child: widget.child,
+      builder: (context, child) {
+        final t = Curves.easeInOut.transform(_ctrl.value.clamp(0.0, 1.0));
+        final dy = _startDeltaY * (1.0 - t);
+        if (dy.abs() < 0.25) return child!;
+        return Transform.translate(offset: Offset(0, dy), child: child);
+      },
     );
   }
 }

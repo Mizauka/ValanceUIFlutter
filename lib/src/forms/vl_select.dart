@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -93,6 +94,7 @@ class _VlSelectState<T> extends State<VlSelect<T>>
   final GlobalKey _triggerKey = GlobalKey();
   OverlayEntry? _entry;
   final TextEditingController _searchCtrl = TextEditingController();
+  final VlFocusMemory _focusMemory = VlFocusMemory();
   late final AnimationController _flyoutAnim;
   bool _open = false;
   bool _triggerHover = false;
@@ -133,12 +135,23 @@ class _VlSelectState<T> extends State<VlSelect<T>>
     _entry?.remove();
     _entry = null;
     _searchCtrl.clear();
+    _focusMemory.capture();
 
     final overlay = Overlay.of(context, rootOverlay: true);
     final renderBox =
         _triggerKey.currentContext?.findRenderObject() as RenderBox? ??
         context.findRenderObject() as RenderBox?;
     if (renderBox == null || !renderBox.hasSize) return;
+
+    final reduced = VlMotion.reducedOf(context);
+    _flyoutAnim.duration = VlMotion.scaledDuration(
+      context,
+      const Duration(milliseconds: 360),
+    );
+    _flyoutAnim.reverseDuration = VlMotion.scaledDuration(
+      context,
+      const Duration(milliseconds: 220),
+    );
 
     final origin = renderBox.localToGlobal(Offset.zero);
     final triggerSize = renderBox.size;
@@ -176,6 +189,14 @@ class _VlSelectState<T> extends State<VlSelect<T>>
         .toDouble();
     final maxListH = math.max(80.0, maxMenuH - searchHeaderH);
 
+    final originAlign = Alignment(0.0, (originFrac * 2.0 - 1.0).clamp(-1.0, 1.0));
+    final listStackKey = GlobalKey();
+    final optionKeys = <int, GlobalKey>{};
+    int? hoveredIdx;
+    double hlTop = 0.0;
+    double hlHeight = scale.rowHeight;
+    bool hasHl = false;
+
     _entry = OverlayEntry(
       builder: (_) => VlScaleScope(
         scale: scale,
@@ -193,157 +214,274 @@ class _VlSelectState<T> extends State<VlSelect<T>>
               width: menuW,
               child: Material(
                 color: Colors.transparent,
-                child: AnimatedBuilder(
-                  animation: _flyoutAnim,
-                  builder: (_, child) {
-                    final isClosing =
-                        _flyoutAnim.status == AnimationStatus.reverse;
-                    final clipV = isClosing
-                        ? VlMotion.decel.transform(_flyoutAnim.value)
-                        : VlMotion.decel.transform(_flyoutAnim.value);
-                    final fadeV = isClosing
-                        ? VlMotion.exit.transform(_flyoutAnim.value)
-                        : Interval(
-                            0.0,
-                            0.65,
-                            curve: VlMotion.standard,
-                          ).transform(_flyoutAnim.value);
-                    return Opacity(
-                      opacity: fadeV.clamp(0.0, 1.0),
-                      child: ClipRect(
-                        clipper: _BidirectionalFlyoutClipper(
-                          progress: clipV,
-                          originFraction: originFrac,
-                        ),
-                        child: child,
-                      ),
-                    );
-                  },
-                  child: StatefulBuilder(
-                    builder: (_, setOverlayState) {
-                      final q = _searchCtrl.text.trim().toLowerCase();
-                      final filtered = q.isEmpty
-                          ? widget.options
-                          : widget.options
-                                .where(
-                                  (o) =>
-                                      o.label.toLowerCase().contains(q) ||
-                                      (o.description?.toLowerCase().contains(
-                                            q,
-                                          ) ??
-                                          false),
-                                )
-                                .toList();
+                child: StatefulBuilder(
+                  builder: (_, setOverlayState) {
+                    final q = _searchCtrl.text.trim().toLowerCase();
+                    final filtered = q.isEmpty
+                        ? widget.options
+                        : widget.options
+                              .where(
+                                (o) =>
+                                    o.label.toLowerCase().contains(q) ||
+                                    (o.description?.toLowerCase().contains(q) ??
+                                        false),
+                              )
+                              .toList();
 
-                      Widget listBody;
-                      if (filtered.isEmpty) {
-                        listBody = Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Center(
-                            child: Text(
-                              widget.emptyText,
-                              style: TextStyle(
-                                color: t.textMuted,
-                                fontSize: scale.fontSm,
+                    return AnimatedBuilder(
+                      animation: _flyoutAnim,
+                      builder: (_, _) {
+                        final raw = _flyoutAnim.value.clamp(0.0, 1.0);
+                        final isClosing =
+                            _flyoutAnim.status == AnimationStatus.reverse;
+                        final curved = VlMotion.continuity.transform(raw);
+                        final fadeV = reduced
+                            ? raw
+                            : isClosing
+                            ? VlMotion.exit.transform(raw)
+                            : const Interval(
+                                0.0,
+                                0.55,
+                                curve: Curves.easeOut,
+                              ).transform(raw);
+
+                        double staggerAlphaFor(int idx) {
+                          if (reduced || isClosing || idx >= 8) return 1.0;
+                          final start = (0.45 + idx * 0.06).clamp(0.0, 0.86);
+                          final end = (start + 0.14).clamp(start + 0.04, 1.0);
+                          return Interval(
+                            start,
+                            end,
+                            curve: Curves.easeOut,
+                          ).transform(raw);
+                        }
+
+                        Widget listBody;
+                        if (filtered.isEmpty) {
+                          listBody = Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            child: Center(
+                              child: Text(
+                                widget.emptyText,
+                                style: TextStyle(
+                                  color: t.textMuted,
+                                  fontSize: scale.fontSm,
+                                ),
                               ),
                             ),
-                          ),
-                        );
-                      } else if (filtered.length > 40) {
-                        listBody = SizedBox(
-                          height: maxListH,
-                          child: VlScrollArea.scrollable(
-                            builder: (_, controller) => ListView.builder(
-                              controller: controller,
-                              primary: false,
-                              padding: const EdgeInsets.all(5),
-                              itemCount: filtered.length,
-                              itemBuilder: (_, i) {
-                                final opt = filtered[i];
-                                return _SelectOptionTile(
-                                  label: opt.label,
-                                  description: opt.description,
-                                  icon: opt.icon,
-                                  badge: opt.badge,
-                                  selected: opt.value == widget.value,
-                                  disabled: opt.disabled,
-                                  onTap: () {
-                                    widget.onChanged(opt.value);
-                                    _close();
-                                  },
-                                );
-                              },
+                          );
+                        } else if (filtered.length > 40) {
+                          listBody = SizedBox(
+                            height: maxListH,
+                            child: VlScrollArea.scrollable(
+                              builder: (_, controller) => ListView.builder(
+                                controller: controller,
+                                primary: false,
+                                padding: const EdgeInsets.all(5),
+                                itemCount: filtered.length,
+                                itemBuilder: (_, i) {
+                                  final opt = filtered[i];
+                                  return Opacity(
+                                    opacity: staggerAlphaFor(i),
+                                    child: _SelectOptionTile(
+                                      label: opt.label,
+                                      description: opt.description,
+                                      icon: opt.icon,
+                                      badge: opt.badge,
+                                      selected: opt.value == widget.value,
+                                      disabled: opt.disabled,
+                                      onTap: () {
+                                        widget.onChanged(opt.value);
+                                        _close();
+                                      },
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
-                          ),
-                        );
-                      } else {
-                        listBody = ConstrainedBox(
-                          constraints: BoxConstraints(maxHeight: maxListH),
-                          child: VlScrollArea(
-                            padding: const EdgeInsets.all(5),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (var i = 0; i < filtered.length; i++) ...[
-                                  if (i > 0) const SizedBox(height: 2),
-                                  _SelectOptionTile(
-                                    label: filtered[i].label,
-                                    description: filtered[i].description,
-                                    icon: filtered[i].icon,
-                                    badge: filtered[i].badge,
-                                    selected: filtered[i].value == widget.value,
-                                    disabled: filtered[i].disabled,
-                                    onTap: () {
-                                      widget.onChanged(filtered[i].value);
-                                      _close();
-                                    },
+                          );
+                        } else {
+                          listBody = ConstrainedBox(
+                            constraints: BoxConstraints(maxHeight: maxListH),
+                            child: VlScrollArea(
+                              padding: const EdgeInsets.all(5),
+                              child: Stack(
+                                key: listStackKey,
+                                clipBehavior: Clip.none,
+                                children: [
+                                  if (hasHl)
+                                    AnimatedPositioned(
+                                      duration: reduced
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 160),
+                                      curve: VlMotion.continuity,
+                                      left: 0,
+                                      right: 0,
+                                      top: hlTop,
+                                      height: hlHeight,
+                                      child: IgnorePointer(
+                                        child: AnimatedOpacity(
+                                          duration: reduced
+                                              ? VlMotion.reducedFade
+                                              : VlMotion.fast,
+                                          opacity: hoveredIdx != null ? 1.0 : 0.0,
+                                          child: ColoredBox(
+                                            color:
+                                                (hoveredIdx != null &&
+                                                    hoveredIdx! <
+                                                        filtered.length &&
+                                                    filtered[hoveredIdx!].value ==
+                                                        widget.value)
+                                                ? t.primary.soft
+                                                : t.bgHover,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      for (var i = 0; i < filtered.length; i++) ...[
+                                        if (i > 0) const SizedBox(height: 2),
+                                        Opacity(
+                                          key: optionKeys.putIfAbsent(
+                                            i,
+                                            () => GlobalKey(),
+                                          ),
+                                          opacity: staggerAlphaFor(i),
+                                          child: _SelectOptionTile(
+                                            label: filtered[i].label,
+                                            description: filtered[i].description,
+                                            icon: filtered[i].icon,
+                                            badge: filtered[i].badge,
+                                            selected:
+                                                filtered[i].value == widget.value,
+                                            disabled: filtered[i].disabled,
+                                            paintOwnHoverBg: !hasHl,
+                                            onHoverChanged: (hovering) {
+                                              if (hovering &&
+                                                  !filtered[i].disabled) {
+                                                final sBox =
+                                                    listStackKey.currentContext
+                                                            ?.findRenderObject()
+                                                        as RenderBox?;
+                                                final rBox =
+                                                    optionKeys[i]
+                                                            ?.currentContext
+                                                            ?.findRenderObject()
+                                                        as RenderBox?;
+                                                if (sBox != null &&
+                                                    sBox.hasSize &&
+                                                    rBox != null &&
+                                                    rBox.hasSize) {
+                                                  final pos = sBox.globalToLocal(
+                                                    rBox.localToGlobal(
+                                                      Offset.zero,
+                                                    ),
+                                                  );
+                                                  setOverlayState(() {
+                                                    hoveredIdx = i;
+                                                    hlTop = pos.dy;
+                                                    hlHeight = rBox.size.height;
+                                                    hasHl = true;
+                                                  });
+                                                  return;
+                                                }
+                                                setOverlayState(
+                                                  () => hoveredIdx = i,
+                                                );
+                                              } else if (!hovering &&
+                                                  hoveredIdx == i) {
+                                                setOverlayState(
+                                                  () => hoveredIdx = null,
+                                                );
+                                              }
+                                            },
+                                            onTap: () {
+                                              widget.onChanged(filtered[i].value);
+                                              _close();
+                                            },
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ],
-                              ],
+                              ),
+                            ),
+                          );
+                        }
+
+                        final panel = Container(
+                          decoration: BoxDecoration(
+                            color: t.bgElevated,
+                            border: Border.all(
+                              color: t.dividerStrong,
+                              width: 1,
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (widget.searchable)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: t.bgSurface,
+                                    border: Border(
+                                      bottom: BorderSide(
+                                        color: t.dividerHairline,
+                                      ),
+                                    ),
+                                  ),
+                                  child: VlInput(
+                                    controller: _searchCtrl,
+                                    shape: VlInputShape.pill,
+                                    prefixIcon: 'search',
+                                    autofocus: true,
+                                    placeholder: widget.searchPlaceholder,
+                                    onChanged: (_) => setOverlayState(() {
+                                      hoveredIdx = null;
+                                      hasHl = false;
+                                    }),
+                                  ),
+                                ),
+                              listBody,
+                            ],
+                          ),
+                        );
+
+                        if (reduced) {
+                          return Opacity(
+                            opacity: fadeV.clamp(0.0, 1.0),
+                            child: panel,
+                          );
+                        }
+
+                        final scaleV = ui.lerpDouble(0.92, 1.0, curved)!;
+                        return Opacity(
+                          opacity: fadeV.clamp(0.0, 1.0),
+                          child: Transform.scale(
+                            scale: scaleV,
+                            alignment: originAlign,
+                            child: ClipRect(
+                              clipper: _BidirectionalFlyoutClipper(
+                                progress: curved,
+                                originFraction: originFrac,
+                              ),
+                              child: panel,
                             ),
                           ),
                         );
-                      }
-
-                      return Container(
-                        decoration: BoxDecoration(
-                          color: t.bgElevated,
-                          border: Border.all(color: t.dividerStrong, width: 1),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (widget.searchable)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 7,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: t.bgSurface,
-                                  border: Border(
-                                    bottom: BorderSide(
-                                      color: t.dividerHairline,
-                                    ),
-                                  ),
-                                ),
-                                child: VlInput(
-                                  controller: _searchCtrl,
-                                  shape: VlInputShape.pill,
-                                  prefixIcon: 'search',
-                                  autofocus: true,
-                                  placeholder: widget.searchPlaceholder,
-                                  onChanged: (_) => setOverlayState(() {}),
-                                ),
-                              ),
-                            listBody,
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                      },
+                    );
+                  },
                 ),
               ),
             ),
@@ -361,6 +499,9 @@ class _VlSelectState<T> extends State<VlSelect<T>>
     if (mounted) {
       setState(() => _open = false);
       _flyoutAnim.reverse();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_open) _focusMemory.restore();
+      });
     } else {
       _entry?.remove();
       _entry = null;
@@ -560,6 +701,8 @@ class _SelectOptionTile extends StatefulWidget {
     this.badge,
     required this.selected,
     required this.disabled,
+    this.paintOwnHoverBg = true,
+    this.onHoverChanged,
     required this.onTap,
   });
 
@@ -569,6 +712,8 @@ class _SelectOptionTile extends StatefulWidget {
   final String? badge;
   final bool selected;
   final bool disabled;
+  final bool paintOwnHoverBg;
+  final ValueChanged<bool>? onHoverChanged;
   final VoidCallback onTap;
 
   @override
@@ -586,13 +731,13 @@ class _SelectOptionTileState extends State<_SelectOptionTile> {
     final Color bg;
     final Color fg;
     if (widget.selected && _hover) {
-      bg = t.primary.soft;
+      bg = widget.paintOwnHoverBg ? t.primary.soft : Colors.transparent;
       fg = t.primary.text;
     } else if (widget.selected) {
       bg = t.bgChip;
       fg = t.textPrimary;
     } else if (_hover) {
-      bg = t.bgHover;
+      bg = widget.paintOwnHoverBg ? t.bgHover : Colors.transparent;
       fg = t.textPrimary;
     } else {
       bg = t.bgHover.withValues(alpha: 0);
@@ -606,9 +751,15 @@ class _SelectOptionTileState extends State<_SelectOptionTile> {
             ? SystemMouseCursors.forbidden
             : SystemMouseCursors.click,
         onEnter: (_) {
-          if (!widget.disabled) setState(() => _hover = true);
+          if (!widget.disabled) {
+            setState(() => _hover = true);
+            widget.onHoverChanged?.call(true);
+          }
         },
-        onExit: (_) => setState(() => _hover = false),
+        onExit: (_) {
+          setState(() => _hover = false);
+          widget.onHoverChanged?.call(false);
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.disabled ? null : widget.onTap,

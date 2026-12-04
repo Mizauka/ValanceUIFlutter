@@ -146,6 +146,10 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
   }
 
   void _onThumbMoved() {
+    if (mounted && VlMotion.reducedOf(context)) {
+      if (_jelly.value.abs() > 1e-4) _jelly.jumpTo(0.0);
+      return;
+    }
     final v = _thumbX.velocity;
     final overshot =
         _cells.isNotEmpty &&
@@ -214,7 +218,7 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
       return;
     }
     if (_pointer == null) {
-      if (enableAnim) {
+      if (enableAnim && !VlMotion.reducedOf(context)) {
         _thumbX.springTo(cell.start, VlSprings.travel);
         _thumbW.springTo(cell.width, VlSprings.travel);
       } else {
@@ -265,6 +269,11 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
     _displayIdx.value = idx;
     _tracker = VelocityTracker.withKind(e.kind)
       ..addPosition(e.timeStamp, e.position);
+    if (mounted && VlMotion.reducedOf(context)) {
+      _thumbX.jumpTo(_cells[idx].start);
+      _thumbW.jumpTo(_cells[idx].width);
+      return;
+    }
     _lift.springTo(1.0, VlSprings.lift, endsOnArrival: true);
     _thumbX.springTo(_cells[idx].start, VlSprings.travel);
     _thumbW.springTo(_cells[idx].width, VlSprings.travel);
@@ -350,15 +359,24 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
     _displayIdx.value = finalIdx;
     if (finalIdx >= 0 && finalIdx < _cells.length) {
       final dest = _cells[finalIdx].start;
-      final wasOvershot =
-          _thumbX.value < _cells.first.start - 0.5 ||
-          _thumbX.value > _cells.last.start + 0.5;
-      final outwardAtEdge =
-          (finalIdx == 0 && vx < 0) || (finalIdx == _lastIndex && vx > 0);
-      final settleVel = (wasOvershot || outwardAtEdge) ? 0.0 : vx;
-      final springDesc = wasOvershot ? VlSprings.edgeReturn : VlSprings.travel;
-      _thumbX.springTo(dest, springDesc, velocity: settleVel);
-      _thumbW.springTo(_cells[finalIdx].width, springDesc);
+      if (mounted && VlMotion.reducedOf(context)) {
+        _thumbX.jumpTo(dest);
+        _thumbW.jumpTo(_cells[finalIdx].width);
+        _lift.jumpTo(0.0);
+        _jelly.jumpTo(0.0);
+      } else {
+        final wasOvershot =
+            _thumbX.value < _cells.first.start - 0.5 ||
+            _thumbX.value > _cells.last.start + 0.5;
+        final outwardAtEdge =
+            (finalIdx == 0 && vx < 0) || (finalIdx == _lastIndex && vx > 0);
+        final settleVel = (wasOvershot || outwardAtEdge) ? 0.0 : vx;
+        final springDesc = wasOvershot
+            ? VlSprings.edgeReturn
+            : VlSprings.travel;
+        _thumbX.springTo(dest, springDesc, velocity: settleVel);
+        _thumbW.springTo(_cells[finalIdx].width, springDesc);
+      }
     }
 
     if (wasDragging) {
@@ -473,10 +491,13 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
                       AnimatedBuilder(
                         animation: _thumbMotion,
                         builder: (context, _) {
-                          final lift = _lift.value.clamp(0.0, 1.0);
-                          final jelly = _jelly.value;
+                          final reduced = VlMotion.reducedOf(context);
+                          final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.0);
+                          final jelly = reduced ? 0.0 : _jelly.value;
                           final sx = (1.0 + 0.08 * lift) * (1.0 + jelly);
-                          final sy = (1.0 + 0.08 * lift) * (1.0 - jelly * 0.8);
+                          final sy =
+                              ((1.0 + 0.08 * lift) * (1.0 - jelly * 1.5))
+                                  .clamp(0.84, 1.12);
                           return Positioned(
                             left: _thumbX.value,
                             top: 0,

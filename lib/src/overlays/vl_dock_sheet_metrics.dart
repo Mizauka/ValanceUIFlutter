@@ -284,6 +284,7 @@ class VlDockSheetMetrics {
     final morphFactor = (expandRatio / 0.35).clamp(0.0, 1.0);
 
     final navFade = (1.0 - morphFactor * 1.15).clamp(0.0, 1.0);
+    final bodyFade = ((morphFactor - 0.45) / 0.55).clamp(0.0, 1.0);
     final navShrinkScale = 1.0 - 0.08 * morphFactor;
 
     final insetX = (1.0 - morphFactor) * dockedInsetX;
@@ -333,6 +334,7 @@ class VlDockSheetMetrics {
       expandRatio: expandRatio,
       morphFactor: morphFactor,
       navFade: navFade,
+      bodyFade: bodyFade,
       navShrinkScale: navShrinkScale,
       insetX: insetX,
       bottomOffset: bottomOffset,
@@ -385,6 +387,7 @@ class VlDockSheetFrame {
     required this.expandRatio,
     required this.morphFactor,
     required this.navFade,
+    this.bodyFade = 1.0,
     required this.navShrinkScale,
     required this.insetX,
     required this.bottomOffset,
@@ -411,6 +414,7 @@ class VlDockSheetFrame {
   final double expandRatio;
   final double morphFactor;
   final double navFade;
+  final double bodyFade;
   final double navShrinkScale;
   final double insetX;
   final double bottomOffset;

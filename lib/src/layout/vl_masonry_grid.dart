@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:material_ui/material_ui.dart';
 
 import '../icons/vl_icon.dart';
@@ -12,27 +13,107 @@ import '../theme/valance_theme.dart';
 import 'vl_flat_components.dart';
 
 /// 2D Skyline Masonry / Waterfall grid supporting heterogeneous item column
-/// spans (`1/3`, `1/2`, `2/3`, `full`). Each child is measured at its exact
-/// span width and tucked into the lowest available contiguous column slot,
-/// eliminating vertical voids between cards of different heights.
-class VlMasonryGrid extends MultiChildRenderObjectWidget {
+/// spans (`1/3`, `1/2`, `2/3`, `full`) and paint-only FLIP layout continuity.
+///
+/// Reordering, span changes, insertions, and hiding animate smoothly via
+/// paint-time offset interpolation (zero per-frame relayout) with cross-row
+/// edge exit/enter (never cutting diagonally across the grid). Window resize
+/// and breakpoint column changes are statically exempt and snap immediately.
+class VlMasonryGrid extends StatefulWidget {
   const VlMasonryGrid({
     super.key,
     required this.totalCols,
     this.mainAxisSpacing = 12.0,
     this.crossAxisSpacing = 12.0,
+    required this.children,
+  });
+
+  final int totalCols;
+  final double mainAxisSpacing;
+  final double crossAxisSpacing;
+  final List<Widget> children;
+
+  @override
+  State<VlMasonryGrid> createState() => _VlMasonryGridState();
+}
+
+class _VlMasonryGridState extends State<VlMasonryGrid>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _flipCtrl;
+  bool _flipScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _flipCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+      value: 1.0,
+    );
+  }
+
+  @override
+  void dispose() {
+    _flipCtrl.dispose();
+    super.dispose();
+  }
+
+  void _triggerFlip() {
+    if (_flipScheduled) return;
+    _flipScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _flipScheduled = false;
+      if (!mounted) return;
+      final duration = VlMotion.scaledDuration(
+        context,
+        const Duration(milliseconds: 360),
+      );
+      _flipCtrl.duration = duration;
+      _flipCtrl.forward(from: 0.0);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = VlMotion.reducedOf(context);
+    return _VlMasonryGridRenderWidget(
+      totalCols: widget.totalCols,
+      mainAxisSpacing: widget.mainAxisSpacing,
+      crossAxisSpacing: widget.crossAxisSpacing,
+      flipAnimation: _flipCtrl,
+      reducedMotion: reduced,
+      onStartFlip: _triggerFlip,
+      children: widget.children,
+    );
+  }
+}
+
+class _VlMasonryGridRenderWidget extends MultiChildRenderObjectWidget {
+  const _VlMasonryGridRenderWidget({
+    required this.totalCols,
+    required this.mainAxisSpacing,
+    required this.crossAxisSpacing,
+    required this.flipAnimation,
+    required this.reducedMotion,
+    required this.onStartFlip,
     required super.children,
   });
 
   final int totalCols;
   final double mainAxisSpacing;
   final double crossAxisSpacing;
+  final Animation<double> flipAnimation;
+  final bool reducedMotion;
+  final VoidCallback onStartFlip;
 
   @override
   RenderObject createRenderObject(BuildContext context) => RenderVlMasonryGrid(
     math.max(1, totalCols),
     mainAxisSpacing,
     crossAxisSpacing,
+    flipAnimation: flipAnimation,
+    reducedMotion: reducedMotion,
+    onStartFlip: onStartFlip,
   );
 
   @override
@@ -43,12 +124,18 @@ class VlMasonryGrid extends MultiChildRenderObjectWidget {
     renderObject
       ..totalCols = totalCols
       ..mainAxisSpacing = mainAxisSpacing
-      ..crossAxisSpacing = crossAxisSpacing;
+      ..crossAxisSpacing = crossAxisSpacing
+      ..flipAnimation = flipAnimation
+      ..reducedMotion = reducedMotion
+      ..onStartFlip = onStartFlip;
   }
 }
 
 class VlMasonryParentData extends ContainerBoxParentData<RenderBox> {
   int colSpan = 1;
+  Key? itemKey;
+  Offset? flipStartOffset;
+  bool isNewlyInserted = false;
 }
 
 class VlMasonryItem extends ParentDataWidget<VlMasonryParentData> {
@@ -63,15 +150,23 @@ class VlMasonryItem extends ParentDataWidget<VlMasonryParentData> {
   @override
   void applyParentData(RenderObject renderObject) {
     final pd = renderObject.parentData! as VlMasonryParentData;
+    var needsLayout = false;
     if (pd.colSpan != colSpan) {
       pd.colSpan = colSpan;
+      needsLayout = true;
+    }
+    final nextKey = key ?? child.key;
+    if (pd.itemKey != nextKey) {
+      pd.itemKey = nextKey;
+    }
+    if (needsLayout) {
       final parent = renderObject.parent;
       if (parent is RenderObject) parent.markNeedsLayout();
     }
   }
 
   @override
-  Type get debugTypicalAncestorWidgetClass => VlMasonryGrid;
+  Type get debugTypicalAncestorWidgetClass => _VlMasonryGridRenderWidget;
 }
 
 class RenderVlMasonryGrid extends RenderBox
@@ -81,12 +176,23 @@ class RenderVlMasonryGrid extends RenderBox
   RenderVlMasonryGrid(
     this._totalCols,
     this._mainAxisSpacing,
-    this._crossAxisSpacing,
-  );
+    this._crossAxisSpacing, {
+    this._flipAnimation,
+    this._reducedMotion = false,
+    this.onStartFlip,
+  });
 
   int _totalCols;
   double _mainAxisSpacing;
   double _crossAxisSpacing;
+  Animation<double>? _flipAnimation;
+  bool _reducedMotion;
+  VoidCallback? onStartFlip;
+
+  double? _lastMaxWidth;
+  int? _lastTotalCols;
+  bool _flipActive = false;
+  double _flipProgress = 1.0;
 
   int get totalCols => _totalCols;
   set totalCols(int value) {
@@ -108,6 +214,77 @@ class RenderVlMasonryGrid extends RenderBox
     if (_crossAxisSpacing == value) return;
     _crossAxisSpacing = value;
     markNeedsLayout();
+  }
+
+  Animation<double>? get flipAnimation => _flipAnimation;
+  set flipAnimation(Animation<double>? value) {
+    if (_flipAnimation == value) return;
+    if (attached) {
+      _flipAnimation?.removeListener(_onFlipTick);
+    }
+    _flipAnimation = value;
+    if (attached) {
+      _flipAnimation?.addListener(_onFlipTick);
+    }
+  }
+
+  bool get reducedMotion => _reducedMotion;
+  set reducedMotion(bool value) {
+    if (_reducedMotion == value) return;
+    _reducedMotion = value;
+    if (value) _clearFlipState();
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _flipAnimation?.addListener(_onFlipTick);
+  }
+
+  @override
+  void detach() {
+    _flipAnimation?.removeListener(_onFlipTick);
+    super.detach();
+  }
+
+  void _onFlipTick() {
+    final anim = _flipAnimation;
+    if (anim == null || !_flipActive) return;
+    _flipProgress = anim.value.clamp(0.0, 1.0);
+    if (_flipProgress >= 0.999) {
+      _clearFlipState();
+    }
+    markNeedsPaint();
+  }
+
+  void _clearFlipState() {
+    _flipActive = false;
+    _flipProgress = 1.0;
+    var child = firstChild;
+    while (child != null) {
+      final pd = child.parentData! as VlMasonryParentData;
+      pd.flipStartOffset = null;
+      pd.isNewlyInserted = false;
+      child = pd.nextSibling;
+    }
+  }
+
+  Offset _currentVisualOffset(VlMasonryParentData pd) {
+    if (!_flipActive || pd.flipStartOffset == null || _flipProgress >= 0.999) {
+      return pd.offset;
+    }
+    final start = pd.flipStartOffset!;
+    final end = pd.offset;
+    final t = Curves.easeInOut.transform(_flipProgress.clamp(0.0, 1.0));
+    final isCrossRow =
+        _totalCols > 1 &&
+        (end.dy - start.dy).abs() > 24.0 &&
+        (end.dx - start.dx).abs() > 24.0;
+    if (isCrossRow) {
+      return t < 0.45 ? start : end;
+    }
+    return Offset.lerp(start, end, t) ?? end;
   }
 
   @override
@@ -200,6 +377,25 @@ class RenderVlMasonryGrid extends RenderBox
   @override
   void performLayout() {
     final maxW = constraints.maxWidth.isFinite ? constraints.maxWidth : 600.0;
+    final isResizeOrBreakpoint =
+        _lastMaxWidth == null ||
+        (maxW - _lastMaxWidth!).abs() > 0.5 ||
+        _lastTotalCols != _totalCols;
+
+    // Snapshot previous visual positions of keyed children before relayout so
+    // FLIP can animate from the exact live frame (supports mid-flight takeover).
+    final prevOffsets = <Key, Offset>{};
+    if (!isResizeOrBreakpoint) {
+      var child = firstChild;
+      while (child != null) {
+        final pd = child.parentData! as VlMasonryParentData;
+        if (pd.itemKey != null && child.hasSize) {
+          prevOffsets[pd.itemKey!] = _currentVisualOffset(pd);
+        }
+        child = pd.nextSibling;
+      }
+    }
+
     final totalH = _computeSkylineHeight(
       maxW,
       (child, childW) {
@@ -212,11 +408,142 @@ class RenderVlMasonryGrid extends RenderBox
       placeChildren: true,
     );
     size = constraints.constrain(Size(maxW, totalH));
+
+    final hadPriorLayout = _lastMaxWidth != null;
+    _lastMaxWidth = maxW;
+    _lastTotalCols = _totalCols;
+
+    if (isResizeOrBreakpoint || !hadPriorLayout) {
+      _clearFlipState();
+      return;
+    }
+
+    var anyAnimated = false;
+    var child = firstChild;
+    while (child != null) {
+      final pd = child.parentData! as VlMasonryParentData;
+      final k = pd.itemKey;
+      if (k != null) {
+        final prev = prevOffsets[k];
+        if (prev != null) {
+          pd.isNewlyInserted = false;
+          if (!_reducedMotion && (prev - pd.offset).distance > 1.0) {
+            pd.flipStartOffset = prev;
+            anyAnimated = true;
+          } else {
+            pd.flipStartOffset = null;
+          }
+        } else {
+          pd.flipStartOffset = null;
+          pd.isNewlyInserted = true;
+          anyAnimated = true;
+        }
+      } else {
+        pd.flipStartOffset = null;
+        pd.isNewlyInserted = false;
+      }
+      child = pd.nextSibling;
+    }
+
+    if (anyAnimated && onStartFlip != null) {
+      _flipActive = true;
+      _flipProgress = 0.0;
+      onStartFlip!.call();
+    } else if (!anyAnimated && _flipActive) {
+      _clearFlipState();
+    }
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    defaultPaint(context, offset);
+    if (!_flipActive || _flipProgress >= 0.999) {
+      defaultPaint(context, offset);
+      return;
+    }
+
+    final t = Curves.easeInOut.transform(_flipProgress.clamp(0.0, 1.0));
+    final stationary = <RenderBox>[];
+    final moving = <RenderBox>[];
+
+    var child = firstChild;
+    while (child != null) {
+      final pd = child.parentData! as VlMasonryParentData;
+      if (pd.flipStartOffset != null || pd.isNewlyInserted) {
+        moving.add(child);
+      } else {
+        stationary.add(child);
+      }
+      child = pd.nextSibling;
+    }
+
+    for (final c in stationary) {
+      final pd = c.parentData! as VlMasonryParentData;
+      context.paintChild(c, offset + pd.offset);
+    }
+
+    // Paint moving tiles above stationary siblings during transit; z-order
+    // naturally returns to document order once settled.
+    for (final c in moving) {
+      final pd = c.parentData! as VlMasonryParentData;
+      if (pd.isNewlyInserted) {
+        final alpha = _reducedMotion
+            ? t
+            : ((t - 0.18) / 0.82).clamp(0.0, 1.0);
+        final aByte = (alpha * 255).round().clamp(0, 255);
+        if (aByte >= 254) {
+          context.paintChild(c, offset + pd.offset);
+        } else if (aByte > 0) {
+          context.pushOpacity(
+            offset + pd.offset,
+            aByte,
+            (ctx, off) => ctx.paintChild(c, off),
+          );
+        }
+        continue;
+      }
+
+      final start = pd.flipStartOffset!;
+      final end = pd.offset;
+      final dx = end.dx - start.dx;
+      final dy = end.dy - start.dy;
+      final isCrossRow =
+          _totalCols > 1 && dy.abs() > 24.0 && dx.abs() > 24.0;
+
+      if (isCrossRow) {
+        final edgeShift = math.min(64.0, size.width * 0.14);
+        if (t < 0.45) {
+          final p1 = (t / 0.45).clamp(0.0, 1.0);
+          final exitDx =
+              (dy > 0 ? edgeShift : -edgeShift) * Curves.easeIn.transform(p1);
+          final aByte = ((1.0 - p1) * 255).round().clamp(0, 255);
+          if (aByte > 0) {
+            context.pushOpacity(
+              offset + start + Offset(exitDx, 0),
+              aByte,
+              (ctx, off) => ctx.paintChild(c, off),
+            );
+          }
+        } else {
+          final p2 = ((t - 0.45) / 0.55).clamp(0.0, 1.0);
+          final enterDx =
+              (dy > 0 ? -edgeShift : edgeShift) *
+              (1.0 - Curves.easeOut.transform(p2));
+          final aByte = (p2 * 255).round().clamp(0, 255);
+          if (aByte >= 254) {
+            context.paintChild(c, offset + end + Offset(enterDx, 0));
+          } else if (aByte > 0) {
+            context.pushOpacity(
+              offset + end + Offset(enterDx, 0),
+              aByte,
+              (ctx, off) => ctx.paintChild(c, off),
+            );
+          }
+        }
+      } else {
+        final cur = Offset.lerp(start, end, t) ?? end;
+        context.paintChild(c, offset + cur);
+      }
+    }
   }
 
   @override
@@ -606,40 +933,45 @@ class VlEditableDashboardTile<T extends Object> extends StatelessWidget {
       ),
     );
 
-    final dragFeedback = Material(
-      color: Colors.transparent,
-      child: Container(
-        width: 220,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: t.bgSurface.withValues(alpha: 0.94),
-          border: Border.all(color: t.primary.base, width: 1.5),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.16),
-              blurRadius: 14,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            VlIcon('tiles', size: 14, color: t.primary.text),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: t.textPrimary,
-                  fontSize: scale.fontSm,
-                  fontWeight: FontWeight.w700,
+    final reduced = VlMotion.reducedOf(context);
+    final dragFeedback = Transform.scale(
+      scale: reduced ? 1.0 : 0.82,
+      alignment: Alignment.center,
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          width: 220,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: t.bgSurface.withValues(alpha: 0.94),
+            border: Border.all(color: t.primary.base, width: 1.5),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.16),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              VlIcon('tiles', size: 14, color: t.primary.text),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: t.textPrimary,
+                    fontSize: scale.fontSm,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

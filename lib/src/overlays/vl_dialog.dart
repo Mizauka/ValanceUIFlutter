@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart' show PredictiveBackEvent, SystemChannels;
 import 'package:material_ui/material_ui.dart';
@@ -6,26 +7,74 @@ import 'package:material_ui/material_ui.dart';
 import '../primitives/vl_icon_button.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
+
 enum VlDialogTone { primary, secondary, danger }
+
+/// Builds a continuity transition for [showVlDialog] and picker dialogs.
+///
+/// When [sourceRect] is supplied, the dialog expands smoothly from the trigger
+/// element's position and scale (`cubic-bezier(.32, .72, 0, 1)`) and shrinks
+/// back on dismissal. Under Reduced Motion, displacement and scale are removed
+/// in favor of a pure 150ms fade.
+RouteTransitionsBuilder vlDialogTransitionBuilderFor({Rect? sourceRect}) {
+  return (ctx, anim, secondaryAnim, child) {
+    final reduced = VlMotion.reducedOf(ctx);
+    if (reduced) {
+      return FadeTransition(opacity: anim, child: child);
+    }
+    final curved = CurvedAnimation(parent: anim, curve: VlMotion.continuity);
+    if (sourceRect != null) {
+      final viewSize = MediaQuery.sizeOf(ctx);
+      final center = Offset(viewSize.width / 2, viewSize.height / 2);
+      final delta = sourceRect.center - center;
+      return AnimatedBuilder(
+        animation: curved,
+        child: child,
+        builder: (context, inner) {
+          final p = curved.value.clamp(0.0, 1.0);
+          final scale = ui.lerpDouble(0.42, 1.0, p)!;
+          final offset = delta * (1.0 - p);
+          final fade = const Interval(
+            0.0,
+            0.52,
+            curve: Curves.easeOut,
+          ).transform(anim.value.clamp(0.0, 1.0));
+          return Opacity(
+            opacity: fade,
+            child: Transform.translate(
+              offset: offset,
+              child: Transform.scale(
+                scale: scale,
+                alignment: Alignment.center,
+                child: inner,
+              ),
+            ),
+          );
+        },
+      );
+    }
+    return FadeTransition(
+      opacity: curved,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 0.95, end: 1.0).animate(curved),
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.03),
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
+        ),
+      ),
+    );
+  };
+}
 
 Widget vlDialogTransitionBuilder(
   BuildContext ctx,
   Animation<double> anim,
   Animation<double> secondaryAnim,
   Widget child,
-) {
-  final curved = CurvedAnimation(parent: anim, curve: VlMotion.decel);
-  return FadeTransition(
-    opacity: curved,
-    child: SlideTransition(
-      position: Tween<Offset>(
-        begin: const Offset(0, 0.04),
-        end: Offset.zero,
-      ).animate(curved),
-      child: child,
-    ),
-  );
-}
+) => vlDialogTransitionBuilderFor()(ctx, anim, secondaryAnim, child);
 
 Future<T?> showVlDialog<T>({
   required BuildContext context,
@@ -35,16 +84,22 @@ Future<T?> showVlDialog<T>({
   double maxWidth = 460,
   bool closeOnBackdrop = true,
   bool showCloseButton = true,
+  Rect? sourceRect,
   required Widget Function(BuildContext dialogContext) builder,
   Widget Function(BuildContext dialogContext)? footerBuilder,
-}) {
-  return showGeneralDialog<T>(
+}) async {
+  final focusMemory = VlFocusMemory()..capture();
+  final duration = VlMotion.scaledDuration(
+    context,
+    const Duration(milliseconds: 360),
+  );
+  final result = await showGeneralDialog<T>(
     context: context,
     barrierDismissible: closeOnBackdrop,
     barrierLabel: title,
     barrierColor: Colors.black.withValues(alpha: 0.42),
-    transitionDuration: VlMotion.medium,
-    transitionBuilder: vlDialogTransitionBuilder,
+    transitionDuration: duration,
+    transitionBuilder: vlDialogTransitionBuilderFor(sourceRect: sourceRect),
     pageBuilder: (ctx, _, _) {
       final viewInsets = MediaQuery.viewInsetsOf(ctx);
       return VlPredictiveDialogHost(
@@ -84,6 +139,8 @@ Future<T?> showVlDialog<T>({
       );
     },
   );
+  WidgetsBinding.instance.addPostFrameCallback((_) => focusMemory.restore());
+  return result;
 }
 
 /// Gives [showVlDialog] the same follow-the-finger predictive-back behavior as

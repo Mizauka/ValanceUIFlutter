@@ -471,6 +471,8 @@ class _VlCollapseState extends State<VlCollapse>
       );
     }
     if (oldWidget.open != widget.open) {
+      final reduced = mounted && VlMotion.reducedOf(context);
+      _ctrl.duration = reduced ? VlMotion.reducedFade : widget.duration;
       if (widget.open) {
         _ctrl.forward();
       } else {
@@ -491,6 +493,7 @@ class _VlCollapseState extends State<VlCollapse>
 
   @override
   Widget build(BuildContext context) {
+    final reduced = VlMotion.reducedOf(context);
     final dismissed = !widget.open && _ctrl.isDismissed;
     if (dismissed && !widget.maintainState) {
       return const SizedBox(width: double.infinity, height: 0);
@@ -504,9 +507,13 @@ class _VlCollapseState extends State<VlCollapse>
           builder: (context, child) => ClipRect(
             child: Align(
               alignment: Alignment.topCenter,
-              heightFactor: _sizeAnim.value.clamp(0.0, 1.0),
+              heightFactor: reduced
+                  ? (widget.open ? 1.0 : 0.0)
+                  : _sizeAnim.value.clamp(0.0, 1.0),
               child: Opacity(
-                opacity: _fadeAnim.value.clamp(0.0, 1.0),
+                opacity: reduced
+                    ? _ctrl.value.clamp(0.0, 1.0)
+                    : _fadeAnim.value.clamp(0.0, 1.0),
                 child: child,
               ),
             ),

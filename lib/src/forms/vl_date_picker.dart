@@ -4,7 +4,7 @@ import '../icons/vl_icon.dart';
 import '../layout/vl_transitions_and_pager.dart'
     show VlTransitionPreset, VlTransitionSwitcher;
 import '../overlays/vl_dialog.dart'
-    show VlPredictiveDialogHost, vlDialogTransitionBuilder;
+    show VlPredictiveDialogHost, vlDialogTransitionBuilderFor;
 import '../primitives/vl_button.dart';
 import '../primitives/vl_icon_button.dart';
 import '../theme/motion.dart';
@@ -35,14 +35,24 @@ class VlDatePicker extends StatelessWidget {
 
     return GestureDetector(
       onTap: () async {
+        final box = context.findRenderObject() as RenderBox?;
+        final triggerRect = (box != null && box.hasSize)
+            ? box.localToGlobal(Offset.zero) & box.size
+            : null;
+        final focusMemory = VlFocusMemory()..capture();
         var temp = value ?? DateTime.now();
         await showGeneralDialog<void>(
           context: context,
           barrierDismissible: true,
           barrierLabel: 'Date',
           barrierColor: Colors.black.withValues(alpha: 0.42),
-          transitionDuration: VlMotion.medium,
-          transitionBuilder: vlDialogTransitionBuilder,
+          transitionDuration: VlMotion.scaledDuration(
+            context,
+            const Duration(milliseconds: 360),
+          ),
+          transitionBuilder: vlDialogTransitionBuilderFor(
+            sourceRect: triggerRect,
+          ),
           pageBuilder: (ctx, _, _) {
             final viewInsets = MediaQuery.viewInsetsOf(ctx);
             final safeInsets = MediaQuery.paddingOf(ctx);
@@ -140,6 +150,9 @@ class VlDatePicker extends StatelessWidget {
             );
           },
         );
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => focusMemory.restore(),
+        );
       },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -213,6 +226,7 @@ class VlDateTimePicker extends StatefulWidget {
 }
 
 class _VlDateTimePickerState extends State<VlDateTimePicker> {
+  final GlobalKey _triggerKey = GlobalKey();
   bool _open = false;
 
   String _formatDate(DateTime d) =>
@@ -222,6 +236,13 @@ class _VlDateTimePickerState extends State<VlDateTimePicker> {
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
   Future<void> _openDialog() async {
+    final box =
+        _triggerKey.currentContext?.findRenderObject() as RenderBox? ??
+        context.findRenderObject() as RenderBox?;
+    final triggerRect = (box != null && box.hasSize)
+        ? box.localToGlobal(Offset.zero) & box.size
+        : null;
+    final focusMemory = VlFocusMemory()..capture();
     setState(() => _open = true);
     var draft = widget.value;
     var activeTab = 0; // 0 = date, 1 = time
@@ -231,8 +252,13 @@ class _VlDateTimePickerState extends State<VlDateTimePicker> {
       barrierDismissible: true,
       barrierLabel: widget.label ?? '选择日期与时间',
       barrierColor: Colors.black.withValues(alpha: 0.42),
-      transitionDuration: VlMotion.medium,
-      transitionBuilder: vlDialogTransitionBuilder,
+      transitionDuration: VlMotion.scaledDuration(
+        context,
+        const Duration(milliseconds: 360),
+      ),
+      transitionBuilder: vlDialogTransitionBuilderFor(
+        sourceRect: triggerRect,
+      ),
       pageBuilder: (ctx, _, _) => VlPredictiveDialogHost(
         enabled: true,
         child: StatefulBuilder(
@@ -458,10 +484,12 @@ class _VlDateTimePickerState extends State<VlDateTimePicker> {
                                       height: 3,
                                       child: IgnorePointer(
                                         child: AnimatedAlign(
-                                          duration: const Duration(
-                                            milliseconds: 220,
-                                          ),
-                                          curve: VlMotion.decel,
+                                          duration: VlMotion.reducedOf(ctx)
+                                              ? Duration.zero
+                                              : const Duration(
+                                                  milliseconds: 220,
+                                                ),
+                                          curve: VlMotion.continuity,
                                           alignment: activeTab == 0
                                               ? Alignment.centerLeft
                                               : Alignment.centerRight,
@@ -565,6 +593,9 @@ class _VlDateTimePickerState extends State<VlDateTimePicker> {
     );
     if (mounted) {
       setState(() => _open = false);
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => focusMemory.restore(),
+      );
     }
   }
 
@@ -587,6 +618,7 @@ class _VlDateTimePickerState extends State<VlDateTimePicker> {
           : '${widget.value.month}/${widget.value.day} ${_formatTime(widget.value)}';
 
       return MouseRegion(
+        key: _triggerKey,
         cursor: SystemMouseCursors.click,
         child: Material(
           color: _open ? t.primary.soft : t.bgChip,
@@ -644,6 +676,7 @@ class _VlDateTimePickerState extends State<VlDateTimePicker> {
           const SizedBox(height: 5),
         ],
         MouseRegion(
+          key: _triggerKey,
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
             onTap: _openDialog,

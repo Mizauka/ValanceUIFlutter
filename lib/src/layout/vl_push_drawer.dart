@@ -4,8 +4,10 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
+
 /// Per-pointer registry used by [VlGestureIgnoreZone] to block ancestor [VlPushDrawer] swipes.
 class VlGestureIgnoreRegistry {
   final Set<int> _ignoredPointers = <int>{};
@@ -99,6 +101,10 @@ class _VlPushDrawerState extends State<VlPushDrawer>
     with SingleTickerProviderStateMixin {
   late final VlSpring _progress = VlSpring(this, widget.open ? 1.0 : 0.0);
   final VlGestureIgnoreRegistry _ignoreRegistry = VlGestureIgnoreRegistry();
+  final VlFocusMemory _focusMemory = VlFocusMemory();
+  final FocusScopeNode _drawerFocusScope = FocusScopeNode(
+    debugLabel: 'VlPushDrawerScope',
+  );
   double _dragWidth = 300;
   double? _stableDrawerWidth;
   double? _stableHostWidth;
@@ -115,8 +121,28 @@ class _VlPushDrawerState extends State<VlPushDrawer>
     if (widget.disabled && _activePointer != null) {
       _resetGesture();
     }
+    if (oldWidget.open != widget.open) {
+      if (widget.open) {
+        _focusMemory.capture();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && widget.open && !_drawerFocusScope.hasFocus) {
+            _drawerFocusScope.requestFocus();
+          }
+        });
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !widget.open) {
+            _focusMemory.restore();
+          }
+        });
+      }
+    }
     if (oldWidget.open != widget.open && !_dragging) {
       final target = widget.open ? 1.0 : 0.0;
+      if (mounted && VlMotion.reducedOf(context)) {
+        _progress.jumpTo(target);
+        return;
+      }
       if (!widget.open) {
         // Closing right after a predictive-back gesture: continue the spring
         // from the visually previewed position instead of snapping to open.
@@ -146,6 +172,7 @@ class _VlPushDrawerState extends State<VlPushDrawer>
   void dispose() {
     _ignoreRegistry.clear();
     _progress.dispose();
+    _drawerFocusScope.dispose();
     super.dispose();
   }
 
@@ -231,12 +258,16 @@ class _VlPushDrawerState extends State<VlPushDrawer>
     final projected = fingerProgress + 0.28 * normV;
     final shouldOpen = projected >= 0.38;
 
-    _progress.springTo(
-      shouldOpen ? 1.0 : 0.0,
-      VlSprings.drawerRelease,
-      velocity: normV,
-      endsOnArrival: true,
-    );
+    if (mounted && VlMotion.reducedOf(context)) {
+      _progress.jumpTo(shouldOpen ? 1.0 : 0.0);
+    } else {
+      _progress.springTo(
+        shouldOpen ? 1.0 : 0.0,
+        VlSprings.drawerRelease,
+        velocity: normV,
+        endsOnArrival: true,
+      );
+    }
     if (shouldOpen != widget.open) {
       widget.onOpenChanged(shouldOpen);
     }
@@ -245,7 +276,10 @@ class _VlPushDrawerState extends State<VlPushDrawer>
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
-    final cachedDrawer = RepaintBoundary(child: widget.drawer);
+    final reduced = VlMotion.reducedOf(context);
+    final cachedDrawer = RepaintBoundary(
+      child: FocusScope(node: _drawerFocusScope, child: widget.drawer),
+    );
     final cachedChild = RepaintBoundary(child: widget.child);
 
     return VlGestureIgnoreScope(
@@ -258,10 +292,6 @@ class _VlPushDrawerState extends State<VlPushDrawer>
               final w = constraints.maxWidth;
               final predictiveActive =
                   (widget.backProgress?.value ?? 0.0) > 0.0001;
-              // Lock geometry for the entire open/drag session, not only
-              // after the first predictive-back event arrives. Android can
-              // report the transient viewport change one frame before the
-              // gesture progress reaches Flutter.
               final geometryLocked =
                   predictiveActive || _dragging || _progress.value > 0.002;
               final hostChanged =
@@ -275,10 +305,6 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                   math.max(276.0, (w * 0.86).roundToDouble()),
                 );
               }
-              // Freeze the drawer content width for the whole predictive-back
-              // gesture. A one-pixel viewport change is enough to reflow text
-              // and palette cards; the visual translation must never relayout
-              // the sidebar.
               final drawerW = _stableDrawerWidth!;
               _dragWidth = drawerW;
               final isLeft = widget.placement == Alignment.centerLeft;
@@ -298,10 +324,8 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                   builder: (context, _) {
                     final bp = widget.backProgress?.value ?? 0.0;
                     final p = (_progress.value * (1.0 - bp)).clamp(0.0, 1.0);
-                    final shift = drawerW * p * (isLeft ? 1 : -1);
-                    // Keep the pushed surface clipped to the constant device
-                    // corner radius whenever the drawer is visible.
-                    final cornerR = p > 0.002
+                    final shift = reduced ? 0.0 : drawerW * p * (isLeft ? 1 : -1);
+                    final cornerR = (!reduced && p > 0.002)
                         ? widget.contentCornerRadius.clamp(0.0, 200.0)
                         : 0.0;
                     final hasRoundedEdge = cornerR > 0.5;
@@ -313,7 +337,6 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                               ? ColoredBox(color: t.bgSurface)
                               : const SizedBox.shrink(),
                         ),
-                        // Main surface pushed aside
                         Transform.translate(
                           offset: Offset(shift, 0),
                           child: ClipRRect(
@@ -337,19 +360,22 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                                 if (p > 0.01)
                                   GestureDetector(
                                     onTap: () => widget.onOpenChanged(false),
-                                    child: Container(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.24 * p,
+                                    child: AnimatedOpacity(
+                                      duration: reduced
+                                          ? VlMotion.reducedFade
+                                          : Duration.zero,
+                                      opacity: p,
+                                      child: Container(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.24,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                // The drawer deliberately has no border; the
-                                // rounded clip alone separates it from content.
                               ],
                             ),
                           ),
                         ),
-                        // Sliding drawer anchored off-edge, pre-mounted offstage so opening has zero cold-build jank
                         Positioned(
                           top: 0,
                           bottom: 0,
@@ -362,14 +388,26 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                               offstage: p <= 0.002,
                               child: TickerMode(
                                 enabled: p > 0.002,
-                                child: Transform.translate(
-                                  offset: Offset(
-                                    (isLeft ? -1.0 : 1.0) * drawerW * (1.0 - p),
-                                    0,
-                                  ),
-                                  child: Container(
-                                    color: t.bgSurface,
-                                    child: cachedDrawer,
+                                child: AnimatedOpacity(
+                                  duration: reduced
+                                      ? VlMotion.reducedFade
+                                      : Duration.zero,
+                                  opacity: reduced
+                                      ? (widget.open ? 1.0 : 0.0)
+                                      : 1.0,
+                                  child: Transform.translate(
+                                    offset: Offset(
+                                      reduced
+                                          ? 0.0
+                                          : (isLeft ? -1.0 : 1.0) *
+                                                drawerW *
+                                                (1.0 - p),
+                                      0,
+                                    ),
+                                    child: Container(
+                                      color: t.bgSurface,
+                                      child: cachedDrawer,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -386,7 +424,9 @@ class _VlPushDrawerState extends State<VlPushDrawer>
               return AnimatedBuilder(
                 animation: overlayParallax,
                 builder: (context, child) {
-                  final ox = -w * 0.5 * overlayParallax.value.clamp(0.0, 1.0);
+                  final ox = reduced
+                      ? 0.0
+                      : -w * 0.5 * overlayParallax.value.clamp(0.0, 1.0);
                   return Transform.translate(
                     offset: Offset(ox, 0),
                     child: child,
@@ -402,4 +442,3 @@ class _VlPushDrawerState extends State<VlPushDrawer>
     );
   }
 }
-

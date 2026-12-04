@@ -2,7 +2,8 @@ import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:flutter/scheduler.dart'
+    show SchedulerBinding, SchedulerPhase, Ticker;
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
@@ -56,6 +57,7 @@ class VlDockSheet extends StatefulWidget {
     this.fullRatio = 0.88,
     this.expandedBottomRadius = 0.0,
     this.backProgress,
+    this.expandProgressNotifier,
     this.navBar,
     required this.child,
   });
@@ -75,6 +77,11 @@ class VlDockSheet extends StatefulWidget {
   /// Android predictive-back progress (0..1). Seeks the same height track as
   /// the normal detent spring so the sheet follows the finger directly.
   final ValueListenable<double>? backProgress;
+
+  /// Optional live expansion ratio (`0.0` = docked, `1.0` = full) updated with
+  /// zero parent rebuilds so [VlWorkbenchShell] can scale down the underlying
+  /// surface to `0.94` in lockstep with sheet expansion.
+  final ValueNotifier<double>? expandProgressNotifier;
   final Widget? navBar;
   final Widget child;
 
@@ -140,12 +147,44 @@ class _VlDockSheetState extends State<VlDockSheet>
   bool _backDriving = false;
   double? _backBaseH;
 
+  final VlFocusMemory _focusMemory = VlFocusMemory();
+  final FocusScopeNode _sheetFocusScope = FocusScopeNode(
+    debugLabel: 'VlDockSheetScope',
+  );
+
   @override
   void initState() {
     super.initState();
     _ticker = createTicker(_onTick);
     _navMotion.addListener(_onNavMotionChanged);
+    _height.addListener(_syncExpandProgress);
     widget.backProgress?.addListener(_onBackProgress);
+  }
+
+  void _writeProgress(ValueNotifier<double>? notifier, double value) {
+    if (notifier == null) return;
+    if ((notifier.value - value).abs() <= 1e-4) return;
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if ((notifier.value - value).abs() > 1e-4) {
+          notifier.value = value;
+        }
+      });
+    } else {
+      notifier.value = value;
+    }
+  }
+
+  void _syncExpandProgress() {
+    final rawH = _isDragging ? _dragRawH : _height.value;
+    final span = math.max(1.0, _fullH - _dockedH);
+    final ratio = ((math.max(_dockedH, rawH) - _dockedH) / span).clamp(
+      0.0,
+      1.0,
+    );
+    _writeProgress(widget.expandProgressNotifier, ratio);
   }
 
   void _onBackProgress() {
@@ -177,6 +216,12 @@ class _VlDockSheetState extends State<VlDockSheet>
   }
 
   void _onNavMotionChanged() {
+    if (mounted && VlMotion.reducedOf(context)) {
+      if ((_navScaleSpring.value - 1.0).abs() > 1e-4) {
+        _navScaleSpring.jumpTo(1.0);
+      }
+      return;
+    }
     final m = _navMotion.value;
     final active = m.pressed || m.dragging;
     final nextScale = active ? 1.02 : 1.0;
@@ -193,12 +238,14 @@ class _VlDockSheetState extends State<VlDockSheet>
   @override
   void dispose() {
     widget.backProgress?.removeListener(_onBackProgress);
+    _height.removeListener(_syncExpandProgress);
     _navMotion.removeListener(_onNavMotionChanged);
     _ticker.dispose();
     _navScaleSpring.dispose();
     _height.dispose();
     _handleHover.dispose();
     _navMotion.dispose();
+    _sheetFocusScope.dispose();
     super.dispose();
   }
 
@@ -214,6 +261,11 @@ class _VlDockSheetState extends State<VlDockSheet>
   };
 
   void _settleTo(double target, {double? velocity, required bool overshoots}) {
+    if (mounted && VlMotion.reducedOf(context)) {
+      _stopSpring();
+      _height.value = target;
+      return;
+    }
     final current = _height.value;
     final currentVel = (_spring != null && _ticker.isActive)
         ? _spring!.dx(_now - _start)
@@ -287,9 +339,28 @@ class _VlDockSheetState extends State<VlDockSheet>
       oldWidget.backProgress?.removeListener(_onBackProgress);
       widget.backProgress?.addListener(_onBackProgress);
     }
-    if (oldWidget.detent != VlDockDetent.docked &&
+    if (oldWidget.expandProgressNotifier != widget.expandProgressNotifier) {
+      _writeProgress(oldWidget.expandProgressNotifier, 0.0);
+      _syncExpandProgress();
+    }
+    if (oldWidget.detent == VlDockDetent.docked &&
+        widget.detent != VlDockDetent.docked) {
+      _focusMemory.capture();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            widget.detent != VlDockDetent.docked &&
+            !_sheetFocusScope.hasFocus) {
+          _sheetFocusScope.requestFocus();
+        }
+      });
+    } else if (oldWidget.detent != VlDockDetent.docked &&
         widget.detent == VlDockDetent.docked) {
       _dismissKeyboard();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.detent == VlDockDetent.docked) {
+          _focusMemory.restore();
+        }
+      });
     }
     if (oldWidget.detent != widget.detent) {
       _backDriving = false;
@@ -379,8 +450,12 @@ class _VlDockSheetState extends State<VlDockSheet>
     final scale = context.vlScale;
     final media = MediaQuery.of(context);
     final platform = Theme.of(context).platform;
+    final reduced = VlMotion.reducedOf(context);
     final cachedBody = RepaintBoundary(
-      child: Container(color: t.bgBase, child: widget.child),
+      child: FocusScope(
+        node: _sheetFocusScope,
+        child: Container(color: t.bgBase, child: widget.child),
+      ),
     );
 
     return LayoutBuilder(
@@ -444,7 +519,8 @@ class _VlDockSheetState extends State<VlDockSheet>
                 isExpanded || _isDragging || morphFactor > 0.01;
 
             final navFade = frame.navFade;
-            final navShrinkScale = frame.navShrinkScale;
+            final bodyFade = reduced ? (isExpanded ? 1.0 : 0.0) : frame.bodyFade;
+            final navShrinkScale = reduced ? 1.0 : frame.navShrinkScale;
 
             final insetX = frame.insetX;
             final bottomOffset = frame.bottomOffset;
@@ -720,18 +796,45 @@ class _VlDockSheetState extends State<VlDockSheet>
                                                 shape: const StadiumBorder(),
                                               ),
                                               alignment: Alignment.center,
-                                              child: VlIcon(
-                                                widget.detent ==
-                                                        VlDockDetent.docked
-                                                    ? 'chevron-up'
-                                                    : (widget.detent ==
-                                                              VlDockDetent.half
-                                                          ? 'expand'
-                                                          : 'chevron-down'),
-                                                size: 13,
-                                                color: isExpanded
-                                                    ? t.primary.ink
-                                                    : t.textPrimary,
+                                              child: AnimatedSwitcher(
+                                                duration: reduced
+                                                    ? VlMotion.reducedFade
+                                                    : VlMotion.normal,
+                                                switchInCurve:
+                                                    VlMotion.continuity,
+                                                switchOutCurve:
+                                                    VlMotion.continuity,
+                                                transitionBuilder:
+                                                    (child, anim) =>
+                                                        FadeTransition(
+                                                          opacity: anim,
+                                                          child: reduced
+                                                              ? child
+                                                              : ScaleTransition(
+                                                                  scale: Tween<double>(
+                                                                    begin: 0.84,
+                                                                    end: 1.0,
+                                                                  ).animate(
+                                                                    anim,
+                                                                  ),
+                                                                  child: child,
+                                                                ),
+                                                        ),
+                                                child: VlIcon(
+                                                  key: ValueKey(widget.detent),
+                                                  widget.detent ==
+                                                          VlDockDetent.docked
+                                                      ? 'chevron-up'
+                                                      : (widget.detent ==
+                                                                VlDockDetent
+                                                                    .half
+                                                            ? 'expand'
+                                                            : 'chevron-down'),
+                                                  size: 13,
+                                                  color: isExpanded
+                                                      ? t.primary.ink
+                                                      : t.textPrimary,
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -779,12 +882,15 @@ class _VlDockSheetState extends State<VlDockSheet>
                                 excluding: morphFactor < 0.05,
                                 child: IgnorePointer(
                                   ignoring: morphFactor < 0.05,
-                                  child: Opacity(
-                                    opacity: morphFactor,
-                                    child: TickerMode(
-                                      enabled: morphFactor > 0.02,
-                                      child: ColoredBox(
-                                        color: t.bgBase,
+                                  child: ColoredBox(
+                                    color: t.bgBase,
+                                    child: AnimatedOpacity(
+                                      opacity: bodyFade,
+                                      duration: reduced
+                                          ? VlMotion.reducedFade
+                                          : Duration.zero,
+                                      child: TickerMode(
+                                        enabled: morphFactor > 0.02,
                                         child: LayoutBuilder(
                                           builder: (context, bodyConstraints) {
                                             final layout =
@@ -890,10 +996,12 @@ class _VlDockSheetState extends State<VlDockSheet>
               child: AnimatedBuilder(
                 animation: Listenable.merge([_navMotion, _navScaleSpring]),
                 builder: (context, card) {
-                  final followOffset = applyNavFollow
+                  final followOffset = (applyNavFollow && !reduced)
                       ? _navMotion.value.follow
                       : Offset.zero;
-                  final navScale = applyNavFollow ? _navScaleSpring.value : 1.0;
+                  final navScale = (applyNavFollow && !reduced)
+                      ? _navScaleSpring.value
+                      : 1.0;
                   return Transform.translate(
                     offset: Offset(
                       followOffset.dx,
@@ -921,8 +1029,11 @@ class _VlDockSheetState extends State<VlDockSheet>
                         _dismissKeyboard();
                         widget.onDetentChanged(VlDockDetent.docked);
                       },
-                      child: Opacity(
-                        opacity: (expandRatio * 0.36).clamp(0.0, 1.0),
+                      child: AnimatedOpacity(
+                        duration: reduced
+                            ? VlMotion.reducedFade
+                            : Duration.zero,
+                        opacity: (expandRatio * 0.30).clamp(0.0, 1.0),
                         child: Container(color: Colors.black),
                       ),
                     ),

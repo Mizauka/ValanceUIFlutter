@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 
 /// Inherited lookup exposing the nearest [VlExpandableHeaderController] so
@@ -774,6 +775,8 @@ class VlCollapsibleMobileBar extends StatefulWidget {
     this.rightPadding,
     this.expandedExtraHeight = defaultExpandedExtraHeight,
     this.expandedTitleScale = 1.30,
+    this.titleKey,
+    this.titleOpacity = 1.0,
   });
 
   static const double defaultExpandedExtraHeight = 78.0;
@@ -786,6 +789,8 @@ class VlCollapsibleMobileBar extends StatefulWidget {
   final double? rightPadding;
   final double expandedExtraHeight;
   final double expandedTitleScale;
+  final GlobalKey? titleKey;
+  final double titleOpacity;
 
   @override
   State<VlCollapsibleMobileBar> createState() => _VlCollapsibleMobileBarState();
@@ -885,12 +890,17 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
   void _onControllerChanged() {
     final c = widget.controller;
     if (c == null) return;
+    final reduced = mounted && VlMotion.reducedOf(context);
     if (c.expanded != _lastExpanded) {
       _lastExpanded = c.expanded;
       if (c.expanded) {
-        _anim.animateTo(1.0, curve: Curves.easeOutCubic);
+        if (reduced) {
+          _anim.value = 1.0;
+        } else {
+          _anim.animateTo(1.0, curve: Curves.easeOutCubic);
+        }
       } else {
-        if (_anim.value <= 0.001) {
+        if (reduced || _anim.value <= 0.001) {
           _anim.stop();
           _anim.value = 0.0;
           c.markCollapseFinished();
@@ -907,7 +917,11 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
         c.livePull <= 0.001 &&
         _anim.value > 0.001 &&
         !_anim.isAnimating) {
-      _anim.animateBack(0.0, curve: Curves.easeOutCubic);
+      if (reduced) {
+        _anim.value = 0.0;
+      } else {
+        _anim.animateBack(0.0, curve: Curves.easeOutCubic);
+      }
     }
   }
 
@@ -975,17 +989,21 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
                     LayoutId(id: _HeaderSlot.leading, child: widget.leading),
                     LayoutId(
                       id: _HeaderSlot.title,
-                      child: Transform.scale(
-                        scale: titleScale,
-                        alignment: Alignment.topLeft,
-                        child: Text(
-                          widget.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: t.textPrimary,
-                            fontSize: scale.fontLg,
-                            fontWeight: FontWeight.w700,
+                      child: Opacity(
+                        opacity: widget.titleOpacity.clamp(0.0, 1.0),
+                        child: Transform.scale(
+                          scale: titleScale,
+                          alignment: Alignment.topLeft,
+                          child: Text(
+                            widget.title,
+                            key: widget.titleKey,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: t.textPrimary,
+                              fontSize: scale.fontLg,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),

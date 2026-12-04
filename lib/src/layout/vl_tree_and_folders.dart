@@ -253,6 +253,7 @@ class VlTreeFileRow extends StatefulWidget {
     this.indent = 22.0,
     this.trailing = const [],
     required this.onTap,
+    this.onTapWithTitleRect,
   });
 
   final String title;
@@ -263,13 +264,26 @@ class VlTreeFileRow extends StatefulWidget {
   final double indent;
   final List<Widget> trailing;
   final VoidCallback onTap;
+  final ValueChanged<Rect>? onTapWithTitleRect;
 
   @override
   State<VlTreeFileRow> createState() => _VlTreeFileRowState();
 }
 
 class _VlTreeFileRowState extends State<VlTreeFileRow> {
+  final GlobalKey _titleKey = GlobalKey();
   bool _hover = false;
+
+  void _handleTap() {
+    if (widget.onTapWithTitleRect != null) {
+      final box = _titleKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box != null && box.hasSize) {
+        widget.onTapWithTitleRect!(box.localToGlobal(Offset.zero) & box.size);
+        return;
+      }
+    }
+    widget.onTap();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -304,7 +318,7 @@ class _VlTreeFileRowState extends State<VlTreeFileRow> {
             highlightColor: t.primary.base.withValues(alpha: 0.08),
             hoverColor: Colors.transparent,
             focusColor: Colors.transparent,
-            onTap: widget.onTap,
+            onTap: _handleTap,
             child: Stack(
               alignment: Alignment.center,
               children: [
@@ -333,6 +347,7 @@ class _VlTreeFileRowState extends State<VlTreeFileRow> {
                       const SizedBox(width: 7),
                       Expanded(
                         child: Text.rich(
+                          key: _titleKey,
                           TextSpan(
                             children: [
                               TextSpan(

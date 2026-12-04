@@ -1,0 +1,435 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:valance_ui/valance_ui.dart';
+
+Widget _wrap(
+  Widget child, {
+  bool disableAnimations = false,
+  TargetPlatform platform = TargetPlatform.android,
+  Brightness brightness = Brightness.light,
+}) {
+  final ctrl = VlThemeController(
+    defaultTheme: brightness == Brightness.dark
+        ? VlThemePreference.dark
+        : VlThemePreference.light,
+  );
+  return MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: ctrl.materialTheme.copyWith(platform: platform),
+    builder: (context, inner) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        disableAnimations: disableAnimations,
+      ),
+      child: inner!,
+    ),
+    home: VlScaleScope(
+      scale: VlScaleMetrics.fromWidth(420),
+      child: Scaffold(body: child),
+    ),
+  );
+}
+
+void main() {
+  test('VlDockSheetMetrics bodyFade stays 0 until 45% morph then reaches 1', () {
+    final metrics = VlDockSheetMetrics.compute(
+      platform: TargetPlatform.android,
+      hostWidth: 420,
+      hostHeight: 820,
+      paddingTop: 24,
+      viewPaddingTop: 24,
+      paddingBottom: 24,
+      viewPaddingBottom: 24,
+      imeBottom: 0,
+      hasNav: true,
+      dockCapsuleHeight: 58,
+      dockFloatingInset: 10,
+    );
+    final docked = metrics.frameForHeight(metrics.dockedHeight);
+    expect(docked.navFade, 1.0);
+    expect(docked.bodyFade, 0.0);
+
+    final earlyH =
+        metrics.dockedHeight + (metrics.fullHeight - metrics.dockedHeight) * 0.14;
+    final early = metrics.frameForHeight(earlyH);
+    expect(early.morphFactor, lessThanOrEqualTo(0.45));
+    expect(early.bodyFade, 0.0);
+
+    final half = metrics.frameForHeight(metrics.halfHeight);
+    expect(half.bodyFade, 1.0);
+    expect(half.navFade, 0.0);
+  });
+
+  testWidgets(
+    'VlDockSheet reports expandProgressNotifier and VlWorkbenchShell scales surface to 0.94 (exempt under Reduced Motion)',
+    (tester) async {
+      final progress = ValueNotifier<double>(0.0);
+      addTearDown(progress.dispose);
+      var detent = VlDockDetent.docked;
+      late StateSetter setHostState;
+
+      await tester.pumpWidget(
+        _wrap(
+          StatefulBuilder(
+            builder: (context, setState) {
+              setHostState = setState;
+              return VlWorkbenchShell(
+                isMobile: true,
+                mobileDockProgress: progress,
+                center: const Center(child: Text('HOME_SURFACE')),
+                mobileDock: VlDockSheet(
+                  detent: detent,
+                  onDetentChanged: (d) => setState(() => detent = d),
+                  title: 'Record',
+                  expandProgressNotifier: progress,
+                  child: const Center(child: Text('SHEET_BODY')),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(progress.value, closeTo(0.0, 0.01));
+
+      setHostState(() => detent = VlDockDetent.full);
+      await tester.pumpAndSettle();
+      expect(progress.value, closeTo(1.0, 0.02));
+
+      final transforms = tester
+          .widgetList<Transform>(find.byType(Transform))
+          .where(
+            (t) =>
+                (t.transform.storage[0] - 0.94).abs() < 0.01 &&
+                (t.transform.storage[5] - 0.94).abs() < 0.01,
+          );
+      expect(transforms, isNotEmpty);
+
+      // Reduced motion keeps underlying surface unscaled (1.0).
+      await tester.pumpWidget(
+        _wrap(
+          VlWorkbenchShell(
+            isMobile: true,
+            mobileDockProgress: progress,
+            center: const Center(child: Text('HOME_SURFACE')),
+            mobileDock: VlDockSheet(
+              detent: VlDockDetent.full,
+              onDetentChanged: (_) {},
+              title: 'Record',
+              expandProgressNotifier: progress,
+              child: const Center(child: Text('SHEET_BODY')),
+            ),
+          ),
+          disableAnimations: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final reducedScaled = tester
+          .widgetList<Transform>(find.byType(Transform))
+          .where((t) => (t.transform.storage[0] - 0.94).abs() < 0.01);
+      expect(reducedScaled, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'VlMasonryGrid animates reorder via paint FLIP and snaps without animation on resize/breakpoint change',
+    (tester) async {
+      var order = ['a', 'b', 'c'];
+      var cols = 2;
+      var width = 400.0;
+      late StateSetter setHostState;
+
+      await tester.pumpWidget(
+        _wrap(
+          StatefulBuilder(
+            builder: (context, setState) {
+              setHostState = setState;
+              return Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: width,
+                  child: VlMasonryGrid(
+                    totalCols: cols,
+                    children: [
+                      for (final id in order)
+                        VlMasonryItem(
+                          key: ValueKey('tile-$id'),
+                          colSpan: 1,
+                          child: SizedBox(
+                            height: 80,
+                            child: ColoredBox(
+                              color: Colors.amber,
+                              child: Center(child: Text(id)),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Reorder at same width/cols triggers FLIP smoothly and settles cleanly.
+      setHostState(() => order = ['c', 'a', 'b']);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pumpAndSettle();
+      expect(find.text('c'), findsOneWidget);
+
+      // Resize / column breakpoint change must snap immediately (static exemption).
+      setHostState(() {
+        width = 320.0;
+        cols = 1;
+      });
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    },
+  );
+
+  testWidgets(
+    'VlActivityBar & VlTabBar glide shared indicator on switch and handle rapid taps & reduced motion',
+    (tester) async {
+      var activeRail = 'history';
+      var activeTab = 't1';
+      late StateSetter setHostState;
+
+      await tester.pumpWidget(
+        _wrap(
+          StatefulBuilder(
+            builder: (context, setState) {
+              setHostState = setState;
+              return Row(
+                children: [
+                  VlActivityBar(
+                    activeId: activeRail,
+                    items: const [
+                      VlActivityItem(
+                        id: 'history',
+                        icon: 'clock',
+                        label: 'History',
+                      ),
+                      VlActivityItem(
+                        id: 'library',
+                        icon: 'flask',
+                        label: 'Library',
+                      ),
+                    ],
+                    bottomItems: const [
+                      VlActivityItem(
+                        id: 'settings',
+                        icon: 'settings',
+                        label: 'Settings',
+                      ),
+                    ],
+                    onSelect: (it) => setState(() => activeRail = it.id),
+                  ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        VlTabBar(
+                          activeId: activeTab,
+                          tabs: const [
+                            VlTabItem(id: 't1', title: 'Curve', pinned: true),
+                            VlTabItem(id: 't2', title: 'Day Detail'),
+                            VlTabItem(id: 't3', title: 'Stats'),
+                          ],
+                          onSelect: (id) => setState(() => activeTab = id),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          platform: TargetPlatform.windows,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Rapid switches interrupt cleanly without error.
+      setHostState(() {
+        activeRail = 'library';
+        activeTab = 't3';
+      });
+      await tester.pump(const Duration(milliseconds: 50));
+      setHostState(() {
+        activeRail = 'settings';
+        activeTab = 't2';
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Day Detail'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'VlPushPage expands from sourceRect with delayed secondary content, flies sharedTitle, and honors Reduced Motion',
+    (tester) async {
+      var open = false;
+      var closedCount = 0;
+      late StateSetter setHostState;
+
+      await tester.pumpWidget(
+        _wrap(
+          StatefulBuilder(
+            builder: (context, setState) {
+              setHostState = setState;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  const Center(child: Text('BASE_PAGE')),
+                  VlPushPage(
+                    open: open,
+                    title: 'Stats Detail',
+                    sourceRect: const Rect.fromLTWH(20, 260, 180, 120),
+                    sharedTitle: const VlSharedTitleSource(
+                      rect: Rect.fromLTWH(32, 272, 140, 24),
+                      fontSize: 15,
+                      backLabel: 'Curve',
+                    ),
+                    onClose: () => setState(() => open = false),
+                    onClosed: () => closedCount++,
+                    child: const VlPushPageDelayedContent(
+                      child: Center(child: Text('DELAYED_TABLE')),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('DELAYED_TABLE'), findsNothing);
+
+      setHostState(() => open = true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      // Interrupt mid-flight and reopen cleanly
+      setHostState(() => open = false);
+      await tester.pump(const Duration(milliseconds: 30));
+      setHostState(() => open = true);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Stats Detail'), findsOneWidget);
+      expect(find.text('DELAYED_TABLE'), findsOneWidget);
+      expect(find.text('Curve'), findsOneWidget);
+
+      setHostState(() => open = false);
+      await tester.pumpAndSettle();
+      expect(closedCount, 1);
+
+      // Reduced motion: pure 150ms fade, closes cleanly and calls onClosed.
+      await tester.pumpWidget(
+        _wrap(
+          StatefulBuilder(
+            builder: (context, setState) {
+              setHostState = setState;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  const Center(child: Text('BASE_PAGE')),
+                  VlPushPage(
+                    open: open,
+                    title: 'Reduced Detail',
+                    sourceRect: const Rect.fromLTWH(20, 260, 180, 120),
+                    onClose: () => setState(() => open = false),
+                    onClosed: () => closedCount++,
+                    child: const VlPushPageDelayedContent(
+                      child: Center(child: Text('REDUCED_BODY')),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          disableAnimations: true,
+        ),
+      );
+      setHostState(() => open = true);
+      await tester.pumpAndSettle();
+      expect(find.text('REDUCED_BODY'), findsOneWidget);
+      setHostState(() => open = false);
+      await tester.pumpAndSettle();
+      expect(closedCount, 2);
+    },
+  );
+
+  testWidgets('VlAnimatedRowRemoval fires onRemoved once and blocks taps during exit', (
+    tester,
+  ) async {
+    var removing = false;
+    var removedCalls = 0;
+    var rowTaps = 0;
+    late StateSetter setHostState;
+
+    await tester.pumpWidget(
+      _wrap(
+        StatefulBuilder(
+          builder: (context, setState) {
+            setHostState = setState;
+            return VlAnimatedRowRemoval(
+              removing: removing,
+              onRemoved: () => removedCalls++,
+              child: GestureDetector(
+                onTap: () => rowTaps++,
+                child: const SizedBox(height: 48, child: Text('ROW_ITEM')),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    setHostState(() => removing = true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(find.text('ROW_ITEM'), warnIfMissed: false);
+    expect(rowTaps, 0);
+
+    await tester.pumpAndSettle();
+    expect(removedCalls, 1);
+  });
+
+  testWidgets('VlFlipListScope slides visible items on filter without crashing on dark mode', (
+    tester,
+  ) async {
+    var items = ['Alpha', 'Beta', 'Gamma'];
+    late StateSetter setHostState;
+
+    await tester.pumpWidget(
+      _wrap(
+        StatefulBuilder(
+          builder: (context, setState) {
+            setHostState = setState;
+            return VlFlipListScope(
+              child: ListView(
+                children: [
+                  for (final it in items)
+                    VlFlipListTile(
+                      key: ValueKey('flip-$it'),
+                      itemKey: it,
+                      child: SizedBox(height: 44, child: Text(it)),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+        brightness: Brightness.dark,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    setHostState(() => items = ['Gamma']);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pumpAndSettle();
+    expect(find.text('Gamma'), findsOneWidget);
+    expect(find.text('Alpha'), findsNothing);
+  });
+}

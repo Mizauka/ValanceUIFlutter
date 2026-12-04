@@ -9,22 +9,28 @@ import '../theme/valance_theme.dart';
 /// Data descriptor for one entry inside [VlDayTimelineGroup].
 class VlDayTimelineEntry<T> {
   const VlDayTimelineEntry({
+    this.entryKey,
     required this.item,
     required this.timeText,
     required this.dotColor,
     required this.title,
     this.subtitle = '',
     this.isActive = false,
+    this.removing = false,
+    this.onRemoved,
     this.actionIcon,
     this.actionTooltip,
   });
 
+  final Key? entryKey;
   final T item;
   final String timeText;
   final Color dotColor;
   final String title;
   final String subtitle;
   final bool isActive;
+  final bool removing;
+  final VoidCallback? onRemoved;
   final String? actionIcon;
   final String? actionTooltip;
 }
@@ -35,12 +41,13 @@ class VlDayTimelineEntry<T> {
 ///
 /// Each row (the date header and every individual entry) has its own isolated
 /// hover highlight and ink ripple while still routing row taps to [onTapGroup].
-class VlDayTimelineGroup<T> extends StatelessWidget {
+class VlDayTimelineGroup<T> extends StatefulWidget {
   const VlDayTimelineGroup({
     super.key,
     required this.dateLabel,
     required this.entries,
     required this.onTapGroup,
+    this.onTapGroupWithRect,
     this.onEntryAction,
     this.entryActionIcon = 'edit',
     this.entryActionTooltip,
@@ -53,6 +60,10 @@ class VlDayTimelineGroup<T> extends StatelessWidget {
   final String dateLabel;
   final List<VlDayTimelineEntry<T>> entries;
   final VoidCallback onTapGroup;
+
+  /// Optional callback invoked alongside [onTapGroup] with the day header's
+  /// title global [Rect] for shared-title push page continuity.
+  final ValueChanged<Rect>? onTapGroupWithRect;
   final ValueChanged<T>? onEntryAction;
   final String entryActionIcon;
   final String? entryActionTooltip;
@@ -62,38 +73,169 @@ class VlDayTimelineGroup<T> extends StatelessWidget {
   final Color? surfaceColor;
 
   @override
+  State<VlDayTimelineGroup<T>> createState() => _VlDayTimelineGroupState<T>();
+}
+
+class _VlDayTimelineGroupState<T> extends State<VlDayTimelineGroup<T>> {
+  final GlobalKey _dateTitleKey = GlobalKey();
+
+  void _handleTapGroup() {
+    if (widget.onTapGroupWithRect != null) {
+      final box =
+          _dateTitleKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box != null && box.hasSize) {
+        widget.onTapGroupWithRect!(box.localToGlobal(Offset.zero) & box.size);
+        return;
+      }
+    }
+    widget.onTapGroup();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _VlTimelineHeaderRow(
-          dateLabel: dateLabel,
-          entryCount: entries.length,
-          isFirstGroup: isFirstGroup,
-          isLastAndEmpty: entries.isEmpty && isLastGroup,
-          active: active,
-          surfaceColor: surfaceColor,
-          onTap: onTapGroup,
+          dateTitleKey: _dateTitleKey,
+          dateLabel: widget.dateLabel,
+          entryCount: widget.entries.length,
+          isFirstGroup: widget.isFirstGroup,
+          isLastAndEmpty: widget.entries.isEmpty && widget.isLastGroup,
+          active: widget.active,
+          surfaceColor: widget.surfaceColor,
+          onTap: _handleTapGroup,
         ),
-        for (var i = 0; i < entries.length; i++)
-          _VlTimelineEntryRow<T>(
-            entry: entries[i],
-            isLastEntry: i == entries.length - 1,
-            isLastGroup: isLastGroup,
-            groupActive: active,
-            surfaceColor: surfaceColor,
-            defaultActionIcon: entryActionIcon,
-            defaultActionTooltip: entryActionTooltip,
-            onTapRow: onTapGroup,
-            onEntryAction: onEntryAction,
+        for (var i = 0; i < widget.entries.length; i++)
+          VlAnimatedRowRemoval(
+            key: widget.entries[i].entryKey,
+            removing: widget.entries[i].removing,
+            onRemoved: widget.entries[i].onRemoved ?? () {},
+            child: _VlTimelineEntryRow<T>(
+              entry: widget.entries[i],
+              isLastEntry: i == widget.entries.length - 1,
+              isLastGroup: widget.isLastGroup,
+              groupActive: widget.active,
+              surfaceColor: widget.surfaceColor,
+              defaultActionIcon: widget.entryActionIcon,
+              defaultActionTooltip: widget.entryActionTooltip,
+              onTapRow: _handleTapGroup,
+              onEntryAction: widget.onEntryAction,
+            ),
           ),
       ],
     );
   }
 }
 
+/// Smoothly fades out a deleted list/timeline row in the first 30% of transit
+/// and collapses its vertical footprint over the remaining 70% so sibling rows
+/// glide into place without jumping.
+///
+/// Under Reduced Motion, only plays a 150ms fade before invoking [onRemoved].
+class VlAnimatedRowRemoval extends StatefulWidget {
+  const VlAnimatedRowRemoval({
+    super.key,
+    required this.removing,
+    required this.onRemoved,
+    required this.child,
+  });
+
+  final bool removing;
+  final VoidCallback onRemoved;
+  final Widget child;
+
+  @override
+  State<VlAnimatedRowRemoval> createState() => _VlAnimatedRowRemovalState();
+}
+
+class _VlAnimatedRowRemovalState extends State<VlAnimatedRowRemoval>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  bool _fired = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+      value: 0.0,
+    )..addStatusListener((status) {
+      if (status == AnimationStatus.completed && !_fired) {
+        _fired = true;
+        widget.onRemoved();
+      }
+    });
+    if (widget.removing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _startRemoval());
+    }
+  }
+
+  void _startRemoval() {
+    if (!mounted || _fired) return;
+    _ctrl.duration = VlMotion.scaledDuration(
+      context,
+      const Duration(milliseconds: 300),
+    );
+    _ctrl.forward(from: 0.0);
+  }
+
+  @override
+  void didUpdateWidget(covariant VlAnimatedRowRemoval oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.removing && widget.removing) {
+      _startRemoval();
+    } else if (oldWidget.removing && !widget.removing) {
+      _fired = false;
+      _ctrl.value = 0.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.removing && _ctrl.value <= 0.001) {
+      return widget.child;
+    }
+    final reduced = VlMotion.reducedOf(context);
+    return IgnorePointer(
+      ignoring: widget.removing,
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        child: widget.child,
+        builder: (context, child) {
+          final v = _ctrl.value.clamp(0.0, 1.0);
+          if (reduced) {
+            return Opacity(opacity: (1.0 - v).clamp(0.0, 1.0), child: child);
+          }
+          final fade = (1.0 - (v / 0.32).clamp(0.0, 1.0));
+          final sizeT = const Interval(
+            0.26,
+            1.0,
+            curve: Curves.easeInOut,
+          ).transform(v);
+          return ClipRect(
+            child: Align(
+              alignment: Alignment.topCenter,
+              heightFactor: (1.0 - sizeT).clamp(0.0, 1.0),
+              child: Opacity(opacity: fade, child: child),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _VlTimelineHeaderRow extends StatefulWidget {
   const _VlTimelineHeaderRow({
+    required this.dateTitleKey,
     required this.dateLabel,
     required this.entryCount,
     required this.isFirstGroup,
@@ -103,6 +245,7 @@ class _VlTimelineHeaderRow extends StatefulWidget {
     required this.onTap,
   });
 
+  final GlobalKey dateTitleKey;
   final String dateLabel;
   final int entryCount;
   final bool isFirstGroup;
@@ -193,6 +336,7 @@ class _VlTimelineHeaderRowState extends State<_VlTimelineHeaderRow> {
                             Expanded(
                               child: Text(
                                 widget.dateLabel,
+                                key: widget.dateTitleKey,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

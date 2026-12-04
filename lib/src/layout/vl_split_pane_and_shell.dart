@@ -100,12 +100,13 @@ class _VlSplitPaneState extends State<VlSplitPane>
   @override
   void didUpdateWidget(covariant VlSplitPane oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final reduced = mounted && VlMotion.reducedOf(context);
     final enteredDual = widget.dualMode && !oldWidget.dualMode;
     final nextLeft = _targetLeftVisible(widget);
     if (nextLeft != _wantLeft) {
       _wantLeft = nextLeft;
-      if (enteredDual && !nextLeft) {
-        _leftSpring.jumpTo(0.0);
+      if (reduced || (enteredDual && !nextLeft)) {
+        _leftSpring.jumpTo(nextLeft ? 1.0 : 0.0);
       } else {
         _leftSpring.springTo(
           nextLeft ? 1.0 : 0.0,
@@ -117,8 +118,8 @@ class _VlSplitPaneState extends State<VlSplitPane>
     final nextRight = _targetRightVisible(widget);
     if (nextRight != _wantRight) {
       _wantRight = nextRight;
-      if (enteredDual && !nextRight) {
-        _rightSpring.jumpTo(0.0);
+      if (reduced || (enteredDual && !nextRight)) {
+        _rightSpring.jumpTo(nextRight ? 1.0 : 0.0);
       } else {
         _rightSpring.springTo(
           nextRight ? 1.0 : 0.0,
@@ -510,6 +511,7 @@ class VlWorkbenchShell extends StatelessWidget {
     this.statusbar,
     this.mobileDrawer,
     this.mobileDock,
+    this.mobileDockProgress,
     this.mobileOverlay,
     this.mobileOverlayProgress,
     this.mobileHeaderController,
@@ -538,6 +540,11 @@ class VlWorkbenchShell extends StatelessWidget {
   final Widget? statusbar;
   final Widget? mobileDrawer;
   final Widget? mobileDock;
+
+  /// Optional live expansion progress (`0.0` = docked, `1.0` = full) reported
+  /// by [VlDockSheet.expandProgressNotifier]. Smoothly scales the underlying
+  /// mobile page surface down to `0.94` while the sheet expands.
+  final ValueListenable<double>? mobileDockProgress;
   final Widget? mobileOverlay;
   final ValueListenable<double>? mobileOverlayProgress;
   final VlExpandableHeaderController? mobileHeaderController;
@@ -554,6 +561,78 @@ class VlWorkbenchShell extends StatelessWidget {
       final bottomSolidExtent = mobileDock != null
           ? VlDockSheet.dockedClearance(context, extraGap: 0.0) * 0.62
           : 0.0;
+      final baseSurface = ColoredBox(
+        color: t.bgBase,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (mobileHeaderController != null && titlebar != null) ...[
+              Positioned.fill(
+                top: 0,
+                child: VlExpandableHeaderTopInset(
+                  topClearance: collapsedBarH,
+                  child: ClipRect(
+                    child: VlExpandableHeaderBodyShift(
+                      controller: mobileHeaderController!,
+                      child: center,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(top: 0, left: 0, right: 0, child: titlebar!),
+            ] else
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ?titlebar,
+                  Expanded(child: center),
+                ],
+              ),
+            if (mobileDock != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: bottomSolidExtent + bottomBlurSigma * 3.4,
+                child: VlBlurredEdgeScrim(
+                  color: t.bgBase,
+                  origin: VlEdgeScrimOrigin.bottom,
+                  solidExtent: bottomSolidExtent,
+                  blurSigma: bottomBlurSigma,
+                ),
+              ),
+          ],
+        ),
+      );
+
+      final Widget scaledSurface = mobileDockProgress == null
+          ? baseSurface
+          : AnimatedBuilder(
+              animation: mobileDockProgress!,
+              child: baseSurface,
+              builder: (context, child) {
+                final reduced = VlMotion.reducedOf(context);
+                final p = mobileDockProgress!.value.clamp(0.0, 1.0);
+                final active = !reduced && p > 0.002;
+                final surfaceScale = active ? 1.0 - 0.06 * p : 1.0;
+                final cornerR = active ? 14.0 * p : 0.0;
+                return ColoredBox(
+                  color: active ? Colors.black : t.bgBase,
+                  child: Transform.scale(
+                    scale: surfaceScale,
+                    alignment: Alignment.center,
+                    child: ClipRRect(
+                      borderRadius: cornerR > 0.5
+                          ? BorderRadius.circular(cornerR)
+                          : BorderRadius.zero,
+                      clipBehavior: cornerR > 0.5 ? Clip.antiAlias : Clip.none,
+                      child: child,
+                    ),
+                  ),
+                );
+              },
+            );
+
       return VlPushDrawer(
         open: mobileDrawerOpen,
         disabled: mobileDrawerDisabled,
@@ -563,49 +642,12 @@ class VlWorkbenchShell extends StatelessWidget {
         drawer: mobileDrawer ?? const SizedBox.shrink(),
         overlay: mobileOverlay,
         overlayParallaxProgress: mobileOverlayProgress,
-        child: Container(
-          color: t.bgBase,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (mobileHeaderController != null && titlebar != null) ...[
-                Positioned.fill(
-                  top: 0,
-                  child: VlExpandableHeaderTopInset(
-                    topClearance: collapsedBarH,
-                    child: ClipRect(
-                      child: VlExpandableHeaderBodyShift(
-                        controller: mobileHeaderController!,
-                        child: center,
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(top: 0, left: 0, right: 0, child: titlebar!),
-              ] else
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ?titlebar,
-                    Expanded(child: center),
-                  ],
-                ),
-              if (mobileDock != null)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  height: bottomSolidExtent + bottomBlurSigma * 3.4,
-                  child: VlBlurredEdgeScrim(
-                    color: t.bgBase,
-                    origin: VlEdgeScrimOrigin.bottom,
-                    solidExtent: bottomSolidExtent,
-                    blurSigma: bottomBlurSigma,
-                  ),
-                ),
-              ?mobileDock,
-            ],
-          ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(child: scaledSurface),
+            ?mobileDock,
+          ],
         ),
       );
     }

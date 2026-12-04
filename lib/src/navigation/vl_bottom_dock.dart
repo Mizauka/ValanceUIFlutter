@@ -106,7 +106,12 @@ class _VlBottomDockState extends State<VlBottomDock>
       return;
     }
     if (_pointer == null && (_pos.target - idx).abs() > 1e-4) {
-      _pos.springTo(idx.toDouble(), VlSprings.travel);
+      if (mounted && VlMotion.reducedOf(context)) {
+        _pos.jumpTo(idx.toDouble());
+        _jelly.jumpTo(0.0);
+      } else {
+        _pos.springTo(idx.toDouble(), VlSprings.travel);
+      }
     }
     if (_pointer == null && _displayIdx.value != idx && !_pos.isAnimating) {
       _displayIdx.value = idx;
@@ -135,6 +140,14 @@ class _VlBottomDockState extends State<VlBottomDock>
   }
 
   void _onPosChanged() {
+    if (mounted && VlMotion.reducedOf(context)) {
+      if (_jelly.value.abs() > 1e-4) _jelly.jumpTo(0.0);
+      final nextDisplay = _pos.value.round().clamp(0, _lastIndex);
+      if (_displayIdx.value != nextDisplay) {
+        _displayIdx.value = nextDisplay;
+      }
+      return;
+    }
     // Velocity-coupled jelly stretch, attenuated at overshot edges so release never twitches.
     final v = _pos.velocity;
     final overshot = _pos.value < -0.01 || _pos.value > _lastIndex + 0.01;
@@ -209,6 +222,11 @@ class _VlBottomDockState extends State<VlBottomDock>
     final tappedIdx = _indexForGlobal(e.position);
     _pressedIndex = tappedIdx;
     _displayIdx.value = tappedIdx;
+    if (mounted && VlMotion.reducedOf(context)) {
+      _pos.jumpTo(tappedIdx.toDouble());
+      _syncBridge();
+      return;
+    }
     _lift.springTo(1.0, VlSprings.lift, endsOnArrival: true);
     _swell.springTo(1.0, VlSprings.press);
     _pos.springTo(tappedIdx.toDouble(), VlSprings.travel);
@@ -292,6 +310,22 @@ class _VlBottomDockState extends State<VlBottomDock>
 
     final finalIdx = commit ? target : _activeIndex;
     _displayIdx.value = finalIdx;
+    if (mounted && VlMotion.reducedOf(context)) {
+      _pos.jumpTo(finalIdx.toDouble());
+      _followX.jumpTo(0.0);
+      _followY.jumpTo(0.0);
+      _swell.jumpTo(0.0);
+      _lift.jumpTo(0.0);
+      _jelly.jumpTo(0.0);
+      _syncBridge();
+      if (commit && widget.items.isNotEmpty) {
+        final chosen = widget.items[finalIdx].id;
+        if (chosen != widget.activeId) {
+          widget.onSelect(chosen);
+        }
+      }
+      return;
+    }
     final wasOvershot = _pos.value < -0.01 || _pos.value > _lastIndex + 0.01;
     final outwardAtEdge =
         (finalIdx == 0 && indexVel < 0) ||
@@ -369,11 +403,14 @@ class _VlBottomDockState extends State<VlBottomDock>
                     AnimatedBuilder(
                       animation: _pillMotion,
                       builder: (context, _) {
-                        final lift = _lift.value.clamp(0.0, 1.0);
-                        final jelly = _jelly.value;
+                        final reduced = VlMotion.reducedOf(context);
+                        final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.0);
+                        final jelly = reduced ? 0.0 : _jelly.value;
                         final sx = (1.0 + pillGrowX * lift) * (1.0 + jelly);
+                        // Compress height up to ~15% at peak horizontal stretch.
                         final sy =
-                            (1.0 + pillGrowY * lift) * (1.0 - jelly * 1.2);
+                            ((1.0 + pillGrowY * lift) * (1.0 - jelly * 1.6))
+                                .clamp(0.84, 1.15);
                         final left = _pos.value * cellW;
                         final color =
                             Color.lerp(t.primary.base, t.primary.hover, lift) ??

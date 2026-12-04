@@ -107,6 +107,10 @@ class _VlTabsState extends State<VlTabs> with TickerProviderStateMixin {
   }
 
   void _onBarMoved() {
+    if (mounted && VlMotion.reducedOf(context)) {
+      if (_jelly.value.abs() > 1e-4) _jelly.jumpTo(0.0);
+      return;
+    }
     final v = _barX.velocity;
     final braking = math.max(0.0, -_barX.acceleration * v.sign);
     final target =
@@ -164,7 +168,7 @@ class _VlTabsState extends State<VlTabs> with TickerProviderStateMixin {
       return;
     }
     if (_pointer == null) {
-      if (enableAnim) {
+      if (enableAnim && !VlMotion.reducedOf(context)) {
         _barX.springTo(cell.start, VlSprings.travel);
         _barW.springTo(cell.width, VlSprings.travel);
       } else {
@@ -215,6 +219,11 @@ class _VlTabsState extends State<VlTabs> with TickerProviderStateMixin {
     _displayIdx.value = idx;
     _tracker = VelocityTracker.withKind(e.kind)
       ..addPosition(e.timeStamp, e.position);
+    if (mounted && VlMotion.reducedOf(context)) {
+      _barX.jumpTo(_cells[idx].start);
+      _barW.jumpTo(_cells[idx].width);
+      return;
+    }
     _lift.springTo(1.0, VlSprings.lift, endsOnArrival: true);
     _barX.springTo(_cells[idx].start, VlSprings.travel);
     _barW.springTo(_cells[idx].width, VlSprings.travel);
@@ -281,8 +290,15 @@ class _VlTabsState extends State<VlTabs> with TickerProviderStateMixin {
     final finalIdx = inside ? target : math.max(0, _activeIndex);
     _displayIdx.value = finalIdx;
     if (finalIdx >= 0 && finalIdx < _cells.length) {
-      _barX.springTo(_cells[finalIdx].start, VlSprings.travel, velocity: vx);
-      _barW.springTo(_cells[finalIdx].width, VlSprings.travel);
+      if (mounted && VlMotion.reducedOf(context)) {
+        _barX.jumpTo(_cells[finalIdx].start);
+        _barW.jumpTo(_cells[finalIdx].width);
+        _lift.jumpTo(0.0);
+        _jelly.jumpTo(0.0);
+      } else {
+        _barX.springTo(_cells[finalIdx].start, VlSprings.travel, velocity: vx);
+        _barW.springTo(_cells[finalIdx].width, VlSprings.travel);
+      }
     }
     _dropLift();
 

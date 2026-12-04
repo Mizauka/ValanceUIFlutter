@@ -1,5 +1,6 @@
 import 'dart:async' show unawaited;
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart'
@@ -7,6 +8,7 @@ import 'package:flutter/scheduler.dart'
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
+import '../icons/vl_icon.dart';
 import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
 import '../navigation/vl_expandable_header.dart'
     show
@@ -18,13 +20,89 @@ import '../navigation/vl_expandable_header.dart'
         VlExpandableHeaderScrollObserver,
         VlExpandableHeaderTopInset;
 import '../navigation/vl_navigation_widgets.dart' show VlTitleToggleButton;
+import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
 
-/// Full-screen iOS-style secondary push page that slides in horizontally from
-/// the right with device-matched rounded corners, slides back out on dismiss,
-/// supports Android predictive-back progress, and supports interactive
-/// left-edge swipe-back gestures.
+/// Descriptor capturing the source title text's global geometry and typography
+/// before opening a [VlPushPage], enabling single-element shared title flight
+/// with font-size scaling (`Transform.scale`) and optional compact back label.
+@immutable
+class VlSharedTitleSource {
+  const VlSharedTitleSource({
+    required this.rect,
+    required this.fontSize,
+    this.fontWeight = FontWeight.w700,
+    this.color,
+    this.backLabel,
+  });
+
+  /// Global bounding rectangle of the source title element before push.
+  final Rect rect;
+  final double fontSize;
+  final FontWeight fontWeight;
+  final Color? color;
+  final String? backLabel;
+}
+
+/// Exposes live visibility progress (`0.0` closed .. `1.0` fully open) of the
+/// enclosing [VlPushPage] so secondary page sections can fade in cleanly after
+/// the container has mostly expanded (45%–55% threshold).
+class VlPushPageTransitionProgress
+    extends InheritedNotifier<ValueListenable<double>> {
+  const VlPushPageTransitionProgress({
+    super.key,
+    required ValueListenable<double> progress,
+    required super.child,
+  }) : super(notifier: progress);
+
+  static ValueListenable<double>? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<VlPushPageTransitionProgress>()
+      ?.notifier;
+}
+
+/// Fades secondary content inside a [VlPushPage] after container expansion
+/// passes [startThreshold] (default `0.45`), remaining at full opacity under
+/// Reduced Motion or outside a [VlPushPage].
+class VlPushPageDelayedContent extends StatelessWidget {
+  const VlPushPageDelayedContent({
+    super.key,
+    this.startThreshold = 0.45,
+    this.endThreshold = 0.85,
+    required this.child,
+  });
+
+  final double startThreshold;
+  final double endThreshold;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (VlMotion.reducedOf(context)) return child;
+    final progress = VlPushPageTransitionProgress.maybeOf(context);
+    if (progress == null) return child;
+    return AnimatedBuilder(
+      animation: progress,
+      child: child,
+      builder: (context, inner) {
+        final v = progress.value.clamp(0.0, 1.0);
+        if (v >= endThreshold) return inner!;
+        final span = math.max(0.05, endThreshold - startThreshold);
+        final alpha = ((v - startThreshold) / span).clamp(0.0, 1.0);
+        return Opacity(opacity: alpha, child: inner);
+      },
+    );
+  }
+}
+
+/// Full-screen secondary push page supporting:
+/// - Horizontal slide push/pop with device-matched corners and 0.5x parallax
+/// - Optional card/container continuity expansion from [sourceRect] using
+///   GPU-only `Transform.translate` + `Transform.scale` on the same track
+/// - Optional single-element shared title flight from [sharedTitle] into the
+///   mobile top bar with zero-jump handoff
+/// - Android predictive-back, left-edge swipe-back, Reduced Motion (`150ms`
+///   pure fade), and automatic focus capture/restoration
 class VlPushPage extends StatefulWidget {
   const VlPushPage({
     super.key,
@@ -33,6 +111,8 @@ class VlPushPage extends StatefulWidget {
     required this.onClose,
     this.onClosed,
     this.cornerRadius = 0.0,
+    this.sourceRect,
+    this.sharedTitle,
     this.backProgress,
     this.progressNotifier,
     this.parallaxProgress,
@@ -49,15 +129,21 @@ class VlPushPage extends StatefulWidget {
   /// page so it enters and exits with corners matching the physical display.
   final double cornerRadius;
 
-  /// Android predictive-back progress (`0..1`). Seeks the same horizontal
-  /// translation track as the open/close spring so commit and cancel are
-  /// seamless.
+  /// Optional global source rectangle (e.g. summary card or quadrant canvas).
+  /// When provided (and Reduced Motion is off), the page expands smoothly from
+  /// [sourceRect] to full screen via transform and shrinks back on close.
+  final Rect? sourceRect;
+
+  /// Optional source title geometry for single-element shared title flight.
+  final VlSharedTitleSource? sharedTitle;
+
+  /// Android predictive-back progress (`0..1`). Seeks the same track as the
+  /// open/close spring so commit and cancel are seamless.
   final ValueListenable<double>? backProgress;
 
   /// Optional live visibility progress (`0.0` = closed, `1.0` = fully open)
-  /// driven synchronously by the page's horizontal track so an underlying
-  /// primary page can apply parallax displacement (e.g. `0.5x`) with zero
-  /// widget rebuilds.
+  /// driven synchronously so underlying primary pages can apply parallax with
+  /// zero widget rebuilds.
   final ValueNotifier<double>? progressNotifier;
 
   /// Optional visibility progress (`0..1`) of a higher-level [VlPushPage]
@@ -72,12 +158,21 @@ class VlPushPage extends StatefulWidget {
   State<VlPushPage> createState() => _VlPushPageState();
 }
 
-class _VlPushPageState extends State<VlPushPage>
-    with SingleTickerProviderStateMixin {
+class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
   final ValueNotifier<double> _x = ValueNotifier<double>(1000.0);
+  final ValueNotifier<double> _visibility = ValueNotifier<double>(0.0);
   final VlExpandableHeaderController _headerCtrl =
       VlExpandableHeaderController();
+  final VlFocusMemory _focusMemory = VlFocusMemory();
+  final FocusScopeNode _pageFocusScope = FocusScopeNode(
+    debugLabel: 'VlPushPageScope',
+  );
+  final GlobalKey _hostKey = GlobalKey();
+  final GlobalKey _pageBodyKey = GlobalKey();
+  final GlobalKey _targetTitleKey = GlobalKey();
+
   late final Ticker _ticker;
+  late final AnimationController _reducedFadeCtrl;
   VlSheetSpring? _spring;
   double _now = 0.0;
   double _start = 0.0;
@@ -97,6 +192,11 @@ class _VlPushPageState extends State<VlPushPage>
   late String _cachedTitle;
   late Widget _cachedChild;
   Widget? _cachedTrailing;
+  Rect? _cachedSourceRect;
+  VlSharedTitleSource? _cachedSharedTitle;
+
+  Rect? _measuredTargetTitleRect;
+  bool _titleMeasureScheduled = false;
 
   @override
   void initState() {
@@ -104,10 +204,29 @@ class _VlPushPageState extends State<VlPushPage>
     _cachedTitle = widget.title;
     _cachedChild = widget.child;
     _cachedTrailing = widget.trailing;
+    _cachedSourceRect = widget.sourceRect;
+    _cachedSharedTitle = widget.sharedTitle;
     _mountedPage = widget.open;
     _ticker = createTicker(_onTick);
+    _reducedFadeCtrl =
+        AnimationController(
+            vsync: this,
+            duration: VlMotion.reducedFade,
+            value: widget.open ? 1.0 : 0.0,
+          )
+          ..addListener(_syncProgress)
+          ..addStatusListener((status) {
+            if (status == AnimationStatus.dismissed &&
+                _closing &&
+                !widget.open) {
+              _onSettled();
+            }
+          });
     _x.addListener(_syncProgress);
     widget.backProgress?.addListener(_onBackProgress);
+    if (widget.open) {
+      _scheduleTitleMeasure();
+    }
   }
 
   void _writeProgress(ValueNotifier<double>? notifier, double value) {
@@ -127,10 +246,43 @@ class _VlPushPageState extends State<VlPushPage>
   }
 
   void _syncProgress() {
+    final reduced = mounted && VlMotion.reducedOf(context);
     final next = (!_mountedPage && !widget.open) || _lastW <= 0
         ? 0.0
+        : reduced
+        ? _reducedFadeCtrl.value.clamp(0.0, 1.0)
         : (1.0 - (_x.value / _lastW).clamp(0.0, 1.0));
-    _writeProgress(widget.progressNotifier, next);
+    _writeProgress(_visibility, next);
+    // Container-expand pages sit over the host rather than pushing horizontally,
+    // so only slide-push pages report horizontal parallax to the base layer.
+    final parallaxOut = _cachedSourceRect != null ? 0.0 : next;
+    _writeProgress(widget.progressNotifier, parallaxOut);
+  }
+
+  void _scheduleTitleMeasure() {
+    if (_titleMeasureScheduled) return;
+    _titleMeasureScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _titleMeasureScheduled = false;
+      if (!mounted) return;
+      final bodyBox =
+          _pageBodyKey.currentContext?.findRenderObject() as RenderBox?;
+      final titleBox =
+          _targetTitleKey.currentContext?.findRenderObject() as RenderBox?;
+      if (bodyBox == null ||
+          !bodyBox.hasSize ||
+          titleBox == null ||
+          !titleBox.hasSize) {
+        return;
+      }
+      final rect = MatrixUtils.transformRect(
+        titleBox.getTransformTo(bodyBox),
+        Offset.zero & titleBox.size,
+      );
+      if (_measuredTargetTitleRect != rect) {
+        setState(() => _measuredTargetTitleRect = rect);
+      }
+    });
   }
 
   void _onBackProgress() {
@@ -138,6 +290,10 @@ class _VlPushPageState extends State<VlPushPage>
     if (!widget.open || _closing) {
       _backDriving = false;
       _backBaseX = null;
+      return;
+    }
+    if (mounted && VlMotion.reducedOf(context)) {
+      _reducedFadeCtrl.value = (1.0 - progress).clamp(0.0, 1.0);
       return;
     }
     if (progress <= 0.0001) {
@@ -180,6 +336,16 @@ class _VlPushPageState extends State<VlPushPage>
     required bool closing,
   }) {
     _closing = closing;
+    if (mounted && VlMotion.reducedOf(context)) {
+      _stopSpring();
+      _x.value = targetX;
+      if (closing) {
+        _reducedFadeCtrl.reverse();
+      } else {
+        _reducedFadeCtrl.forward();
+      }
+      return;
+    }
     final fromX = _x.value;
     final currentVel = (_spring != null && _ticker.isActive)
         ? _spring!.dx(_now - _start)
@@ -219,9 +385,14 @@ class _VlPushPageState extends State<VlPushPage>
     if (_closing && !widget.open) {
       _closing = false;
       _hasXInit = false;
+      _measuredTargetTitleRect = null;
+      _writeProgress(_visibility, 0.0);
       _writeProgress(widget.progressNotifier, 0.0);
       if (mounted) {
         setState(() => _mountedPage = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !widget.open) _focusMemory.restore();
+        });
       }
       widget.onClosed?.call();
     }
@@ -263,15 +434,28 @@ class _VlPushPageState extends State<VlPushPage>
       _cachedTitle = widget.title;
       _cachedChild = widget.child;
       _cachedTrailing = widget.trailing;
+      _cachedSourceRect = widget.sourceRect;
+      _cachedSharedTitle = widget.sharedTitle;
       if (!oldWidget.open) {
         final wasHidden = !_mountedPage;
         _mountedPage = true;
         _hasXInit = true;
+        _measuredTargetTitleRect = null;
         _headerCtrl.reset();
+        _focusMemory.capture();
         if (wasHidden) {
           _x.value = _lastW;
+          _reducedFadeCtrl.value = 0.0;
         }
+        _scheduleTitleMeasure();
         _settleX(0.0, closing: false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && widget.open && !_pageFocusScope.hasFocus) {
+            _pageFocusScope.requestFocus();
+          }
+        });
+      } else if (oldWidget.title != widget.title) {
+        _scheduleTitleMeasure();
       }
     } else if (oldWidget.open && !widget.open) {
       _dragging = false;
@@ -291,9 +475,33 @@ class _VlPushPageState extends State<VlPushPage>
     widget.backProgress?.removeListener(_onBackProgress);
     _x.removeListener(_syncProgress);
     _ticker.dispose();
+    _reducedFadeCtrl.dispose();
     _headerCtrl.dispose();
     _x.dispose();
+    _visibility.dispose();
+    _pageFocusScope.dispose();
     super.dispose();
+  }
+
+  Rect? _localRectOfGlobal(Rect? globalRect, Size hostSize) {
+    if (globalRect == null) return null;
+    final hostBox = _hostKey.currentContext?.findRenderObject() as RenderBox?;
+    final topLeft = (hostBox != null && hostBox.hasSize)
+        ? hostBox.globalToLocal(globalRect.topLeft)
+        : globalRect.topLeft;
+    final clampedL = topLeft.dx
+        .clamp(0.0, math.max(0.0, hostSize.width - 16.0))
+        .toDouble();
+    final clampedT = topLeft.dy
+        .clamp(0.0, math.max(0.0, hostSize.height - 16.0))
+        .toDouble();
+    final clampedW = globalRect.width
+        .clamp(24.0, math.max(24.0, hostSize.width))
+        .toDouble();
+    final clampedH = globalRect.height
+        .clamp(20.0, math.max(20.0, hostSize.height))
+        .toDouble();
+    return Rect.fromLTWH(clampedL, clampedT, clampedW, clampedH);
   }
 
   @override
@@ -305,6 +513,7 @@ class _VlPushPageState extends State<VlPushPage>
     final t = context.vl;
     final scale = context.vlScale;
     final media = MediaQuery.of(context);
+    final reduced = VlMotion.reducedOf(context);
     final isAndroid = Theme.of(context).platform == TargetPlatform.android;
     final enableEdgeSwipe =
         widget.open && !_closing && (!isAndroid || widget.backProgress == null);
@@ -314,17 +523,66 @@ class _VlPushPageState extends State<VlPushPage>
     final btnSize = scale.rowHeight;
     final collapsedBarH = scale.rowHeight + scale.panePad * 2 + safeTop;
     final cornerR = widget.cornerRadius.clamp(0.0, 200.0);
+    final backLabel = _cachedSharedTitle?.backLabel;
+
+    final Widget leadingWidget = (backLabel != null && backLabel.isNotEmpty)
+        ? GestureDetector(
+            key: const ValueKey('vl-push-page-back-btn'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              _dismissKeyboard();
+              widget.onClose();
+            },
+            child: Container(
+              height: btnSize,
+              padding: const EdgeInsets.only(left: 4, right: 8),
+              decoration: BoxDecoration(color: t.bgActivity),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  VlIcon('chevron-left', size: 17.0, color: t.textPrimary),
+                  const SizedBox(width: 2),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 68),
+                    child: Text(
+                      backLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: t.textSecondary,
+                        fontSize: scale.fontSm,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        : VlTitleToggleButton(
+            key: const ValueKey('vl-push-page-back-btn'),
+            icon: 'chevron-left',
+            size: btnSize,
+            iconSize: 18.0,
+            onTap: () {
+              _dismissKeyboard();
+              widget.onClose();
+            },
+          );
 
     return Positioned.fill(
+      key: _hostKey,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final w = math.max(1.0, constraints.maxWidth);
+          final h = math.max(1.0, constraints.maxHeight);
           _lastW = w;
 
           if (!_hasXInit) {
             _hasXInit = true;
             if (widget.open) {
-              _x.value = w;
+              _x.value = reduced ? 0.0 : w;
+              _reducedFadeCtrl.value = 0.0;
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted && widget.open && !_dragging && !_backDriving) {
                   _settleX(0.0, closing: false);
@@ -332,6 +590,7 @@ class _VlPushPageState extends State<VlPushPage>
               });
             } else {
               _x.value = w;
+              _reducedFadeCtrl.value = 0.0;
             }
           } else if (widget.open &&
               !_closing &&
@@ -342,205 +601,396 @@ class _VlPushPageState extends State<VlPushPage>
             _x.value = 0.0;
           }
 
-          final pageBody = RepaintBoundary(
-            child: ColoredBox(
-              color: t.bgBase,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Positioned.fill(
-                    top: 0,
-                    child: VlExpandableHeaderTopInset(
-                      topClearance: collapsedBarH,
-                      child: ClipRect(
-                        child: VlExpandableHeaderBodyShift(
-                          controller: _headerCtrl,
-                          child: VlExpandableHeaderScrollObserver(
-                            controller: _headerCtrl,
-                            child: Padding(
-                              padding: EdgeInsets.only(bottom: imeBottom),
-                              child: MediaQuery.removeViewInsets(
-                                context: context,
-                                removeBottom: true,
-                                child: _cachedChild,
+          final localSourceRect = _localRectOfGlobal(
+            _cachedSourceRect,
+            Size(w, h),
+          );
+          final localSharedTitleRect = _cachedSharedTitle != null
+              ? _localRectOfGlobal(_cachedSharedTitle!.rect, Size(w, h))
+              : null;
+          final fallbackTargetTitleRect = Rect.fromLTWH(
+            scale.panePad + media.padding.left + btnSize + 12.0,
+            safeTop + (scale.rowHeight + scale.panePad * 2 - scale.fontLg * 1.25) / 2,
+            math.max(80.0, w - btnSize - scale.panePad * 2 - 24.0),
+            scale.fontLg * 1.35,
+          );
+          final targetTitleRect =
+              _measuredTargetTitleRect ?? fallbackTargetTitleRect;
+
+          final listenables = <Listenable>[
+            _x,
+            _reducedFadeCtrl,
+            if (widget.parallaxProgress != null) widget.parallaxProgress!,
+          ];
+
+          return VlPushPageTransitionProgress(
+            progress: _visibility,
+            child: FocusScope(
+              node: _pageFocusScope,
+              child: AnimatedBuilder(
+                animation: Listenable.merge(listenables),
+                builder: (context, _) {
+                  final curX = reduced ? 0.0 : _x.value.clamp(0.0, w);
+                  final visibility = reduced
+                      ? _reducedFadeCtrl.value.clamp(0.0, 1.0)
+                      : (1.0 - curX / w).clamp(0.0, 1.0);
+                  final nextP = reduced
+                      ? 0.0
+                      : (widget.parallaxProgress?.value.clamp(0.0, 1.0) ?? 0.0);
+                  final parallaxOffset = -w * 0.5 * nextP;
+                  final isFlyingTitle =
+                      !reduced &&
+                      localSharedTitleRect != null &&
+                      visibility > 0.005 &&
+                      visibility < 0.992;
+
+                  final pageBody = RepaintBoundary(
+                    key: _pageBodyKey,
+                    child: ColoredBox(
+                      color: t.bgBase,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Positioned.fill(
+                            top: 0,
+                            child: VlExpandableHeaderTopInset(
+                              topClearance: collapsedBarH,
+                              child: ClipRect(
+                                child: VlExpandableHeaderBodyShift(
+                                  controller: _headerCtrl,
+                                  child: VlExpandableHeaderScrollObserver(
+                                    controller: _headerCtrl,
+                                    child: Padding(
+                                      padding: EdgeInsets.only(
+                                        bottom: imeBottom,
+                                      ),
+                                      child: MediaQuery.removeViewInsets(
+                                        context: context,
+                                        removeBottom: true,
+                                        child: _cachedChild,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            child: VlCollapsibleMobileBar(
+                              title: _cachedTitle,
+                              titleKey: _targetTitleKey,
+                              titleOpacity: isFlyingTitle ? 0.0 : 1.0,
+                              controller: _headerCtrl,
+                              safeTop: safeTop,
+                              leading: leadingWidget,
+                              trailing: _cachedTrailing,
+                            ),
+                          ),
+                          if (imeBottom <= 0.0)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              height: safeBottom + 20.0 + 14.0 * 3.4,
+                              child: VlBlurredEdgeScrim(
+                                color: t.bgBase,
+                                origin: VlEdgeScrimOrigin.bottom,
+                                solidExtent: safeBottom + 20.0,
+                                blurSigma: 14.0,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+
+                  final edgeSwipeOverlay = enableEdgeSwipe
+                      ? Positioned(
+                          top: 0,
+                          bottom: 0,
+                          left: 0,
+                          width: 28,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onHorizontalDragStart: (d) {
+                              if (_backDriving) return;
+                              _stopSpring();
+                              _dragging = true;
+                              _dragStartGlobalX = d.globalPosition.dx;
+                              _dragStartX = _x.value;
+                            },
+                            onHorizontalDragUpdate: (d) {
+                              if (!_dragging || _backDriving) return;
+                              final dx =
+                                  d.globalPosition.dx - _dragStartGlobalX;
+                              _x.value = (_dragStartX + dx).clamp(0.0, w);
+                            },
+                            onHorizontalDragEnd: (d) {
+                              if (!_dragging) return;
+                              _dragging = false;
+                              if (_backDriving) return;
+                              final vx = d.primaryVelocity ?? 0.0;
+                              final projected =
+                                  _x.value + vx * vlSheetProjectionTime;
+                              if (projected > w * 0.36 || vx > 450.0) {
+                                _dismissKeyboard();
+                                _settleX(w, velocity: vx, closing: true);
+                                widget.onClose();
+                              } else {
+                                _settleX(0.0, velocity: vx, closing: false);
+                              }
+                            },
+                            onHorizontalDragCancel: () {
+                              if (!_dragging) return;
+                              _dragging = false;
+                              if (_backDriving) return;
+                              if (_x.value > w * 0.5) {
+                                _dismissKeyboard();
+                                _settleX(w, closing: true);
+                                widget.onClose();
+                              } else {
+                                _settleX(0.0, closing: false);
+                              }
+                            },
+                          ),
+                        )
+                      : null;
+
+                  // Reduced Motion: pure 150ms opacity fade with zero motion.
+                  if (reduced) {
+                    return Opacity(
+                      opacity: visibility,
+                      child: VlGestureIgnoreZone(child: pageBody),
+                    );
+                  }
+
+                  // Mode b/e: Container Continuity Expand from sourceRect.
+                  if (localSourceRect != null) {
+                    final sx = ui.lerpDouble(
+                      (localSourceRect.width / w).clamp(0.18, 1.0),
+                      1.0,
+                      visibility,
+                    )!;
+                    final sy = ui.lerpDouble(
+                      (localSourceRect.height / h).clamp(0.12, 1.0),
+                      1.0,
+                      visibility,
+                    )!;
+                    final tx =
+                        ui.lerpDouble(localSourceRect.left, 0.0, visibility)! +
+                        parallaxOffset;
+                    final ty = ui.lerpDouble(
+                      localSourceRect.top,
+                      0.0,
+                      visibility,
+                    )!;
+                    final curRadius = ui.lerpDouble(8.0, cornerR, visibility)!;
+                    final containerFade = const Interval(
+                      0.0,
+                      0.25,
+                      curve: Curves.easeOut,
+                    ).transform(visibility);
+
+                    Widget surface = pageBody;
+                    if (curRadius > 0.5) {
+                      surface = ClipRRect(
+                        borderRadius: BorderRadius.circular(curRadius),
+                        clipBehavior: Clip.antiAlias,
+                        child: surface,
+                      );
+                    }
+                    surface = DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: curRadius > 0.5
+                            ? BorderRadius.circular(curRadius)
+                            : null,
+                        boxShadow: visibility < 0.995
+                            ? [
+                                BoxShadow(
+                                  color: Colors.black.withValues(
+                                    alpha: 0.16 * visibility,
+                                  ),
+                                  blurRadius: 20,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: surface,
+                    );
+
+                    return ClipRect(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              ignoring: !widget.open || _closing,
+                              child: ColoredBox(
+                                color: Colors.black.withValues(
+                                  alpha: 0.24 * visibility,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Opacity(
+                            opacity: containerFade.clamp(0.0, 1.0),
+                            child: Transform.translate(
+                              offset: Offset(tx, ty),
+                              child: Transform(
+                                alignment: Alignment.topLeft,
+                                transform: Matrix4.diagonal3Values(sx, sy, 1.0),
+                                child: VlGestureIgnoreZone(
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [surface, ?edgeSwipeOverlay],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (isFlyingTitle)
+                            _buildFlyingTitle(
+                              t: t,
+                              targetFontSize: scale.fontLg,
+                              src: _cachedSharedTitle!,
+                              localSrcRect: localSharedTitleRect,
+                              targetRect: targetTitleRect,
+                              visibility: visibility,
+                              parallaxOffset: parallaxOffset,
+                            ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  // Standard horizontal push slide (+ optional Mode a shared title).
+                  final isSliding = curX > 0.5;
+                  final hasRadius = cornerR > 0.5;
+
+                  Widget surface = pageBody;
+                  if (hasRadius) {
+                    surface = ClipRRect(
+                      borderRadius: BorderRadius.circular(cornerR),
+                      clipBehavior: Clip.antiAlias,
+                      child: surface,
+                    );
+                  }
+
+                  surface = DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: hasRadius
+                          ? BorderRadius.circular(cornerR)
+                          : null,
+                      boxShadow: isSliding
+                          ? [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: 0.12 * visibility,
+                                ),
+                                blurRadius: 16,
+                                offset: const Offset(-3, 0),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: surface,
+                  );
+
+                  return ClipRect(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            ignoring: !widget.open || _closing,
+                            child: ColoredBox(
+                              color: Colors.black.withValues(
+                                alpha: 0.14 * visibility,
                               ),
                             ),
                           ),
                         ),
-                      ),
+                        Transform.translate(
+                          offset: Offset(curX + parallaxOffset, 0),
+                          child: VlGestureIgnoreZone(
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [surface, ?edgeSwipeOverlay],
+                            ),
+                          ),
+                        ),
+                        if (isFlyingTitle)
+                          _buildFlyingTitle(
+                            t: t,
+                            targetFontSize: scale.fontLg,
+                            src: _cachedSharedTitle!,
+                            localSrcRect: localSharedTitleRect,
+                            targetRect: targetTitleRect,
+                            visibility: visibility,
+                            parallaxOffset: parallaxOffset,
+                          ),
+                      ],
                     ),
-                  ),
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: VlCollapsibleMobileBar(
-                      title: _cachedTitle,
-                      controller: _headerCtrl,
-                      safeTop: safeTop,
-                      leading: VlTitleToggleButton(
-                        key: const ValueKey('vl-push-page-back-btn'),
-                        icon: 'chevron-left',
-                        size: btnSize,
-                        iconSize: 18.0,
-                        onTap: () {
-                          _dismissKeyboard();
-                          widget.onClose();
-                        },
-                      ),
-                      trailing: _cachedTrailing,
-                    ),
-                  ),
-                  if (imeBottom <= 0.0)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      height: safeBottom + 20.0 + 14.0 * 3.4,
-                      child: VlBlurredEdgeScrim(
-                        color: t.bgBase,
-                        origin: VlEdgeScrimOrigin.bottom,
-                        solidExtent: safeBottom + 20.0,
-                        blurSigma: 14.0,
-                      ),
-                    ),
-                ],
+                  );
+                },
               ),
             ),
           );
-
-          final animation = widget.parallaxProgress == null
-              ? _x
-              : Listenable.merge([_x, widget.parallaxProgress!]);
-
-          return AnimatedBuilder(
-            animation: animation,
-            builder: (context, child) {
-              final curX = _x.value.clamp(0.0, w);
-              final visibility = (1.0 - curX / w).clamp(0.0, 1.0);
-              final nextP =
-                  widget.parallaxProgress?.value.clamp(0.0, 1.0) ?? 0.0;
-              final parallaxOffset = -w * 0.5 * nextP;
-              final isSliding = curX > 0.5;
-              final hasRadius = cornerR > 0.5;
-
-              Widget surface = child!;
-              if (hasRadius) {
-                surface = ClipRRect(
-                  borderRadius: BorderRadius.circular(cornerR),
-                  clipBehavior: Clip.antiAlias,
-                  child: surface,
-                );
-              }
-
-              // Always keep DecoratedBox in the tree so toggling isSliding
-              // never unmounts/remounts the page subtree mid-animation.
-              surface = DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: hasRadius
-                      ? BorderRadius.circular(cornerR)
-                      : null,
-                  boxShadow: isSliding
-                      ? [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: 0.12 * visibility,
-                            ),
-                            blurRadius: 16,
-                            offset: const Offset(-3, 0),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: surface,
-              );
-
-              return ClipRect(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        ignoring: !widget.open || _closing,
-                        child: ColoredBox(
-                          color: Colors.black.withValues(
-                            alpha: 0.14 * visibility,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Transform.translate(
-                      offset: Offset(curX + parallaxOffset, 0),
-                      child: VlGestureIgnoreZone(
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            surface,
-                            if (enableEdgeSwipe)
-                              Positioned(
-                                top: 0,
-                                bottom: 0,
-                                left: 0,
-                                width: 28,
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.translucent,
-                                  onHorizontalDragStart: (d) {
-                                    if (_backDriving) return;
-                                    _stopSpring();
-                                    _dragging = true;
-                                    _dragStartGlobalX = d.globalPosition.dx;
-                                    _dragStartX = _x.value;
-                                  },
-                                  onHorizontalDragUpdate: (d) {
-                                    if (!_dragging || _backDriving) return;
-                                    final dx =
-                                        d.globalPosition.dx - _dragStartGlobalX;
-                                    _x.value = (_dragStartX + dx).clamp(0.0, w);
-                                  },
-                                  onHorizontalDragEnd: (d) {
-                                    if (!_dragging) return;
-                                    _dragging = false;
-                                    if (_backDriving) return;
-                                    final vx = d.primaryVelocity ?? 0.0;
-                                    final projected =
-                                        _x.value + vx * vlSheetProjectionTime;
-                                    if (projected > w * 0.36 || vx > 450.0) {
-                                      _dismissKeyboard();
-                                      _settleX(w, velocity: vx, closing: true);
-                                      widget.onClose();
-                                    } else {
-                                      _settleX(
-                                        0.0,
-                                        velocity: vx,
-                                        closing: false,
-                                      );
-                                    }
-                                  },
-                                  onHorizontalDragCancel: () {
-                                    if (!_dragging) return;
-                                    _dragging = false;
-                                    if (_backDriving) return;
-                                    if (_x.value > w * 0.5) {
-                                      _dismissKeyboard();
-                                      _settleX(w, closing: true);
-                                      widget.onClose();
-                                    } else {
-                                      _settleX(0.0, closing: false);
-                                    }
-                                  },
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-            child: pageBody,
-          );
         },
+      ),
+    );
+  }
+
+  Widget _buildFlyingTitle({
+    required VlThemeTokens t,
+    required double targetFontSize,
+    required VlSharedTitleSource src,
+    required Rect localSrcRect,
+    required Rect targetRect,
+    required double visibility,
+    required double parallaxOffset,
+  }) {
+    final srcScale = (src.fontSize / math.max(1.0, targetFontSize)).clamp(
+      0.55,
+      1.6,
+    );
+    final curScale = ui.lerpDouble(srcScale, 1.0, visibility)!;
+    final curLeft =
+        ui.lerpDouble(localSrcRect.left, targetRect.left, visibility)! +
+        parallaxOffset;
+    final curTop = ui.lerpDouble(localSrcRect.top, targetRect.top, visibility)!;
+    final color =
+        Color.lerp(src.color ?? t.textPrimary, t.textPrimary, visibility) ??
+        t.textPrimary;
+
+    return Positioned(
+      left: curLeft,
+      top: curTop,
+      child: IgnorePointer(
+        child: Transform.scale(
+          scale: curScale,
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: math.max(100.0, targetRect.width),
+            ),
+            child: Text(
+              _cachedTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: targetFontSize,
+                fontWeight: FontWeight.w700,
+                decoration: TextDecoration.none,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
