@@ -1,6 +1,8 @@
+import 'dart:async' show Timer;
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -66,11 +68,18 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
     with TickerProviderStateMixin {
   static final SpringDescription _liftPressSpring =
       SpringDescription.withDurationAndBounce(
-        duration: const Duration(milliseconds: 260),
-        bounce: 0.22,
+        duration: const Duration(milliseconds: 250),
+        bounce: 0.14,
       );
 
   final GlobalKey _trackKey = GlobalKey();
+  final LayerLink _trackLayerLink = LayerLink();
+  final OverlayPortalController _overlayCtrl = OverlayPortalController();
+  final ValueNotifier<bool> _overlayActive = ValueNotifier<bool>(false);
+  bool _hasOverlay = false;
+  bool _overlaySyncScheduled = false;
+  Size _innerTrackSize = Size.zero;
+
   List<GlobalKey> _itemKeys = [];
   late final VlSpring _thumbX = VlSpring(this, 0.0, rest: 0.4);
   late final VlSpring _thumbW = VlSpring(this, 0.0, rest: 0.4);
@@ -85,6 +94,7 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
   ]);
 
   List<({double start, double width})> _cells = const [];
+  List<double> _rawItemWidths = const [];
   int? _hoverIdx;
   bool _hasMeasured = false;
   bool _measureScheduled = false;
@@ -107,8 +117,16 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
     _thumbX
       ..addListener(_onThumbMoved)
       ..addListener(_dropLift);
-    _lift.addListener(_dropLift);
+    _lift
+      ..addListener(_dropLift)
+      ..addListener(_syncOverlayPortal);
     _scheduleMeasure(enableAnim: false);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _hasOverlay = Overlay.maybeOf(context) != null;
   }
 
   @override
@@ -118,6 +136,7 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
       _syncKeys();
       _hasMeasured = false;
       _cells = const [];
+      _rawItemWidths = const [];
     }
     if (oldWidget.value != widget.value) {
       final idx = _activeIdx;
@@ -139,10 +158,56 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
     _thumbW.dispose();
     _lift
       ..removeListener(_dropLift)
+      ..removeListener(_syncOverlayPortal)
       ..dispose();
     _jelly.dispose();
     _displayIdx.dispose();
+    _overlayActive.dispose();
     super.dispose();
+  }
+
+  void _syncOverlayPortal() {
+    if (!mounted) return;
+    final reduced = VlMotion.reducedOf(context);
+    final wantOverlay =
+        _hasOverlay &&
+        _hasMeasured &&
+        !reduced &&
+        (_lift.value > 0.002 || _pointer != null);
+    if (wantOverlay) {
+      final trackBox = _trackKey.currentContext?.findRenderObject() as RenderBox?;
+      if (trackBox != null && trackBox.hasSize) {
+        _innerTrackSize = Size(
+          math.max(0.0, trackBox.size.width - 4.0),
+          math.max(0.0, trackBox.size.height - 4.0),
+        );
+      }
+      if (_innerTrackSize.width <= 0 || _innerTrackSize.height <= 0) {
+        return;
+      }
+    }
+    if (wantOverlay == _overlayCtrl.isShowing &&
+        wantOverlay == _overlayActive.value) {
+      return;
+    }
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks) {
+      if (_overlaySyncScheduled) return;
+      _overlaySyncScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _overlaySyncScheduled = false;
+        _syncOverlayPortal();
+      });
+      return;
+    }
+    if (wantOverlay) {
+      if (!_overlayCtrl.isShowing) _overlayCtrl.show();
+    } else {
+      if (_overlayCtrl.isShowing) _overlayCtrl.hide();
+    }
+    if (_overlayActive.value != wantOverlay) {
+      _overlayActive.value = wantOverlay;
+    }
   }
 
   void _syncKeys() {
@@ -191,7 +256,12 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
   void _collectCells() {
     final trackBox = _trackKey.currentContext?.findRenderObject() as RenderBox?;
     if (trackBox == null || !trackBox.hasSize) return;
+    _innerTrackSize = Size(
+      math.max(0.0, trackBox.size.width - 4.0),
+      math.max(0.0, trackBox.size.height - 4.0),
+    );
     final next = <({double start, double width})>[];
+    final nextRawWidths = <double>[];
     final trackH = widget.size == VlSegmentSize.sm
         ? 26.0
         : context.vlScale.rowHeight;
@@ -203,9 +273,11 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
       final width = math.max(box.size.width, minThumbW);
       final extra = width - box.size.width;
       next.add((start: origin.dx - 2.0 - extra / 2.0, width: width));
+      nextRawWidths.add(box.size.width);
     }
     if (next.length == widget.options.length) {
       _cells = next;
+      _rawItemWidths = nextRawWidths;
     }
   }
 
@@ -284,6 +356,7 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
     _lift.springTo(1.0, _liftPressSpring);
     _thumbX.springTo(_cells[idx].start, VlSprings.travel);
     _thumbW.springTo(_cells[idx].width, VlSprings.travel);
+    _syncOverlayPortal();
   }
 
   void _onPointerMove(PointerMoveEvent e) {
@@ -400,6 +473,7 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
       _dropping = true;
       _dropLift();
     }
+    _syncOverlayPortal();
 
     if (shouldCommit && widget.options.isNotEmpty) {
       final chosen = widget.options[finalIdx].value;
@@ -424,6 +498,210 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
       _thumbW.springTo(_cells[idx].width, VlSprings.travel);
     }
     _dropLift();
+    _syncOverlayPortal();
+  }
+
+  void _onScrollClaimed() {
+    if (_pointer == null || _dragging) return;
+    _pointer = null;
+    _pressedIndex = null;
+    _dragging = false;
+    _tracker = null;
+    _dropping = false;
+    final idx = math.max(0, _activeIdx);
+    _displayIdx.value = idx;
+    if (idx < _cells.length) {
+      _thumbX.springTo(_cells[idx].start, VlSprings.travel);
+      _thumbW.springTo(_cells[idx].width, VlSprings.travel);
+    }
+    _lift.springTo(0.0, VlSprings.lift, endsOnArrival: true);
+    _syncOverlayPortal();
+  }
+
+  Widget _buildSegmentLayers({
+    required VlThemeTokens t,
+    required VlScaleMetrics scale,
+    required double innerH,
+    required bool attachKeysAndFocus,
+  }) {
+    // Uniform aspect-preserving swell clearly larger than the outer track frame
+    // without distorting the pill aspect ratio or overflowing narrow margins.
+    final double pillGrow = widget.size == VlSegmentSize.sm
+        ? 0.24
+        : (widget.fullWidth && widget.options.length <= 2 ? 0.16 : 0.22);
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        if (_hasMeasured)
+          AnimatedBuilder(
+            animation: _thumbMotion,
+            builder: (context, _) {
+              final reduced = VlMotion.reducedOf(context);
+              final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.2);
+              final jelly = reduced ? 0.0 : _jelly.value;
+              final effectiveJelly = jelly * (1.0 - lift.clamp(0.0, 1.0));
+              final uniform = 1.0 + pillGrow * lift;
+              final sx = (uniform * (1.0 + effectiveJelly)).clamp(0.86, 1.34);
+              final sy = (uniform * (1.0 - effectiveJelly * 1.25)).clamp(
+                0.86,
+                1.34,
+              );
+              final pillColor = vlPressBrighten(
+                t.primary.base,
+                tokens: t,
+                amount: lift.clamp(0.0, 1.0),
+              );
+              return Positioned(
+                left: _thumbX.value,
+                top: 0,
+                bottom: 0,
+                width: math.max(0.0, _thumbW.value),
+                child: IgnorePointer(
+                  child: Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.diagonal3Values(sx, sy, 1.0),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: pillColor,
+                        borderRadius: BorderRadius.circular(innerH / 2),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        Row(
+          mainAxisSize: widget.fullWidth ? MainAxisSize.max : MainAxisSize.min,
+          children: [
+            for (var i = 0; i < widget.options.length; i++) ...[
+              if (i > 0) const SizedBox(width: 2),
+              () {
+                Widget buildLabelCell(bool focused) {
+                  return AnimatedBuilder(
+                    animation: Listenable.merge([
+                      _thumbX,
+                      _thumbW,
+                      _displayIdx,
+                    ]),
+                    builder: (context, _) {
+                      final isHovered = _hoverIdx == i;
+                      final idleFg = isHovered
+                          ? t.textPrimary
+                          : t.textSecondary;
+                      final double colorT;
+                      if (_hasMeasured && i < _cells.length) {
+                        final cell = _cells[i];
+                        final pillL = _thumbX.value;
+                        final pillR = pillL + _thumbW.value;
+                        final cellL = cell.start;
+                        final cellR = cellL + cell.width;
+                        final overlap =
+                            (math.min(pillR, cellR) - math.max(pillL, cellL))
+                                .clamp(0.0, cell.width) /
+                            math.max(1.0, cell.width);
+                        colorT = Curves.easeInOut.transform(
+                          ((overlap - 0.15) / 0.70).clamp(0.0, 1.0),
+                        );
+                      } else {
+                        colorT = i == _displayIdx.value ? 1.0 : 0.0;
+                      }
+                      final fg =
+                          Color.lerp(idleFg, t.primary.ink, colorT) ?? idleFg;
+                      final isActive = i == _displayIdx.value;
+                      return Container(
+                        key: attachKeysAndFocus ? _itemKeys[i] : null,
+                        height: innerH,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: widget.fullWidth
+                              ? (widget.compactLabels ? 1 : 3)
+                              : (widget.size == VlSegmentSize.sm ? 9 : 12),
+                        ),
+                        foregroundDecoration: focused
+                            ? BoxDecoration(
+                                border: Border.all(
+                                  color: t.primary.ink,
+                                  width: 2,
+                                ),
+                                borderRadius: BorderRadius.circular(innerH / 2),
+                              )
+                            : null,
+                        decoration: (!_hasMeasured && isActive)
+                            ? BoxDecoration(
+                                color: t.primary.base,
+                                borderRadius: BorderRadius.circular(innerH / 2),
+                              )
+                            : null,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (widget.options[i].icon != null) ...[
+                              VlIcon(
+                                widget.options[i].icon!,
+                                size: widget.size == VlSegmentSize.sm ? 11 : 12,
+                                color: fg,
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            Flexible(
+                              child: Text(
+                                widget.options[i].label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: fg,
+                                  fontSize: widget.compactLabels
+                                      ? scale.fontXs - 1
+                                      : widget.size == VlSegmentSize.sm
+                                      ? scale.fontXs
+                                      : scale.fontSm,
+                                  fontWeight: FontWeight.w600,
+                                  decoration: TextDecoration.none,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                }
+
+                final Widget child = attachKeysAndFocus
+                    ? VlFocusable(
+                        onActivate: () {
+                          if (widget.options[i].value != widget.value) {
+                            widget.onChanged(widget.options[i].value);
+                          }
+                        },
+                        builder: (context, focused) => MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          onEnter: (_) => setState(() => _hoverIdx = i),
+                          onExit: (_) {
+                            if (_hoverIdx == i) {
+                              setState(() => _hoverIdx = null);
+                            }
+                          },
+                          child: buildLabelCell(focused),
+                        ),
+                      )
+                    : buildLabelCell(false);
+                if (!attachKeysAndFocus &&
+                    !widget.fullWidth &&
+                    i < _rawItemWidths.length) {
+                  return SizedBox(width: _rawItemWidths[i], child: child);
+                }
+                return widget.fullWidth
+                    ? Expanded(child: child)
+                    : Flexible(fit: FlexFit.loose, child: child);
+              }(),
+            ],
+          ],
+        ),
+      ],
+    );
   }
 
   @override
@@ -475,6 +753,53 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
       VlSegmentSurface.base => t.bgBase,
     };
 
+    final inlineLayers = _buildSegmentLayers(
+      t: t,
+      scale: scale,
+      innerH: innerH,
+      attachKeysAndFocus: true,
+    );
+
+    final Widget trackContent = _hasOverlay
+        ? OverlayPortal(
+            controller: _overlayCtrl,
+            overlayChildBuilder: (_) => Positioned.fill(
+              child: ExcludeSemantics(
+                child: IgnorePointer(
+                  child: CompositedTransformFollower(
+                    link: _trackLayerLink,
+                    showWhenUnlinked: false,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: _innerTrackSize.width,
+                        height: _innerTrackSize.height,
+                        child: _buildSegmentLayers(
+                          t: t,
+                          scale: scale,
+                          innerH: innerH,
+                          attachKeysAndFocus: false,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            child: CompositedTransformTarget(
+              link: _trackLayerLink,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _overlayActive,
+                child: inlineLayers,
+                builder: (context, liftedToOverlay, child) => Opacity(
+                  opacity: liftedToOverlay ? 0.0 : 1.0,
+                  child: child,
+                ),
+              ),
+            ),
+          )
+        : inlineLayers;
+
     return VlGestureIgnoreZone(
       child: NotificationListener<SizeChangedLayoutNotification>(
         onNotification: (_) {
@@ -483,216 +808,38 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
         },
         child: SizeChangedLayoutNotifier(
           child: RepaintBoundary(
-            child: Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: _onPointerDown,
-              onPointerMove: _onPointerMove,
-              onPointerUp: _onPointerUp,
-              onPointerCancel: _onPointerCancel,
-              child: Container(
-                key: _trackKey,
-                height: h,
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(h / 2),
-                ),
-                clipBehavior: Clip.none,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    if (_hasMeasured)
-                      AnimatedBuilder(
-                        animation: _thumbMotion,
-                        builder: (context, _) {
-                          final reduced = VlMotion.reducedOf(context);
-                          final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.25);
-                          final jelly = reduced ? 0.0 : _jelly.value;
-                          final sx = (1.0 + 0.26 * lift) * (1.0 + jelly);
-                          final sy =
-                              ((1.0 + 0.42 * lift) * (1.0 - jelly * 1.35))
-                                  .clamp(0.84, 1.54);
-                          return Positioned(
-                            left: _thumbX.value,
-                            top: 0,
-                            bottom: 0,
-                            width: math.max(0.0, _thumbW.value),
-                            child: IgnorePointer(
-                              child: Transform(
-                                alignment: Alignment.center,
-                                transform: Matrix4.diagonal3Values(sx, sy, 1.0),
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: t.primary.base,
-                                    borderRadius: BorderRadius.circular(
-                                      innerH / 2,
-                                    ),
-                                    boxShadow: lift > 0.02
-                                        ? [
-                                            BoxShadow(
-                                              color: t.primary.base.withValues(
-                                                alpha: (0.26 * lift).clamp(
-                                                  0.0,
-                                                  0.32,
-                                                ),
-                                              ),
-                                              blurRadius: 12 * lift,
-                                              offset: Offset(0, 2.5 * lift),
-                                            ),
-                                          ]
-                                        : null,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
+            child: RawGestureDetector(
+              behavior: HitTestBehavior.translucent,
+              gestures: <Type, GestureRecognizerFactory>{
+                _VlSegmentDragRecognizer:
+                    GestureRecognizerFactoryWithHandlers<
+                      _VlSegmentDragRecognizer
+                    >(
+                      () => _VlSegmentDragRecognizer(
+                        debugOwner: this,
+                        onScrollClaimed: _onScrollClaimed,
                       ),
-                    Row(
-                      mainAxisSize: widget.fullWidth
-                          ? MainAxisSize.max
-                          : MainAxisSize.min,
-                      children: [
-                        for (var i = 0; i < widget.options.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 2),
-                          () {
-                            final child = VlFocusable(
-                              onActivate: () {
-                                if (widget.options[i].value != widget.value) {
-                                  widget.onChanged(widget.options[i].value);
-                                }
-                              },
-                              builder: (context, focused) => MouseRegion(
-                                cursor: SystemMouseCursors.click,
-                                onEnter: (_) => setState(() => _hoverIdx = i),
-                                onExit: (_) {
-                                  if (_hoverIdx == i) {
-                                    setState(() => _hoverIdx = null);
-                                  }
-                                },
-                                child: AnimatedBuilder(
-                                  animation: Listenable.merge([
-                                    _thumbX,
-                                    _thumbW,
-                                    _displayIdx,
-                                  ]),
-                                  builder: (context, _) {
-                                    final isHovered = _hoverIdx == i;
-                                    final idleFg = isHovered
-                                        ? t.textPrimary
-                                        : t.textSecondary;
-                                    final double colorT;
-                                    if (_hasMeasured && i < _cells.length) {
-                                      final cell = _cells[i];
-                                      final pillL = _thumbX.value;
-                                      final pillR = pillL + _thumbW.value;
-                                      final cellL = cell.start;
-                                      final cellR = cellL + cell.width;
-                                      final overlap =
-                                          (math.min(pillR, cellR) -
-                                                  math.max(pillL, cellL))
-                                              .clamp(0.0, cell.width) /
-                                          math.max(1.0, cell.width);
-                                      colorT = Curves.easeInOut.transform(
-                                        ((overlap - 0.15) / 0.70).clamp(
-                                          0.0,
-                                          1.0,
-                                        ),
-                                      );
-                                    } else {
-                                      colorT = i == _displayIdx.value
-                                          ? 1.0
-                                          : 0.0;
-                                    }
-                                    final fg =
-                                        Color.lerp(
-                                          idleFg,
-                                          t.primary.ink,
-                                          colorT,
-                                        ) ??
-                                        idleFg;
-                                    final isActive = i == _displayIdx.value;
-                                    return Container(
-                                      key: _itemKeys[i],
-                                      height: innerH,
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: widget.fullWidth
-                                            ? (widget.compactLabels ? 1 : 3)
-                                            : (widget.size == VlSegmentSize.sm
-                                                  ? 9
-                                                  : 12),
-                                      ),
-                                      foregroundDecoration: focused
-                                          ? BoxDecoration(
-                                              border: Border.all(
-                                                color: t.primary.ink,
-                                                width: 2,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                    innerH / 2,
-                                                  ),
-                                            )
-                                          : null,
-                                      decoration: (!_hasMeasured && isActive)
-                                          ? BoxDecoration(
-                                              color: t.primary.base,
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                    innerH / 2,
-                                                  ),
-                                            )
-                                          : null,
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          if (widget.options[i].icon !=
-                                              null) ...[
-                                            VlIcon(
-                                              widget.options[i].icon!,
-                                              size:
-                                                  widget.size ==
-                                                      VlSegmentSize.sm
-                                                  ? 11
-                                                  : 12,
-                                              color: fg,
-                                            ),
-                                            const SizedBox(width: 4),
-                                          ],
-                                          Flexible(
-                                            child: Text(
-                                              widget.options[i].label,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                color: fg,
-                                                fontSize: widget.compactLabels
-                                                    ? scale.fontXs - 1
-                                                    : widget.size ==
-                                                          VlSegmentSize.sm
-                                                    ? scale.fontXs
-                                                    : scale.fontSm,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            );
-                            return widget.fullWidth
-                                ? Expanded(child: child)
-                                : Flexible(fit: FlexFit.loose, child: child);
-                          }(),
-                        ],
-                      ],
+                      (instance) {
+                        instance.onScrollClaimed = _onScrollClaimed;
+                      },
                     ),
-                  ],
+              },
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: _onPointerDown,
+                onPointerMove: _onPointerMove,
+                onPointerUp: _onPointerUp,
+                onPointerCancel: _onPointerCancel,
+                child: Container(
+                  key: _trackKey,
+                  height: h,
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: BorderRadius.circular(h / 2),
+                  ),
+                  clipBehavior: Clip.none,
+                  child: trackContent,
                 ),
               ),
             ),
@@ -700,6 +847,143 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
         ),
       ),
     );
+  }
+}
+
+/// Claims the GestureArena for sliding segmented controls on horizontal touch
+/// drags, brief touch holds, or mouse drags so parent vertical scrollables do
+/// not cancel the sliding pill mid-drag.
+class _VlSegmentDragRecognizer extends OneSequenceGestureRecognizer {
+  _VlSegmentDragRecognizer({super.debugOwner, this.onScrollClaimed});
+
+  VoidCallback? onScrollClaimed;
+
+  static const Duration _touchHoldDuration = Duration(milliseconds: 120);
+
+  int? _pointer;
+  PointerDeviceKind _kind = PointerDeviceKind.touch;
+  Offset _initialGlobal = Offset.zero;
+  Offset _lastGlobal = Offset.zero;
+  bool _accepted = false;
+  bool _holdReady = false;
+  bool _selfRejected = false;
+  Timer? _holdTimer;
+
+  @override
+  String get debugDescription => 'vlSegmentDrag';
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) {
+    if (_pointer != null) return false;
+    if (event.kind == PointerDeviceKind.mouse &&
+        event.buttons != kPrimaryMouseButton) {
+      return false;
+    }
+    return super.isPointerAllowed(event);
+  }
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    _pointer = event.pointer;
+    _kind = event.kind;
+    _initialGlobal = event.position;
+    _lastGlobal = event.position;
+    _accepted = false;
+    _holdReady = false;
+    _selfRejected = false;
+    _cancelTimer();
+    if (_kind != PointerDeviceKind.mouse &&
+        _kind != PointerDeviceKind.trackpad) {
+      _holdTimer = Timer(_touchHoldDuration, _onHoldElapsed);
+    }
+  }
+
+  void _onHoldElapsed() {
+    _holdTimer = null;
+    if (_pointer == null || _accepted) return;
+    _holdReady = true;
+    if ((_lastGlobal - _initialGlobal).distance >= 4.0) {
+      _claim();
+    }
+  }
+
+  void _claim() {
+    if (_accepted || _pointer == null) return;
+    _accepted = true;
+    _cancelTimer();
+    resolve(GestureDisposition.accepted);
+  }
+
+  void _cancelTimer() {
+    _holdTimer?.cancel();
+    _holdTimer = null;
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event.pointer != _pointer) return;
+    if (event is PointerMoveEvent) {
+      _lastGlobal = event.position;
+      if (!_accepted) {
+        final delta = event.position - _initialGlobal;
+        if (_kind == PointerDeviceKind.mouse ||
+            _kind == PointerDeviceKind.trackpad) {
+          if (delta.distance >= kPrecisePointerHitSlop) {
+            _claim();
+          }
+        } else if ((_holdReady && delta.distance >= 4.0) ||
+            (delta.dx.abs() >= 6.0 && delta.dx.abs() >= delta.dy.abs())) {
+          _claim();
+        }
+      }
+    } else if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _cancelTimer();
+      if (!_accepted) {
+        _selfRejected = true;
+        resolve(GestureDisposition.rejected);
+      }
+      stopTrackingPointer(event.pointer);
+    }
+  }
+
+  @override
+  void acceptGesture(int pointer) {
+    super.acceptGesture(pointer);
+    if (pointer == _pointer) {
+      _accepted = true;
+      _cancelTimer();
+    }
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    super.rejectGesture(pointer);
+    if (pointer == _pointer) {
+      final wasSelf = _selfRejected;
+      _cancelTimer();
+      _accepted = false;
+      _holdReady = false;
+      _selfRejected = false;
+      stopTrackingPointer(pointer);
+      if (!wasSelf) {
+        onScrollClaimed?.call();
+      }
+    }
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _cancelTimer();
+    _pointer = null;
+    _accepted = false;
+    _holdReady = false;
+  }
+
+  @override
+  void dispose() {
+    _cancelTimer();
+    super.dispose();
   }
 }
 
@@ -733,10 +1017,15 @@ class _MorphGridOptionState<T> extends State<_MorphGridOption<T>> {
     final t = context.vl;
     final scale = context.vlScale;
 
-    final bg = widget.active ? t.primary.base : (_hover ? t.bgHover : t.bgChip);
+    final baseBg = widget.active
+        ? t.primary.base
+        : (_hover ? t.bgHover : t.bgChip);
+    final bg = _elasticPressing
+        ? vlPressBrighten(baseBg, tokens: t)
+        : baseBg;
     final fg = widget.active
         ? t.primary.ink
-        : (_hover ? t.textPrimary : t.textSecondary);
+        : ((_hover || _elasticPressing) ? t.textPrimary : t.textSecondary);
     final radius = (widget.active || _elasticPressing)
         ? widget.height / 2.0
         : 0.0;

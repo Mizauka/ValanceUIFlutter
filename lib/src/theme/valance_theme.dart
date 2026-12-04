@@ -602,6 +602,39 @@ extension VlBuildContextX on BuildContext {
   ViewportTier get vlTier => vlScale.tier;
 }
 
+/// Returns a tactile pressed-state brightened tint matching the dock and
+/// segmented-control press illumination across dark and light themes.
+///
+/// - Accent and dark neutral surfaces blend smoothly toward white.
+/// - Transparent surfaces resolve to an illuminated press fill so ghost,
+///   outline, and transparent icon buttons show unmistakable press feedback.
+/// - Already near-white light surfaces tint gently toward [tokens.primary.soft]
+///   so press state stays perceptible instead of clipping at `#FFFFFF`.
+Color vlPressBrighten(
+  Color color, {
+  required VlThemeTokens tokens,
+  double amount = 1.0,
+}) {
+  final t = amount.clamp(0.0, 1.0);
+  if (t <= 1e-4) return color;
+  if (color.a < 0.05) {
+    final base = tokens.isDark
+        ? Color.lerp(tokens.bgHover, Colors.white, 0.14)!
+        : Color.lerp(tokens.bgHover, tokens.primary.soft, 0.25)!;
+    return Color.lerp(color, base, t) ?? base;
+  }
+  final hsl = HSLColor.fromColor(color);
+  if (!tokens.isDark && hsl.lightness >= 0.94) {
+    final target = Color.lerp(color, tokens.primary.soft, 0.42)!;
+    return Color.lerp(color, target, t) ?? target;
+  }
+  final liftMix = tokens.isDark
+      ? (hsl.saturation >= 0.35 ? 0.18 : 0.14)
+      : (hsl.saturation >= 0.35 ? 0.20 : 0.38);
+  final brightened = Color.lerp(color, Colors.white, liftMix) ?? color;
+  return Color.lerp(color, brightened, t) ?? brightened;
+}
+
 /// Builds a strict flat-geometric Material 3 [ThemeData] conforming to Valance UI laws:
 /// zero shadows, zero medium radii (`BorderRadius.zero`), crisp 1px hairlines.
 ThemeData buildValanceMaterialTheme(VlThemeTokens tokens) {

@@ -312,9 +312,10 @@ class _VlTitleToggleButtonState extends State<VlTitleToggleButton> {
   Widget build(BuildContext context) {
     final t = context.vl;
     final activePress = _pressing || _elasticPressing;
-    final bg = widget.active
+    final baseBg = widget.active
         ? (widget.secondary ? t.secondary.base : t.primary.base)
-        : (_hover || activePress ? t.bgHover : t.bgChip);
+        : (_hover ? t.bgHover : t.bgChip);
+    final bg = activePress ? vlPressBrighten(baseBg, tokens: t) : baseBg;
     final fg = widget.active
         ? (widget.secondary ? t.secondary.ink : t.primary.ink)
         : (_hover || activePress ? t.textPrimary : t.textSecondary);
@@ -339,7 +340,9 @@ class _VlTitleToggleButtonState extends State<VlTitleToggleButton> {
           }
         },
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
+          duration: activePress
+              ? VlMotion.fast
+              : const Duration(milliseconds: 220),
           curve: VlMotion.decel,
           clipBehavior: Clip.antiAlias,
           width: widget.size,

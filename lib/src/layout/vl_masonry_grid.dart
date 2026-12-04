@@ -715,39 +715,29 @@ class VlDashboardEditBar<T> extends StatelessWidget {
                   ),
                 ),
                 for (final item in hiddenItems)
-                  MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: VlElasticPress(
-                      child: GestureDetector(
-                        key: addChipKeyBuilder?.call(item),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => onAddItem(item),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: t.secondary.soft,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              VlIcon('plus', size: 11, color: t.secondary.text),
-                              const SizedBox(width: 4),
-                              Text(
-                                itemTitle(item),
-                                style: TextStyle(
-                                  color: t.secondary.text,
-                                  fontSize: scale.fontXs,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
+                  _VlElasticChipButton(
+                    buttonKey: addChipKeyBuilder?.call(item),
+                    onTap: () => onAddItem(item),
+                    color: t.secondary.soft,
+                    borderRadius: BorderRadius.circular(14),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        VlIcon('plus', size: 11, color: t.secondary.text),
+                        const SizedBox(width: 4),
+                        Text(
+                          itemTitle(item),
+                          style: TextStyle(
+                            color: t.secondary.text,
+                            fontSize: scale.fontXs,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
               ],
@@ -857,35 +847,20 @@ class VlEditableDashboardTile<T extends Object> extends StatelessWidget {
           ),
           if (canResize) ...[
             const SizedBox(width: 4),
-            MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: VlElasticPress(
-                child: GestureDetector(
-                  key: spanButtonKey,
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onCycleSpan,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: t.bgSurface,
-                      border: Border.all(
-                        color: t.primary.base.withValues(alpha: 0.45),
-                      ),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      spanLabel,
-                      style: TextStyle(
-                        color: t.primary.text,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
+            _VlElasticChipButton(
+              buttonKey: spanButtonKey,
+              onTap: onCycleSpan,
+              color: t.bgSurface,
+              border: Border.all(color: t.primary.base.withValues(alpha: 0.45)),
+              borderRadius: BorderRadius.circular(10),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              child: Text(
+                spanLabel,
+                style: TextStyle(
+                  color: t.primary.text,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
@@ -996,6 +971,67 @@ class VlEditableDashboardTile<T extends Object> extends StatelessWidget {
           child: framed,
         );
       },
+    );
+  }
+}
+
+class _VlElasticChipButton extends StatefulWidget {
+  const _VlElasticChipButton({
+    this.buttonKey,
+    required this.onTap,
+    required this.color,
+    this.border,
+    required this.borderRadius,
+    required this.padding,
+    required this.child,
+  });
+
+  final Key? buttonKey;
+  final VoidCallback onTap;
+  final Color color;
+  final BoxBorder? border;
+  final BorderRadius borderRadius;
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+
+  @override
+  State<_VlElasticChipButton> createState() => _VlElasticChipButtonState();
+}
+
+class _VlElasticChipButtonState extends State<_VlElasticChipButton> {
+  bool _pressing = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.vl;
+    final bg = _pressing
+        ? vlPressBrighten(widget.color, tokens: t)
+        : widget.color;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: VlElasticPress(
+        onPressedChanged: (active) {
+          if (mounted && _pressing != active) {
+            setState(() => _pressing = active);
+          }
+        },
+        child: GestureDetector(
+          key: widget.buttonKey,
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: _pressing ? VlMotion.fast : VlMotion.normal,
+            curve: VlMotion.standard,
+            padding: widget.padding,
+            decoration: BoxDecoration(
+              color: bg,
+              border: widget.border,
+              borderRadius: widget.borderRadius,
+            ),
+            child: widget.child,
+          ),
+        ),
+      ),
     );
   }
 }

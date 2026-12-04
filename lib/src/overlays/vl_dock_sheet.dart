@@ -119,6 +119,7 @@ class _VlDockSheetState extends State<VlDockSheet>
     with TickerProviderStateMixin {
   final ValueNotifier<double> _height = ValueNotifier<double>(114.0);
   final ValueNotifier<bool> _handleHover = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _detentPressing = ValueNotifier<bool>(false);
   final ValueNotifier<VlDockNavMotion> _navMotion =
       ValueNotifier<VlDockNavMotion>((
         pressed: false,
@@ -245,6 +246,7 @@ class _VlDockSheetState extends State<VlDockSheet>
     _navScaleSpring.dispose();
     _height.dispose();
     _handleHover.dispose();
+    _detentPressing.dispose();
     _navMotion.dispose();
     _sheetFocusScope.dispose();
     super.dispose();
@@ -781,64 +783,91 @@ class _VlDockSheetState extends State<VlDockSheet>
                                           cursor: SystemMouseCursors.click,
                                           child: VlElasticPress(
                                             enabled: !_isDragging,
+                                            onPressedChanged: (active) {
+                                              if (_detentPressing.value !=
+                                                  active) {
+                                                _detentPressing.value = active;
+                                              }
+                                            },
                                             child: GestureDetector(
                                               behavior: HitTestBehavior.opaque,
                                               onTap: _cycleDetent,
-                                              child: AnimatedContainer(
-                                                key: const ValueKey(
-                                                  'vl-dock-detent-btn',
-                                                ),
-                                              duration: VlMotion.normal,
-                                              curve: VlMotion.decel,
-                                              height: 26,
-                                              width: 34,
-                                              decoration: ShapeDecoration(
-                                                color: isExpanded
-                                                    ? t.primary.base
-                                                    : t.bgElevated,
-                                                shape: const StadiumBorder(),
-                                              ),
-                                              alignment: Alignment.center,
-                                              child: AnimatedSwitcher(
-                                                duration: reduced
-                                                    ? VlMotion.reducedFade
-                                                    : VlMotion.normal,
-                                                switchInCurve:
-                                                    VlMotion.continuity,
-                                                switchOutCurve:
-                                                    VlMotion.continuity,
-                                                transitionBuilder:
-                                                    (child, anim) =>
-                                                        FadeTransition(
-                                                          opacity: anim,
-                                                          child: reduced
-                                                              ? child
-                                                              : ScaleTransition(
-                                                                  scale: Tween<double>(
-                                                                    begin: 0.84,
-                                                                    end: 1.0,
-                                                                  ).animate(
-                                                                    anim,
-                                                                  ),
-                                                                  child: child,
-                                                                ),
+                                              child: ValueListenableBuilder<bool>(
+                                                valueListenable: _detentPressing,
+                                                builder: (context, pressing, _) {
+                                                  final baseBg = isExpanded
+                                                      ? t.primary.base
+                                                      : t.bgElevated;
+                                                  final btnBg = pressing
+                                                      ? vlPressBrighten(
+                                                          baseBg,
+                                                          tokens: t,
+                                                        )
+                                                      : baseBg;
+                                                  return AnimatedContainer(
+                                                    key: const ValueKey(
+                                                      'vl-dock-detent-btn',
+                                                    ),
+                                                    duration: pressing
+                                                        ? VlMotion.fast
+                                                        : VlMotion.normal,
+                                                    curve: VlMotion.decel,
+                                                    height: 26,
+                                                    width: 34,
+                                                    decoration: ShapeDecoration(
+                                                      color: btnBg,
+                                                      shape:
+                                                          const StadiumBorder(),
+                                                    ),
+                                                    alignment: Alignment.center,
+                                                    child: AnimatedSwitcher(
+                                                      duration: reduced
+                                                          ? VlMotion.reducedFade
+                                                          : VlMotion.normal,
+                                                      switchInCurve:
+                                                          VlMotion.continuity,
+                                                      switchOutCurve:
+                                                          VlMotion.continuity,
+                                                      transitionBuilder:
+                                                          (child, anim) =>
+                                                              FadeTransition(
+                                                                opacity: anim,
+                                                                child: reduced
+                                                                    ? child
+                                                                    : ScaleTransition(
+                                                                        scale: Tween<double>(
+                                                                          begin:
+                                                                              0.84,
+                                                                          end:
+                                                                              1.0,
+                                                                        ).animate(
+                                                                          anim,
+                                                                        ),
+                                                                        child:
+                                                                            child,
+                                                                      ),
+                                                              ),
+                                                      child: VlIcon(
+                                                        key: ValueKey(
+                                                          widget.detent,
                                                         ),
-                                                child: VlIcon(
-                                                  key: ValueKey(widget.detent),
-                                                  widget.detent ==
-                                                          VlDockDetent.docked
-                                                      ? 'chevron-up'
-                                                      : (widget.detent ==
+                                                        widget.detent ==
                                                                 VlDockDetent
-                                                                    .half
-                                                            ? 'expand'
-                                                            : 'chevron-down'),
-                                                  size: 13,
-                                                  color: isExpanded
-                                                      ? t.primary.ink
-                                                      : t.textPrimary,
-                                                ),
-                                                ),
+                                                                    .docked
+                                                            ? 'chevron-up'
+                                                            : (widget.detent ==
+                                                                      VlDockDetent
+                                                                          .half
+                                                                  ? 'expand'
+                                                                  : 'chevron-down'),
+                                                        size: 13,
+                                                        color: isExpanded
+                                                            ? t.primary.ink
+                                                            : t.textPrimary,
+                                                      ),
+                                                    ),
+                                                  );
+                                                },
                                               ),
                                             ),
                                           ),

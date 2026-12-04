@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:valance_ui/valance_ui.dart';
@@ -636,7 +637,7 @@ void main() {
   );
 
   testWidgets(
-    'VlBottomDock & VlSegmentedControl boldly enlarge active pill past track frame when pressed/dragged, and morphGrid options support VlElasticPress',
+    'VlBottomDock & VlSegmentedControl scale uniformly past track frame with zero glow, lift into overlay, and morphGrid supports VlElasticPress',
     (tester) async {
       var dockTab = 'curve';
       var segVal = 'day';
@@ -693,11 +694,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. SegmentedControl sliding pill overflows boldly (sy > 1.25) when pressed.
+      // 1. SegmentedControl sliding pill swells uniformly (sx == sy, ~1.22x >
+      //    track frame, < 1.35x) with ZERO boxShadow glow.
       final segGesture = await tester.startGesture(
         tester.getCenter(find.text('D')),
       );
-      for (var i = 0; i < 10; i++) {
+      for (var i = 0; i < 14; i++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
       final segPills = tester
@@ -707,8 +709,26 @@ void main() {
               matching: find.byType(Transform),
             ),
           )
-          .where((tr) => tr.transform.storage[5] > 1.25);
+          .where((tr) => tr.transform.storage[5] > 1.16)
+          .toList();
       expect(segPills, isNotEmpty);
+      final segMat = segPills.first.transform.storage;
+      expect((segMat[0] - segMat[5]).abs(), lessThan(1e-3));
+      expect(segMat[5], lessThan(1.34));
+      final segShadows = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byKey(const ValueKey('test-sliding-seg')),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .where((db) {
+            final dec = db.decoration;
+            return dec is BoxDecoration &&
+                dec.boxShadow != null &&
+                dec.boxShadow!.isNotEmpty;
+          });
+      expect(segShadows, isEmpty);
       await segGesture.up();
       await tester.pumpAndSettle();
 
@@ -731,11 +751,12 @@ void main() {
       await gridGesture.up();
       await tester.pumpAndSettle();
 
-      // 3. VlBottomDock active pill overflows boldly (sy > 1.25) when pressed.
+      // 3. VlBottomDock active pill swells uniformly (sx == sy, ~1.27x > track
+      //    frame, < 1.36x) with ZERO boxShadow glow.
       final dockGesture = await tester.startGesture(
         tester.getCenter(find.text('Curve')),
       );
-      for (var i = 0; i < 10; i++) {
+      for (var i = 0; i < 14; i++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
       final dockPills = tester
@@ -745,10 +766,210 @@ void main() {
               matching: find.byType(Transform),
             ),
           )
-          .where((tr) => tr.transform.storage[5] > 1.25);
+          .where((tr) => tr.transform.storage[5] > 1.20)
+          .toList();
       expect(dockPills, isNotEmpty);
+      final dockMat = dockPills.first.transform.storage;
+      expect((dockMat[0] - dockMat[5]).abs(), lessThan(1e-3));
+      expect(dockMat[5], lessThan(1.36));
+      final dockShadows = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byKey(const ValueKey('test-bottom-dock')),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .where((db) {
+            final dec = db.decoration;
+            return dec is BoxDecoration &&
+                dec.boxShadow != null &&
+                dec.boxShadow!.isNotEmpty;
+          });
+      expect(dockShadows, isEmpty);
       await dockGesture.up();
       await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'VlElasticPress inside scrollable claims mouse & touch hold-drags without triggering scroll, while quick touch flicks still scroll and press brightens buttons',
+    (tester) async {
+      final scrollCtrl = ScrollController();
+      addTearDown(scrollCtrl.dispose);
+      var taps = 0;
+
+      final tokens = VlThemeTokens.resolve(
+        theme: VlResolvedTheme.dark,
+        accentScheme: VlAccentScheme.standard,
+        paletteId: 'valance',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildValanceMaterialTheme(tokens),
+          scrollBehavior: const VlScrollBehavior(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              controller: scrollCtrl,
+              child: Column(
+                children: [
+                  const SizedBox(height: 60),
+                  Center(
+                    child: VlButton(
+                      key: const ValueKey('scrollable-elastic-btn'),
+                      variant: VlButtonVariant.primary,
+                      onPressed: () => taps++,
+                      child: const Text('Hold Drag Me'),
+                    ),
+                  ),
+                  const SizedBox(height: 1600),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final btnFinder = find.byKey(const ValueKey('scrollable-elastic-btn'));
+
+      // 1. Mouse press + vertical drag must NOT scroll the list and must keep
+      //    elastic pull & press brightening active.
+      final btnCenter = tester.getCenter(btnFinder);
+      final mouseDrag = await tester.startGesture(
+        btnCenter,
+        kind: PointerDeviceKind.mouse,
+      );
+      for (var step = 1; step <= 8; step++) {
+        await mouseDrag.moveTo(btnCenter + Offset(0, -step * 12.0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(scrollCtrl.offset, closeTo(0.0, 0.5));
+      final mouseTransforms = tester
+          .widgetList<Transform>(
+            find.descendant(of: btnFinder, matching: find.byType(Transform)),
+          )
+          .where((tr) => tr.transform.storage[13] < -1.5);
+      expect(mouseTransforms, isNotEmpty);
+
+      // Verify pressed button background is brighter than resting primary.base.
+      final pressedBox = tester.widget<AnimatedContainer>(
+        find
+            .descendant(
+              of: btnFinder,
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      final pressedColor = (pressedBox.decoration! as BoxDecoration).color!;
+      expect(
+        HSLColor.fromColor(pressedColor).lightness,
+        greaterThan(HSLColor.fromColor(tokens.primary.base).lightness),
+      );
+
+      await mouseDrag.up();
+      await tester.pumpAndSettle();
+      expect(taps, 0);
+
+      // 2. Touch hold (>= 120ms) + vertical drag must NOT scroll the list.
+      final touchHold = await tester.startGesture(
+        tester.getCenter(btnFinder),
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      for (var step = 1; step <= 8; step++) {
+        await touchHold.moveTo(btnCenter + Offset(0, -step * 14.0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(scrollCtrl.offset, closeTo(0.0, 0.5));
+      final touchTransforms = tester
+          .widgetList<Transform>(
+            find.descendant(of: btnFinder, matching: find.byType(Transform)),
+          )
+          .where((tr) => tr.transform.storage[13] < -1.5);
+      expect(touchTransforms, isNotEmpty);
+      await touchHold.up();
+      await tester.pumpAndSettle();
+
+      // 3. Normal quick tap still fires onPressed.
+      await tester.tap(btnFinder);
+      await tester.pumpAndSettle();
+      expect(taps, 1);
+
+      // 4. Quick vertical touch swipe (< 120ms) still scrolls the list cleanly.
+      await tester.drag(btnFinder, const Offset(0, -160));
+      await tester.pumpAndSettle();
+      expect(scrollCtrl.offset, greaterThan(40.0));
+    },
+  );
+
+  testWidgets(
+    'VlActivityBar rail buttons support VlElasticPress drag and lift cleanly over adjacent panels',
+    (tester) async {
+      var activeId = 'history';
+      await tester.pumpWidget(
+        _wrap(
+          StatefulBuilder(
+            builder: (context, setState) => Row(
+              children: [
+                VlActivityBar(
+                  activeId: activeId,
+                  items: const [
+                    VlActivityItem(
+                      id: 'history',
+                      icon: 'clock',
+                      label: 'History',
+                    ),
+                    VlActivityItem(
+                      id: 'library',
+                      icon: 'flask',
+                      label: 'Library',
+                    ),
+                  ],
+                  onSelect: (it) => setState(() => activeId = it.id),
+                ),
+                const Expanded(child: SizedBox.expand()),
+              ],
+            ),
+          ),
+          platform: TargetPlatform.windows,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final railIcons = find.descendant(
+        of: find.byType(VlActivityBar),
+        matching: find.byType(VlIcon),
+      );
+      final firstCenter = tester.getCenter(railIcons.first);
+      final drag = await tester.startGesture(
+        firstCenter,
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(firstCenter + const Offset(48, 20));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      // Verify an elastic Transform is active in the activity bar overlay.
+      final activeTransforms = tester
+          .widgetList<Transform>(
+            find.descendant(
+              of: find.byType(VlActivityBar),
+              matching: find.byType(Transform),
+            ),
+          )
+          .where(
+            (tr) =>
+                tr.transform.storage[0] > 1.04 &&
+                tr.transform.storage[12] > 2.0,
+          );
+      expect(activeTransforms, isNotEmpty);
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      // Tapping inactive item still switches activeId cleanly.
+      await tester.tap(railIcons.last);
+      await tester.pumpAndSettle();
+      expect(activeId, 'library');
     },
   );
 }

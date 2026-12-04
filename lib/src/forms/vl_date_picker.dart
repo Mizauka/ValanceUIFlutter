@@ -229,6 +229,7 @@ class VlDateTimePicker extends StatefulWidget {
 class _VlDateTimePickerState extends State<VlDateTimePicker> {
   final GlobalKey _triggerKey = GlobalKey();
   bool _open = false;
+  bool _elasticPressing = false;
 
   String _formatDate(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -618,16 +619,27 @@ class _VlDateTimePickerState extends State<VlDateTimePicker> {
           ? _formatTime(widget.value)
           : '${widget.value.month}/${widget.value.day} ${_formatTime(widget.value)}';
 
+      final baseBg = _open ? t.primary.soft : t.bgChip;
+      final chipBg = _elasticPressing
+          ? vlPressBrighten(baseBg, tokens: t)
+          : baseBg;
       return MouseRegion(
         key: _triggerKey,
         cursor: SystemMouseCursors.click,
         child: VlElasticPress(
+          onPressedChanged: (active) {
+            if (mounted && _elasticPressing != active) {
+              setState(() => _elasticPressing = active);
+            }
+          },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _openDialog,
-            child: DecoratedBox(
+            child: AnimatedContainer(
+              duration: _elasticPressing ? VlMotion.fast : VlMotion.normal,
+              curve: VlMotion.standard,
               decoration: ShapeDecoration(
-                color: _open ? t.primary.soft : t.bgChip,
+                color: chipBg,
                 shape: const StadiumBorder(),
               ),
               child: Padding(

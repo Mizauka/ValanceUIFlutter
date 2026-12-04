@@ -104,63 +104,75 @@ class _VlButtonState extends State<VlButton> {
 
   ({Color bg, Color fg, Color? border}) _colors(VlThemeTokens t) {
     final hovered = !_isDisabled && _hovering;
+    final pressed = !_isDisabled && (_pressing || _elasticPressing);
     final active = widget.active;
 
+    ({Color bg, Color fg, Color? border}) base;
     switch (widget.variant) {
       case VlButtonVariant.primary:
-        return (
+        base = (
           bg: hovered ? t.primary.hover : t.primary.base,
           fg: t.primary.ink,
           border: null,
         );
       case VlButtonVariant.secondary:
         if (active || hovered) {
-          return (bg: t.secondary.base, fg: t.secondary.ink, border: null);
+          base = (bg: t.secondary.base, fg: t.secondary.ink, border: null);
+        } else {
+          base = (bg: t.secondary.soft, fg: t.secondary.text, border: null);
         }
-        return (bg: t.secondary.soft, fg: t.secondary.text, border: null);
       case VlButtonVariant.neutral:
         if (active) {
-          return (bg: t.primary.base, fg: t.primary.ink, border: null);
+          base = (bg: t.primary.base, fg: t.primary.ink, border: null);
+        } else {
+          base = (
+            bg: hovered ? t.bgHover : t.bgChip,
+            fg: t.textPrimary,
+            border: null,
+          );
         }
-        return (
-          bg: hovered ? t.bgHover : t.bgChip,
-          fg: t.textPrimary,
-          border: null,
-        );
       case VlButtonVariant.outline:
         if (active) {
-          return (
+          base = (
             bg: t.primary.soft,
             fg: t.primary.text,
             border: t.primary.base,
           );
+        } else if (hovered) {
+          base = (bg: t.bgHover, fg: t.primary.text, border: t.primary.base);
+        } else {
+          base = (
+            bg: t.bgHover.withValues(alpha: 0),
+            fg: pressed ? t.textPrimary : t.textPrimary,
+            border: pressed ? t.primary.base : t.dividerStrong,
+          );
         }
-        if (hovered) {
-          return (bg: t.bgHover, fg: t.primary.text, border: t.primary.base);
-        }
-        return (
-          bg: t.bgHover.withValues(alpha: 0),
-          fg: t.textPrimary,
-          border: t.dividerStrong,
-        );
       case VlButtonVariant.ghost:
         if (active) {
-          return (bg: t.primary.soft, fg: t.primary.text, border: null);
+          base = (bg: t.primary.soft, fg: t.primary.text, border: null);
+        } else if (hovered) {
+          base = (bg: t.bgHover, fg: t.textPrimary, border: null);
+        } else {
+          base = (
+            bg: t.bgHover.withValues(alpha: 0),
+            fg: pressed ? t.textPrimary : t.textSecondary,
+            border: null,
+          );
         }
-        if (hovered) {
-          return (bg: t.bgHover, fg: t.textPrimary, border: null);
-        }
-        return (
-          bg: t.bgHover.withValues(alpha: 0),
-          fg: t.textSecondary,
-          border: null,
-        );
       case VlButtonVariant.danger:
         if (active || hovered) {
-          return (bg: t.danger.base, fg: t.danger.ink, border: null);
+          base = (bg: t.danger.base, fg: t.danger.ink, border: null);
+        } else {
+          base = (bg: t.danger.soft, fg: t.danger.text, border: null);
         }
-        return (bg: t.danger.soft, fg: t.danger.text, border: null);
     }
+
+    if (!pressed) return base;
+    return (
+      bg: vlPressBrighten(base.bg, tokens: t),
+      fg: base.fg,
+      border: base.border,
+    );
   }
 
   @override
@@ -227,8 +239,9 @@ class _VlButtonState extends State<VlButton> {
       ],
     );
 
+    final pressed = !_isDisabled && (_pressing || _elasticPressing);
     Widget btn = AnimatedContainer(
-      duration: VlMotion.morph,
+      duration: pressed ? VlMotion.fast : VlMotion.morph,
       curve: VlMotion.standard,
       clipBehavior: Clip.antiAlias,
       height: h,

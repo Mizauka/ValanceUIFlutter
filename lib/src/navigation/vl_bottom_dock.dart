@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -49,11 +50,16 @@ class _VlBottomDockState extends State<VlBottomDock>
     with TickerProviderStateMixin {
   static final SpringDescription _liftPressSpring =
       SpringDescription.withDurationAndBounce(
-        duration: const Duration(milliseconds: 260),
-        bounce: 0.22,
+        duration: const Duration(milliseconds: 250),
+        bounce: 0.14,
       );
 
   final GlobalKey _trackKey = GlobalKey();
+  final LayerLink _trackLayerLink = LayerLink();
+  final OverlayPortalController _overlayCtrl = OverlayPortalController();
+  final ValueNotifier<bool> _overlayActive = ValueNotifier<bool>(false);
+  bool _hasOverlay = false;
+  bool _overlaySyncScheduled = false;
   VlDockSheetNavBridge? _bridge;
 
   late final VlSpring _pos;
@@ -90,7 +96,9 @@ class _VlBottomDockState extends State<VlBottomDock>
     _pos = VlSpring(this, idx.toDouble())
       ..addListener(_onPosChanged)
       ..addListener(_dropLift);
-    _lift.addListener(_dropLift);
+    _lift
+      ..addListener(_dropLift)
+      ..addListener(_syncOverlayPortal);
     _followX.addListener(_syncBridge);
     _followY.addListener(_syncBridge);
     _displayIdx = ValueNotifier<int>(idx);
@@ -100,6 +108,7 @@ class _VlBottomDockState extends State<VlBottomDock>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _bridge = VlDockSheetNavBridge.maybeOf(context);
+    _hasOverlay = Overlay.maybeOf(context) != null;
   }
 
   @override
@@ -132,6 +141,7 @@ class _VlBottomDockState extends State<VlBottomDock>
       ..dispose();
     _lift
       ..removeListener(_dropLift)
+      ..removeListener(_syncOverlayPortal)
       ..dispose();
     _jelly.dispose();
     _followX
@@ -142,7 +152,37 @@ class _VlBottomDockState extends State<VlBottomDock>
       ..dispose();
     _swell.dispose();
     _displayIdx.dispose();
+    _overlayActive.dispose();
     super.dispose();
+  }
+
+  void _syncOverlayPortal() {
+    if (!mounted) return;
+    final reduced = VlMotion.reducedOf(context);
+    final wantOverlay =
+        _hasOverlay && !reduced && (_lift.value > 0.002 || _pointer != null);
+    if (wantOverlay == _overlayCtrl.isShowing &&
+        wantOverlay == _overlayActive.value) {
+      return;
+    }
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks) {
+      if (_overlaySyncScheduled) return;
+      _overlaySyncScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _overlaySyncScheduled = false;
+        _syncOverlayPortal();
+      });
+      return;
+    }
+    if (wantOverlay) {
+      if (!_overlayCtrl.isShowing) _overlayCtrl.show();
+    } else {
+      if (_overlayCtrl.isShowing) _overlayCtrl.hide();
+    }
+    if (_overlayActive.value != wantOverlay) {
+      _overlayActive.value = wantOverlay;
+    }
   }
 
   void _onPosChanged() {
@@ -236,6 +276,7 @@ class _VlBottomDockState extends State<VlBottomDock>
     _lift.springTo(1.0, _liftPressSpring);
     _swell.springTo(1.0, VlSprings.press);
     _pos.springTo(tappedIdx.toDouble(), VlSprings.travel);
+    _syncOverlayPortal();
     _syncBridge();
   }
 
@@ -349,6 +390,7 @@ class _VlBottomDockState extends State<VlBottomDock>
       _dropping = true;
       _dropLift();
     }
+    _syncOverlayPortal();
     _syncBridge();
 
     if (commit && widget.items.isNotEmpty) {
@@ -359,14 +401,159 @@ class _VlBottomDockState extends State<VlBottomDock>
     }
   }
 
+  Widget _buildDockLayers({
+    required VlThemeTokens t,
+    required VlScaleMetrics scale,
+    required double h,
+    required double cellW,
+    required double pillGrow,
+    required bool interactiveFocus,
+  }) {
+    final labelsRow = AnimatedBuilder(
+      animation: _pos,
+      builder: (context, _) => Row(
+        children: [
+          for (var i = 0; i < widget.items.length; i++)
+            Expanded(
+              child: () {
+                Widget buildItemContent(bool focused) {
+                  final overlap = (1.0 - (_pos.value - i).abs()).clamp(0.0, 1.0);
+                  final colorT = Curves.easeInOut.transform(
+                    ((overlap - 0.15) / 0.70).clamp(0.0, 1.0),
+                  );
+                  final fg =
+                      Color.lerp(t.textSecondary, t.primary.ink, colorT) ??
+                      t.textSecondary;
+                  return Container(
+                    decoration: focused
+                        ? BoxDecoration(
+                            border: Border.all(color: t.primary.base, width: 2),
+                          )
+                        : null,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            VlIcon(
+                              widget.items[i].icon,
+                              size: scale.dockIconSize,
+                              color: fg,
+                            ),
+                            if (widget.items[i].badge != null)
+                              Positioned(
+                                top: -4,
+                                right: -8,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 1,
+                                  ),
+                                  decoration: ShapeDecoration(
+                                    color: t.secondary.base,
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  child: Text(
+                                    widget.items[i].badge!,
+                                    style: TextStyle(
+                                      color: t.secondary.ink,
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w600,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          widget.items[i].label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: fg,
+                            fontSize: scale.dockLabelSize,
+                            fontWeight: FontWeight.w600,
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                if (!interactiveFocus) return buildItemContent(false);
+                return VlFocusable(
+                  onActivate: () => widget.onSelect(widget.items[i].id),
+                  builder: (context, focused) => buildItemContent(focused),
+                );
+              }(),
+            ),
+        ],
+      ),
+    );
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        AnimatedBuilder(
+          animation: _pillMotion,
+          builder: (context, _) {
+            final reduced = VlMotion.reducedOf(context);
+            final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.2);
+            final jelly = reduced ? 0.0 : _jelly.value;
+            // Lock strict 1:1 uniform scaling whenever lifted/dragged so the
+            // pill preserves its exact aspect ratio with zero oval distortion.
+            final effectiveJelly = jelly * (1.0 - lift.clamp(0.0, 1.0));
+            final uniform = 1.0 + pillGrow * lift;
+            final sx = (uniform * (1.0 + effectiveJelly)).clamp(0.86, 1.36);
+            final sy = (uniform * (1.0 - effectiveJelly * 1.25)).clamp(
+              0.86,
+              1.36,
+            );
+            final left = _pos.value * cellW;
+            final color = vlPressBrighten(
+              t.primary.base,
+              tokens: t,
+              amount: lift.clamp(0.0, 1.0),
+            );
+            return Positioned(
+              left: left,
+              top: 0,
+              bottom: 0,
+              width: cellW,
+              child: IgnorePointer(
+                child: Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.diagonal3Values(sx, sy, 1.0),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(
+                        math.max(0.0, (h - 12.0) / 2),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        labelsRow,
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
     final h = scale.dockCapsuleHeight;
     final count = widget.items.length.clamp(1, 8);
-    final pillGrowX = widget.embedded ? 0.24 : 0.28;
-    final pillGrowY = widget.embedded ? 0.36 : 0.42;
+    // Uniform aspect-preserving scale that still visibly overhangs the dock frame.
+    final pillGrow = widget.embedded ? 0.25 : 0.27;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -374,7 +561,59 @@ class _VlBottomDockState extends State<VlBottomDock>
             ? constraints.maxWidth
             : math.min(scale.dockFloatingMaxWidth, constraints.maxWidth - 24);
         final innerW = math.max(1.0, w - 12.0);
+        final innerH = math.max(1.0, h - 12.0);
         final cellW = innerW / count;
+
+        final inlineLayers = _buildDockLayers(
+          t: t,
+          scale: scale,
+          h: h,
+          cellW: cellW,
+          pillGrow: pillGrow,
+          interactiveFocus: true,
+        );
+
+        final Widget trackContent = _hasOverlay
+            ? OverlayPortal(
+                controller: _overlayCtrl,
+                overlayChildBuilder: (_) => Positioned.fill(
+                  child: ExcludeSemantics(
+                    child: IgnorePointer(
+                      child: CompositedTransformFollower(
+                        link: _trackLayerLink,
+                        showWhenUnlinked: false,
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: SizedBox(
+                            width: innerW,
+                            height: innerH,
+                            child: _buildDockLayers(
+                              t: t,
+                              scale: scale,
+                              h: h,
+                              cellW: cellW,
+                              pillGrow: pillGrow,
+                              interactiveFocus: false,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                child: CompositedTransformTarget(
+                  link: _trackLayerLink,
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _overlayActive,
+                    child: inlineLayers,
+                    builder: (context, liftedToOverlay, child) => Opacity(
+                      opacity: liftedToOverlay ? 0.0 : 1.0,
+                      child: child,
+                    ),
+                  ),
+                ),
+              )
+            : inlineLayers;
 
         final capsule = VlGestureIgnoreZone(
           child: RepaintBoundary(
@@ -403,157 +642,7 @@ class _VlBottomDockState extends State<VlBottomDock>
                   ),
                 ),
                 clipBehavior: Clip.none,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    AnimatedBuilder(
-                      animation: _pillMotion,
-                      builder: (context, _) {
-                        final reduced = VlMotion.reducedOf(context);
-                        final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.25);
-                        final jelly = reduced ? 0.0 : _jelly.value;
-                        final sx = (1.0 + pillGrowX * lift) * (1.0 + jelly);
-                        // Bold liquid-glass swell clearly overflows the dock
-                        // frame when pressed/dragged while still compressing
-                        // gracefully during high-velocity slides.
-                        final sy =
-                            ((1.0 + pillGrowY * lift) * (1.0 - jelly * 1.4))
-                                .clamp(0.84, 1.54);
-                        final left = _pos.value * cellW;
-                        final color =
-                            Color.lerp(
-                              t.primary.base,
-                              t.primary.hover,
-                              lift.clamp(0.0, 1.0),
-                            ) ??
-                            t.primary.base;
-                        return Positioned(
-                          left: left,
-                          top: 0,
-                          bottom: 0,
-                          width: cellW,
-                          child: IgnorePointer(
-                            child: Transform(
-                              alignment: Alignment.center,
-                              transform: Matrix4.diagonal3Values(sx, sy, 1.0),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: color,
-                                  borderRadius: BorderRadius.circular(
-                                    math.max(0.0, (h - 12.0) / 2),
-                                  ),
-                                  boxShadow: lift > 0.02
-                                      ? [
-                                          BoxShadow(
-                                            color: color.withValues(
-                                              alpha:
-                                                  (0.26 * lift).clamp(0.0, 0.32),
-                                            ),
-                                            blurRadius: 14 * lift,
-                                            offset: Offset(0, 3 * lift),
-                                          ),
-                                        ]
-                                      : null,
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    AnimatedBuilder(
-                      animation: _pos,
-                      builder: (context, _) => Row(
-                        children: [
-                          for (var i = 0; i < widget.items.length; i++)
-                            Expanded(
-                              child: VlFocusable(
-                                onActivate: () =>
-                                    widget.onSelect(widget.items[i].id),
-                                builder: (context, focused) {
-                                  final overlap = (1.0 - (_pos.value - i).abs())
-                                      .clamp(0.0, 1.0);
-                                  final colorT = Curves.easeInOut.transform(
-                                    ((overlap - 0.15) / 0.70).clamp(0.0, 1.0),
-                                  );
-                                  final fg =
-                                      Color.lerp(
-                                        t.textSecondary,
-                                        t.primary.ink,
-                                        colorT,
-                                      ) ??
-                                      t.textSecondary;
-                                  return Container(
-                                    decoration: focused
-                                        ? BoxDecoration(
-                                            border: Border.all(
-                                              color: t.primary.base,
-                                              width: 2,
-                                            ),
-                                          )
-                                        : null,
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Stack(
-                                          clipBehavior: Clip.none,
-                                          children: [
-                                            VlIcon(
-                                              widget.items[i].icon,
-                                              size: scale.dockIconSize,
-                                              color: fg,
-                                            ),
-                                            if (widget.items[i].badge != null)
-                                              Positioned(
-                                                top: -4,
-                                                right: -8,
-                                                child: Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 4,
-                                                        vertical: 1,
-                                                      ),
-                                                  decoration: ShapeDecoration(
-                                                    color: t.secondary.base,
-                                                    shape:
-                                                        const StadiumBorder(),
-                                                  ),
-                                                  child: Text(
-                                                    widget.items[i].badge!,
-                                                    style: TextStyle(
-                                                      color: t.secondary.ink,
-                                                      fontSize: 9,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          widget.items[i].label,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: fg,
-                                            fontSize: scale.dockLabelSize,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                child: trackContent,
               ),
             ),
           ),

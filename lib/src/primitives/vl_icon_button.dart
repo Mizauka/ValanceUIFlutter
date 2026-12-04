@@ -81,25 +81,29 @@ class _VlIconButtonState extends State<VlIconButton> {
 
   ({Color bg, Color fg}) _colors(VlThemeTokens t) {
     final hovered = !_isDisabled && _hovering;
-    if (widget.active || (hovered && widget.morphOnHover)) {
-      return switch (widget.tone) {
+    final pressed = !_isDisabled && (_pressing || _elasticPressing);
+    ({Color bg, Color fg}) base;
+    if (widget.active || ((hovered || pressed) && widget.morphOnHover)) {
+      base = switch (widget.tone) {
         VlIconButtonTone.primary => (bg: t.primary.base, fg: t.primary.ink),
         VlIconButtonTone.secondary =>
           (bg: t.secondary.base, fg: t.secondary.ink),
         VlIconButtonTone.danger => (bg: t.danger.base, fg: t.danger.ink),
         VlIconButtonTone.neutral => (bg: t.bgHover, fg: t.textPrimary),
       };
+    } else if (hovered) {
+      base = (bg: t.bgHover, fg: t.textPrimary);
+    } else {
+      final transparentBase = widget.morphOnHover ? _accentBg(t) : t.bgHover;
+      base = (
+        bg: widget.surface == VlIconButtonSurface.chip
+            ? t.bgChip
+            : transparentBase.withValues(alpha: 0),
+        fg: pressed ? t.textPrimary : t.textSecondary,
+      );
     }
-    if (hovered) {
-      return (bg: t.bgHover, fg: t.textPrimary);
-    }
-    final transparentBase = widget.morphOnHover ? _accentBg(t) : t.bgHover;
-    return (
-      bg: widget.surface == VlIconButtonSurface.chip
-          ? t.bgChip
-          : transparentBase.withValues(alpha: 0),
-      fg: t.textSecondary,
-    );
+    if (!pressed) return base;
+    return (bg: vlPressBrighten(base.bg, tokens: t), fg: base.fg);
   }
 
   @override
@@ -115,9 +119,10 @@ class _VlIconButtonState extends State<VlIconButton> {
             _elasticPressing ||
             (_hovering && widget.morphOnHover));
 
+    final pressed = !_isDisabled && (_pressing || _elasticPressing);
     final radius = isCircle ? s / 2.0 : 0.0;
     Widget content = AnimatedContainer(
-      duration: VlMotion.morph,
+      duration: pressed ? VlMotion.fast : VlMotion.morph,
       curve: VlMotion.standard,
       clipBehavior: Clip.antiAlias,
       width: s,
