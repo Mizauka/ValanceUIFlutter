@@ -91,6 +91,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(progress.value, closeTo(0.0, 0.01));
 
+      // When docked, the sheet body's opaque ColoredBox must be hidden inside
+      // an Opacity(0.0) so it never paints white over the bottom dock capsule.
+      final dockedBodyOpacity = tester.widget<Opacity>(
+        find
+            .ancestor(
+              of: find.text('SHEET_BODY'),
+              matching: find.byType(Opacity),
+            )
+            .first,
+      );
+      expect(dockedBodyOpacity.opacity, closeTo(0.0, 0.01));
+
       setHostState(() => detent = VlDockDetent.full);
       await tester.pumpAndSettle();
       expect(progress.value, closeTo(1.0, 0.02));

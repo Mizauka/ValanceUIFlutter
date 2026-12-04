@@ -882,46 +882,53 @@ class _VlDockSheetState extends State<VlDockSheet>
                                 excluding: morphFactor < 0.05,
                                 child: IgnorePointer(
                                   ignoring: morphFactor < 0.05,
-                                  child: ColoredBox(
-                                    color: t.bgBase,
-                                    child: AnimatedOpacity(
-                                      opacity: bodyFade,
-                                      duration: reduced
-                                          ? VlMotion.reducedFade
-                                          : Duration.zero,
-                                      child: TickerMode(
-                                        enabled: morphFactor > 0.02,
-                                        child: LayoutBuilder(
-                                          builder: (context, bodyConstraints) {
-                                            final layout =
-                                                VlDockSheetMetrics.resolveBodyLayout(
-                                                  availHeight:
-                                                      bodyConstraints.maxHeight,
-                                                  bodyKeyboardInset:
-                                                      bodyKeyboardInset,
-                                                );
-                                            return Padding(
-                                              padding: EdgeInsets.only(
-                                                bottom: layout.padBottom,
-                                              ),
-                                              child: MediaQuery.removeViewInsets(
-                                                context: context,
-                                                removeBottom: true,
-                                                child: OverflowBox(
-                                                  alignment: Alignment.topCenter,
-                                                  minWidth:
-                                                      bodyConstraints.maxWidth,
-                                                  maxWidth:
-                                                      bodyConstraints.maxWidth,
-                                                  minHeight:
-                                                      layout.targetHeight,
-                                                  maxHeight:
-                                                      layout.targetHeight,
-                                                  child: bodyChild!,
+                                  child: Opacity(
+                                    opacity: morphFactor.clamp(0.0, 1.0),
+                                    child: ColoredBox(
+                                      color: t.bgBase,
+                                      child: AnimatedOpacity(
+                                        opacity: bodyFade,
+                                        duration: reduced
+                                            ? VlMotion.reducedFade
+                                            : Duration.zero,
+                                        child: TickerMode(
+                                          enabled: morphFactor > 0.02,
+                                          child: LayoutBuilder(
+                                            builder: (context, bodyConstraints) {
+                                              final layout =
+                                                  VlDockSheetMetrics.resolveBodyLayout(
+                                                    availHeight: bodyConstraints
+                                                        .maxHeight,
+                                                    bodyKeyboardInset:
+                                                        bodyKeyboardInset,
+                                                  );
+                                              return Padding(
+                                                padding: EdgeInsets.only(
+                                                  bottom: layout.padBottom,
                                                 ),
-                                              ),
-                                            );
-                                          },
+                                                child:
+                                                    MediaQuery.removeViewInsets(
+                                                      context: context,
+                                                      removeBottom: true,
+                                                      child: OverflowBox(
+                                                        alignment:
+                                                            Alignment.topCenter,
+                                                        minWidth:
+                                                            bodyConstraints
+                                                                .maxWidth,
+                                                        maxWidth:
+                                                            bodyConstraints
+                                                                .maxWidth,
+                                                        minHeight:
+                                                            layout.targetHeight,
+                                                        maxHeight:
+                                                            layout.targetHeight,
+                                                        child: bodyChild!,
+                                                      ),
+                                                    ),
+                                              );
+                                            },
+                                          ),
                                         ),
                                       ),
                                     ),
