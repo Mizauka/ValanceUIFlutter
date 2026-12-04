@@ -643,8 +643,8 @@ class _CollapsibleHeaderLayoutDelegate extends MultiChildLayoutDelegate {
 }
 
 /// Unified mobile page header shared by primary mobile screens and [VlPushPage]:
-/// - Constant [VlThemeTokens.bgBase] surface (never shifts color on scroll)
-/// - Subtle hairline bottom divider only when scrolled away from top
+/// - Constant [VlThemeTokens.bgBase] surface with a borderless bottom gradient
+///   fade scrim when scrolled away from top (no hard hairline divider)
 /// - Android Settings-style top-overscroll expansion that displaces the title
 ///   smoothly onto a spacious second row with a gentle font scale increase
 class VlCollapsibleMobileBar extends StatefulWidget {
@@ -818,12 +818,53 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
         final titleScale = ui.lerpDouble(1.0, widget.expandedTitleScale, p)!;
         final contentH = collapsedH + widget.expandedExtraHeight * p;
 
-        return Container(
+        return SizedBox(
           height: topInset + contentH,
-          color: t.bgBase,
           child: Stack(
+            clipBehavior: Clip.none,
             fit: StackFit.expand,
             children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      t.bgBase,
+                      t.bgBase,
+                      t.bgBase.withValues(alpha: scrolled ? 0.94 : 1.0),
+                    ],
+                    stops: const [0.0, 0.72, 1.0],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: -24,
+                height: 24,
+                child: IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: scrolled ? 1.0 : 0.0,
+                    duration: VlMotion.fast,
+                    curve: VlMotion.standard,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            t.bgBase.withValues(alpha: 0.94),
+                            t.bgBase.withValues(alpha: 0.52),
+                            t.bgBase.withValues(alpha: 0.0),
+                          ],
+                          stops: const [0.0, 0.45, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               Padding(
                 padding: EdgeInsets.only(
                   top: topInset,
@@ -863,19 +904,6 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
                         child: widget.trailing!,
                       ),
                   ],
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  child: AnimatedOpacity(
-                    opacity: scrolled ? 1.0 : 0.0,
-                    duration: VlMotion.fast,
-                    curve: VlMotion.standard,
-                    child: Container(height: 1, color: t.dividerHairline),
-                  ),
                 ),
               ),
             ],
