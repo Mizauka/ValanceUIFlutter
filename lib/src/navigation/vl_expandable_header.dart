@@ -29,6 +29,36 @@ class VlExpandableHeaderScope extends InheritedWidget {
       controller != oldWidget.controller;
 }
 
+/// Exposes the translucent overlay height of [VlCollapsibleMobileBar] to
+/// descendant scroll containers so page content extends behind the gradient
+/// top bar (`top: 0`) while starting cleanly below the bar at scroll offset 0.
+class VlExpandableHeaderTopInset extends InheritedWidget {
+  const VlExpandableHeaderTopInset({
+    super.key,
+    required this.topClearance,
+    required super.child,
+  });
+
+  /// Resets [topClearance] to `0.0` for nested scroll containers inside a page
+  /// that has already consumed the top header clearance.
+  const VlExpandableHeaderTopInset.consume({
+    super.key,
+    required super.child,
+  }) : topClearance = 0.0;
+
+  final double topClearance;
+
+  static double of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VlExpandableHeaderTopInset>()
+          ?.topClearance ??
+      0.0;
+
+  @override
+  bool updateShouldNotify(VlExpandableHeaderTopInset oldWidget) =>
+      (topClearance - oldWidget.topClearance).abs() > 0.1;
+}
+
 /// Tracks vertical scroll offset, top-overscroll expansion state, collapse
 /// scroll-gating, and the frame-locked visual expansion progress (`0.0 .. 1.0`)
 /// shared between [VlCollapsibleMobileBar] and [VlExpandableHeaderBodyShift].
@@ -818,48 +848,41 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
         final titleScale = ui.lerpDouble(1.0, widget.expandedTitleScale, p)!;
         final contentH = collapsedH + widget.expandedExtraHeight * p;
 
+        final totalH = topInset + contentH;
+        final safeStop = totalH > 0
+            ? (topInset / totalH).clamp(0.0, 0.85)
+            : 0.0;
+        final s1 = (safeStop + (1.0 - safeStop) * 0.24).clamp(0.0, 1.0);
+        final s2 = (safeStop + (1.0 - safeStop) * 0.56).clamp(0.0, 1.0);
+        final s3 = (safeStop + (1.0 - safeStop) * 0.84).clamp(0.0, 1.0);
+
         return SizedBox(
-          height: topInset + contentH,
+          height: totalH,
           child: Stack(
-            clipBehavior: Clip.none,
             fit: StackFit.expand,
             children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      t.bgBase,
-                      t.bgBase,
-                      t.bgBase.withValues(alpha: scrolled ? 0.94 : 1.0),
-                    ],
-                    stops: const [0.0, 0.72, 1.0],
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: -24,
-                height: 24,
-                child: IgnorePointer(
-                  child: AnimatedOpacity(
-                    opacity: scrolled ? 1.0 : 0.0,
-                    duration: VlMotion.fast,
-                    curve: VlMotion.standard,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            t.bgBase.withValues(alpha: 0.94),
-                            t.bgBase.withValues(alpha: 0.52),
-                            t.bgBase.withValues(alpha: 0.0),
-                          ],
-                          stops: const [0.0, 0.45, 1.0],
-                        ),
+              // Borderless pure-color gradient scrim right behind the header
+              // text/buttons so scrolling content glides behind the header and
+              // dissolves smoothly to opaque bgBase at the top edge.
+              IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: scrolled ? 1.0 : 0.0,
+                  duration: VlMotion.fast,
+                  curve: VlMotion.standard,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          t.bgBase,
+                          t.bgBase,
+                          t.bgBase.withValues(alpha: 0.92),
+                          t.bgBase.withValues(alpha: 0.60),
+                          t.bgBase.withValues(alpha: 0.20),
+                          t.bgBase.withValues(alpha: 0.0),
+                        ],
+                        stops: [0.0, safeStop, s1, s2, s3, 1.0],
                       ),
                     ),
                   ),

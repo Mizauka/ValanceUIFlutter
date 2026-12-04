@@ -5,7 +5,10 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
 import '../navigation/vl_expandable_header.dart'
-    show VlExpandableHeaderController, VlExpandableHeaderScope;
+    show
+        VlExpandableHeaderController,
+        VlExpandableHeaderScope,
+        VlExpandableHeaderTopInset;
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import 'vl_push_drawer.dart' show VlGestureIgnoreZone;
@@ -107,6 +110,7 @@ class _VlScrollAreaState extends State<VlScrollArea> {
   double _dragStartCoord = 0.0;
   double _dragStartScroll = 0.0;
   double _viewportExtent = 0.0;
+  double _headerTopInset = 0.0;
   double _minScrollExtent = 0.0;
   double _maxScrollExtent = 0.0;
 
@@ -190,9 +194,13 @@ class _VlScrollAreaState extends State<VlScrollArea> {
       return;
     }
 
+    final trackExtent = math.max(1.0, viewport - _headerTopInset);
     final total = viewport + scrollRange;
     final ratio = (viewport / total).clamp(0.0, 1.0);
-    final baseSize = math.min(viewport, math.max(_minThumb, viewport * ratio));
+    final baseSize = math.min(
+      trackExtent,
+      math.max(_minThumb, trackExtent * ratio),
+    );
 
     // Elastic iOS-style thumb compression during overscroll bounce:
     // as pixels extend past minScroll or maxScroll, the thumb rubber-bands
@@ -206,11 +214,12 @@ class _VlScrollAreaState extends State<VlScrollArea> {
     double offset;
     if (overscroll > 0.0) {
       final minFloor = math.min(baseSize, _minOverscrollThumb);
-      final compression = 1.0 + (overscroll / math.max(48.0, viewport * 0.35));
+      final compression =
+          1.0 + (overscroll / math.max(48.0, trackExtent * 0.35));
       size = math.max(minFloor, baseSize / compression);
-      offset = overTop > 0.0 ? 0.0 : math.max(0.0, viewport - size);
+      offset = overTop > 0.0 ? 0.0 : math.max(0.0, trackExtent - size);
     } else {
-      final maxOffset = math.max(0.0, viewport - size);
+      final maxOffset = math.max(0.0, trackExtent - size);
       final frac = ((pixels - minScroll) / scrollRange).clamp(0.0, 1.0);
       offset = frac * maxOffset;
     }
@@ -234,7 +243,8 @@ class _VlScrollAreaState extends State<VlScrollArea> {
     final coord = widget.axis == Axis.vertical
         ? details.localPosition.dy
         : details.localPosition.dx;
-    final maxOffset = math.max(1.0, _viewportExtent - m.thumbSize);
+    final trackExtent = math.max(1.0, _viewportExtent - _headerTopInset);
+    final maxOffset = math.max(1.0, trackExtent - m.thumbSize);
     final ratio = ((coord - m.thumbSize / 2) / maxOffset).clamp(0.0, 1.0);
     _controller.animateTo(
       _minScrollExtent + ratio * scrollRange,
@@ -258,7 +268,8 @@ class _VlScrollAreaState extends State<VlScrollArea> {
   void _onThumbDragUpdate(DragUpdateDetails details) {
     if (!_dragging || !_controller.hasClients) return;
     final m = _metrics.value;
-    final maxOffset = _viewportExtent - m.thumbSize;
+    final trackExtent = math.max(1.0, _viewportExtent - _headerTopInset);
+    final maxOffset = trackExtent - m.thumbSize;
     final scrollRange = _maxScrollExtent - _minScrollExtent;
     if (maxOffset <= 0 || scrollRange <= 0) return;
     final coord = widget.axis == Axis.vertical
@@ -284,8 +295,13 @@ class _VlScrollAreaState extends State<VlScrollArea> {
     final isVertical = widget.axis == Axis.vertical;
     final active = _hoverTrack || _dragging;
     _headerCtrl = isVertical ? VlExpandableHeaderScope.maybeOf(context) : null;
+    final headerTop = isVertical ? VlExpandableHeaderTopInset.of(context) : 0.0;
+    _headerTopInset = headerTop;
 
     Widget? innerChild = widget.child;
+    if (innerChild != null && headerTop > 0.0) {
+      innerChild = VlExpandableHeaderTopInset.consume(child: innerChild);
+    }
     if (innerChild != null && isVertical && _headerCtrl != null) {
       innerChild = Listener(
         behavior: HitTestBehavior.translucent,
@@ -329,7 +345,9 @@ class _VlScrollAreaState extends State<VlScrollArea> {
               : SingleChildScrollView(
                   controller: _controller,
                   scrollDirection: widget.axis,
-                  padding: widget.padding,
+                  padding: headerTop > 0.0
+                      ? widget.padding.add(EdgeInsets.only(top: headerTop))
+                      : widget.padding,
                   keyboardDismissBehavior: effectiveDismiss,
                   child: innerChild,
                 ),
@@ -419,7 +437,7 @@ class _VlScrollAreaState extends State<VlScrollArea> {
             );
 
             return Positioned(
-              top: isVertical ? 0 : null,
+              top: isVertical ? headerTop : null,
               bottom: 0,
               left: isVertical ? null : 0,
               right: 0,

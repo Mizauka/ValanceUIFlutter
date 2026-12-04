@@ -4,7 +4,10 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../navigation/vl_expandable_header.dart'
-    show VlExpandableHeaderBodyShift, VlExpandableHeaderController;
+    show
+        VlExpandableHeaderBodyShift,
+        VlExpandableHeaderController,
+        VlExpandableHeaderTopInset;
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
@@ -560,11 +563,14 @@ class VlWorkbenchShell extends StatelessWidget {
             children: [
               if (mobileHeaderController != null && titlebar != null) ...[
                 Positioned.fill(
-                  top: collapsedBarH,
-                  child: ClipRect(
-                    child: VlExpandableHeaderBodyShift(
-                      controller: mobileHeaderController!,
-                      child: center,
+                  top: 0,
+                  child: VlExpandableHeaderTopInset(
+                    topClearance: collapsedBarH,
+                    child: ClipRect(
+                      child: VlExpandableHeaderBodyShift(
+                        controller: mobileHeaderController!,
+                        child: center,
+                      ),
                     ),
                   ),
                 ),

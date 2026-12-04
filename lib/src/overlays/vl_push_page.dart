@@ -13,7 +13,8 @@ import '../navigation/vl_expandable_header.dart'
         VlCollapsibleMobileBar,
         VlExpandableHeaderBodyShift,
         VlExpandableHeaderController,
-        VlExpandableHeaderScrollObserver;
+        VlExpandableHeaderScrollObserver,
+        VlExpandableHeaderTopInset;
 import '../navigation/vl_navigation_widgets.dart' show VlTitleToggleButton;
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
@@ -345,18 +346,21 @@ class _VlPushPageState extends State<VlPushPage>
                 fit: StackFit.expand,
                 children: [
                   Positioned.fill(
-                    top: collapsedBarH,
-                    child: ClipRect(
-                      child: VlExpandableHeaderBodyShift(
-                        controller: _headerCtrl,
-                        child: VlExpandableHeaderScrollObserver(
+                    top: 0,
+                    child: VlExpandableHeaderTopInset(
+                      topClearance: collapsedBarH,
+                      child: ClipRect(
+                        child: VlExpandableHeaderBodyShift(
                           controller: _headerCtrl,
-                          child: Padding(
-                            padding: EdgeInsets.only(bottom: imeBottom),
-                            child: MediaQuery.removeViewInsets(
-                              context: context,
-                              removeBottom: true,
-                              child: _cachedChild,
+                          child: VlExpandableHeaderScrollObserver(
+                            controller: _headerCtrl,
+                            child: Padding(
+                              padding: EdgeInsets.only(bottom: imeBottom),
+                              child: MediaQuery.removeViewInsets(
+                                context: context,
+                                removeBottom: true,
+                                child: _cachedChild,
+                              ),
                             ),
                           ),
                         ),
