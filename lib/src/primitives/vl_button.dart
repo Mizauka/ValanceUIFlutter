@@ -69,14 +69,14 @@ class _VlButtonState extends State<VlButton> {
 
   double _height(VlScaleMetrics scale) => switch (widget.size) {
     VlButtonSize.xs => 22.0,
-    VlButtonSize.sm => 26.0,
+    VlButtonSize.sm => scale.isPhone ? 32.0 : 26.0,
     VlButtonSize.md => scale.rowHeight,
-    VlButtonSize.lg => 38.0,
+    VlButtonSize.lg => scale.isPhone ? 48.0 : 38.0,
   };
 
-  double _hPad() => switch (widget.size) {
+  double _hPad(VlScaleMetrics scale) => switch (widget.size) {
     VlButtonSize.xs => 9.0,
-    VlButtonSize.sm => 11.0,
+    VlButtonSize.sm => scale.isPhone ? 12.0 : 11.0,
     VlButtonSize.md => 14.0,
     VlButtonSize.lg => 18.0,
   };
@@ -88,16 +88,16 @@ class _VlButtonState extends State<VlButton> {
     VlButtonSize.lg => 7.0,
   };
 
-  double _iconSize() => switch (widget.size) {
+  double _iconSize(VlScaleMetrics scale) => switch (widget.size) {
     VlButtonSize.xs => 11.0,
-    VlButtonSize.sm => 12.0,
+    VlButtonSize.sm => scale.isPhone ? 13.0 : 12.0,
     VlButtonSize.md => 14.0,
     VlButtonSize.lg => 15.0,
   };
 
   double _fontSize(VlScaleMetrics scale) => switch (widget.size) {
     VlButtonSize.xs => scale.fontXs,
-    VlButtonSize.sm => scale.fontSm,
+    VlButtonSize.sm => scale.isPhone ? 14.0 : scale.fontSm,
     VlButtonSize.md => scale.fontMd,
     VlButtonSize.lg => scale.fontBase,
   };
@@ -197,14 +197,23 @@ class _VlButtonState extends State<VlButton> {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         if (widget.loading) ...[
-          VlIcon('refresh', size: _iconSize(), color: colors.fg, spin: true),
+          VlIcon(
+            'refresh',
+            size: _iconSize(scale),
+            color: colors.fg,
+            spin: true,
+          ),
           if (widget.child != null) SizedBox(width: _gap()),
         ] else if (widget.icon != null) ...[
           AnimatedRotation(
             turns: widget.iconTurns,
             duration: VlMotion.medium,
             curve: VlMotion.decel,
-            child: VlIcon(widget.icon!, size: _iconSize(), color: colors.fg),
+            child: VlIcon(
+              widget.icon!,
+              size: _iconSize(scale),
+              color: colors.fg,
+            ),
           ),
           if (widget.child != null) SizedBox(width: _gap()),
         ],
@@ -231,7 +240,7 @@ class _VlButtonState extends State<VlButton> {
             curve: VlMotion.decel,
             child: VlIcon(
               widget.iconRight!,
-              size: _iconSize(),
+              size: _iconSize(scale),
               color: colors.fg,
             ),
           ),
@@ -282,7 +291,7 @@ class _VlButtonState extends State<VlButton> {
         child: Padding(
           padding: widget.shape == VlButtonShape.circle
               ? EdgeInsets.zero
-              : EdgeInsets.symmetric(horizontal: _hPad()),
+              : EdgeInsets.symmetric(horizontal: _hPad(scale)),
           child: Center(widthFactor: widget.block ? null : 1.0, child: row),
         ),
       ),

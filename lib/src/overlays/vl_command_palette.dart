@@ -102,7 +102,7 @@ class _CommandPaletteBodyState extends State<_CommandPaletteBody> {
               ),
               const SizedBox(width: 8),
               VlButton(
-                size: VlButtonSize.sm,
+                size: VlButtonSize.md,
                 variant: _useRegex
                     ? VlButtonVariant.primary
                     : VlButtonVariant.neutral,

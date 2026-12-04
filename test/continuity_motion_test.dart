@@ -1148,4 +1148,96 @@ void main() {
       expect(changes, 3);
     },
   );
+
+  testWidgets(
+    'vlPressBrighten adaptively brightens vibrant accents and darkens near-background/soft surfaces, and VlButton sizes follow phone/desktop metrics',
+    (tester) async {
+      for (final mode in [VlResolvedTheme.dark, VlResolvedTheme.light]) {
+        final t = VlThemeTokens.resolve(
+          theme: mode,
+          accentScheme: VlAccentScheme.standard,
+          paletteId: 'valance',
+        );
+
+        // High-saturation solid accents strictly brighten.
+        for (final accent in [t.primary.base, t.secondary.base, t.danger.base]) {
+          final pressed = vlPressBrighten(accent, tokens: t);
+          expect(
+            HSLColor.fromColor(pressed).lightness,
+            greaterThan(HSLColor.fromColor(accent).lightness),
+            reason: 'Vibrant accent $accent in $mode should brighten on press',
+          );
+        }
+
+        // Neutral, elevated, and pale soft surfaces strictly darken.
+        for (final surface in [
+          t.bgChip,
+          t.bgHover,
+          t.bgElevated,
+          t.secondary.soft,
+        ]) {
+          final pressed = vlPressBrighten(surface, tokens: t);
+          expect(
+            HSLColor.fromColor(pressed).lightness,
+            lessThan(HSLColor.fromColor(surface).lightness),
+            reason: 'Neutral/soft surface $surface in $mode should darken on press',
+          );
+        }
+
+        // Transparent surfaces synthesize an opaque darkened pressed well.
+        final pressedTransparent = vlPressBrighten(
+          Colors.transparent,
+          tokens: t,
+        );
+        expect(pressedTransparent.a, greaterThan(0.9));
+        expect(
+          HSLColor.fromColor(pressedTransparent).lightness,
+          lessThan(HSLColor.fromColor(t.bgBase).lightness),
+        );
+      }
+
+      // Phone scale: sm = 32, md = 44 (rowHeight), lg = 48.
+      Widget buildButtons(double width) => _wrap(
+        VlScaleScope(
+          scale: VlScaleMetrics.fromWidth(width),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              VlButton(
+                key: const ValueKey('btn-sm'),
+                size: VlButtonSize.sm,
+                onPressed: () {},
+                child: const Text('Small'),
+              ),
+              VlButton(
+                key: const ValueKey('btn-md'),
+                size: VlButtonSize.md,
+                onPressed: () {},
+                child: const Text('Medium'),
+              ),
+              VlButton(
+                key: const ValueKey('btn-lg'),
+                size: VlButtonSize.lg,
+                onPressed: () {},
+                child: const Text('Large'),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buildButtons(390));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byKey(const ValueKey('btn-sm'))).height, 32.0);
+      expect(tester.getSize(find.byKey(const ValueKey('btn-md'))).height, 44.0);
+      expect(tester.getSize(find.byKey(const ValueKey('btn-lg'))).height, 48.0);
+
+      // Desktop scale: sm = 26, md = 34 (rowHeight), lg = 38.
+      await tester.pumpWidget(buildButtons(1280));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byKey(const ValueKey('btn-sm'))).height, 26.0);
+      expect(tester.getSize(find.byKey(const ValueKey('btn-md'))).height, 34.0);
+      expect(tester.getSize(find.byKey(const ValueKey('btn-lg'))).height, 38.0);
+    },
+  );
 }

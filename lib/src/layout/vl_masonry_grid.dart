@@ -677,7 +677,7 @@ class VlDashboardEditBar<T> extends StatelessWidget {
                 children: [
                   VlButton(
                     key: resetButtonKey,
-                    size: VlButtonSize.sm,
+                    size: VlButtonSize.md,
                     variant: VlButtonVariant.ghost,
                     icon: 'reset',
                     onPressed: onReset,
@@ -686,7 +686,7 @@ class VlDashboardEditBar<T> extends StatelessWidget {
                   const SizedBox(width: 6),
                   VlButton(
                     key: doneButtonKey,
-                    size: VlButtonSize.sm,
+                    size: VlButtonSize.md,
                     variant: VlButtonVariant.primary,
                     shape: VlButtonShape.pill,
                     icon: 'check',

@@ -602,14 +602,15 @@ extension VlBuildContextX on BuildContext {
   ViewportTier get vlTier => vlScale.tier;
 }
 
-/// Returns a tactile pressed-state brightened tint matching the dock and
-/// segmented-control press illumination across dark and light themes.
+/// Returns a tactile pressed-state surface tint that adaptively chooses
+/// **brightening** vs. **darkening** based on surface chroma and proximity to
+/// the theme background:
 ///
-/// - Accent and dark neutral surfaces blend smoothly toward white.
-/// - Transparent surfaces resolve to an illuminated press fill so ghost,
-///   outline, and transparent icon buttons show unmistakable press feedback.
-/// - Already near-white light surfaces tint gently toward [tokens.primary.soft]
-///   so press state stays perceptible instead of clipping at `#FFFFFF`.
+/// - High-saturation accent fills (solid primary, secondary, danger buttons and
+///   active pills) **brighten** toward white.
+/// - Neutral, transparent, near-background, and pale/muted soft surfaces
+///   **darken** cleanly so pressed feedback stays unmistakable instead of
+///   washing out into the canvas.
 Color vlPressBrighten(
   Color color, {
   required VlThemeTokens tokens,
@@ -617,22 +618,49 @@ Color vlPressBrighten(
 }) {
   final t = amount.clamp(0.0, 1.0);
   if (t <= 1e-4) return color;
+
+  // Transparent surfaces (ghost, outline, inactive icon/rail buttons):
+  // synthesize a darkened pressed well relative to the theme surface.
   if (color.a < 0.05) {
     final base = tokens.isDark
-        ? Color.lerp(tokens.bgHover, Colors.white, 0.14)!
-        : Color.lerp(tokens.bgHover, tokens.primary.soft, 0.25)!;
+        ? Color.lerp(tokens.bgBase, Colors.black, 0.36)!
+        : Color.lerp(tokens.bgHover, Colors.black, 0.08)!;
     return Color.lerp(color, base, t) ?? base;
   }
+
   final hsl = HSLColor.fromColor(color);
-  if (!tokens.isDark && hsl.lightness >= 0.94) {
-    final target = Color.lerp(color, tokens.primary.soft, 0.42)!;
-    return Color.lerp(color, target, t) ?? target;
+  final chroma = (1.0 - (2.0 * hsl.lightness - 1.0).abs()) * hsl.saturation;
+
+  // High-saturation solid accents (not washed-out pale tints or dark-canvas
+  // soft surfaces) brighten cleanly toward white.
+  final isVibrantAccent =
+      chroma >= 0.32 && hsl.lightness >= 0.25 && hsl.lightness <= 0.78;
+  if (isVibrantAccent) {
+    final liftMix = tokens.isDark ? 0.18 : 0.20;
+    final brightened = Color.lerp(color, Colors.white, liftMix) ?? color;
+    return Color.lerp(color, brightened, t) ?? brightened;
   }
-  final liftMix = tokens.isDark
-      ? (hsl.saturation >= 0.35 ? 0.18 : 0.14)
-      : (hsl.saturation >= 0.35 ? 0.20 : 0.38);
-  final brightened = Color.lerp(color, Colors.white, liftMix) ?? color;
-  return Color.lerp(color, brightened, t) ?? brightened;
+
+  // Near-white neutral surfaces (e.g. light bgElevated #FFFEFC) have tiny
+  // chroma despite high HSL saturation; blend toward black so they darken
+  // neutrally without picking up a yellow/warm hue cast.
+  if (!tokens.isDark && hsl.lightness >= 0.95 && chroma < 0.08) {
+    final darkened = Color.lerp(color, Colors.black, 0.09) ?? color;
+    return Color.lerp(color, darkened, t) ?? darkened;
+  }
+
+  // Neutral chips, soft pastel tints, and dark muted surfaces darken in HSL
+  // lightness while keeping hue & saturation crisp.
+  final double darkenDelta;
+  if (tokens.isDark) {
+    darkenDelta = hsl.lightness > 0.22 ? 0.09 : 0.085;
+  } else {
+    darkenDelta = hsl.lightness > 0.85 ? 0.085 : 0.075;
+  }
+  final darkened = hsl
+      .withLightness((hsl.lightness - darkenDelta).clamp(0.03, 1.0))
+      .toColor();
+  return Color.lerp(color, darkened, t) ?? darkened;
 }
 
 /// Builds a strict flat-geometric Material 3 [ThemeData] conforming to Valance UI laws:
