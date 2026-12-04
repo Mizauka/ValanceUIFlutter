@@ -58,6 +58,93 @@ class VlExpandableHeaderTopInset extends InheritedWidget {
       (topClearance - oldWidget.topClearance).abs() > 0.1;
 }
 
+enum VlEdgeScrimOrigin { top, bottom }
+
+/// Pure-color edge fade generated directly via a Gaussian blur
+/// (`MaskFilter.blur`) over a solid [color] rectangle, producing an
+/// infinitely smooth (`erfc`) falloff with zero gradient stop banding or
+/// hard clip edges.
+class VlBlurredEdgeScrim extends StatelessWidget {
+  const VlBlurredEdgeScrim({
+    super.key,
+    required this.color,
+    required this.origin,
+    required this.solidExtent,
+    required this.blurSigma,
+  });
+
+  final Color color;
+  final VlEdgeScrimOrigin origin;
+
+  /// Distance from [origin] where the unblurred solid block ends (the 50%
+  /// alpha inflection line of the Gaussian blur).
+  final double solidExtent;
+
+  /// Gaussian blur standard deviation in logical pixels. Ensure the host box
+  /// height is at least `solidExtent + blurSigma * 3.0` so the tail decays
+  /// cleanly to `0` before the widget boundary.
+  final double blurSigma;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _VlBlurredEdgeScrimPainter(
+            color: color,
+            origin: origin,
+            solidExtent: solidExtent,
+            blurSigma: blurSigma,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _VlBlurredEdgeScrimPainter extends CustomPainter {
+  const _VlBlurredEdgeScrimPainter({
+    required this.color,
+    required this.origin,
+    required this.solidExtent,
+    required this.blurSigma,
+  });
+
+  final Color color;
+  final VlEdgeScrimOrigin origin;
+  final double solidExtent;
+  final double blurSigma;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || blurSigma <= 0) return;
+    final pad = blurSigma * 4.0;
+    final paint = Paint()
+      ..color = color
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, blurSigma);
+
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    final Rect solidRect = origin == VlEdgeScrimOrigin.top
+        ? Rect.fromLTRB(-pad, -pad, size.width + pad, solidExtent)
+        : Rect.fromLTRB(
+            -pad,
+            size.height - solidExtent,
+            size.width + pad,
+            size.height + pad,
+          );
+    canvas.drawRect(solidRect, paint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _VlBlurredEdgeScrimPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.origin != origin ||
+      (oldDelegate.solidExtent - solidExtent).abs() > 0.25 ||
+      (oldDelegate.blurSigma - blurSigma).abs() > 0.25;
+}
+
 /// Tracks vertical scroll offset, top-overscroll expansion state, collapse
 /// scroll-gating, and the frame-locked visual expansion progress (`0.0 .. 1.0`)
 /// shared between [VlCollapsibleMobileBar] and [VlExpandableHeaderBodyShift].
@@ -845,40 +932,29 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
         final p = _anim.value.clamp(0.0, 1.0);
         final titleScale = ui.lerpDouble(1.0, widget.expandedTitleScale, p)!;
         final contentH = collapsedH + widget.expandedExtraHeight * p;
-
         final totalH = topInset + contentH;
-        final safeStop = totalH > 0
-            ? (topInset / totalH).clamp(0.0, 0.85)
-            : 0.0;
-        final s1 = (safeStop + (1.0 - safeStop) * 0.36).clamp(0.0, 1.0);
-        final s2 = (safeStop + (1.0 - safeStop) * 0.66).clamp(0.0, 1.0);
-        final s3 = (safeStop + (1.0 - safeStop) * 0.88).clamp(0.0, 1.0);
+        const blurSigma = 16.0;
+        final solidExtent = topInset + contentH * 0.58;
+        final scrimH = math.max(totalH, solidExtent + blurSigma * 3.4);
 
         return SizedBox(
           height: totalH,
           child: Stack(
+            clipBehavior: Clip.none,
             fit: StackFit.expand,
             children: [
-              // Always-on borderless pure-color gradient scrim right behind the
-              // header title/buttons so scrolling content glides behind cleanly
-              // from the very first pixel (zero transparent-to-gradient flash).
-              IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        t.bgBase,
-                        t.bgBase,
-                        t.bgBase.withValues(alpha: 0.97),
-                        t.bgBase.withValues(alpha: 0.85),
-                        t.bgBase.withValues(alpha: 0.45),
-                        t.bgBase.withValues(alpha: 0.0),
-                      ],
-                      stops: [0.0, safeStop, s1, s2, s3, 1.0],
-                    ),
-                  ),
+              // Always-on Gaussian-blurred pure-color top scrim (zero gradient
+              // banding, zero transparent-to-gradient scroll flash).
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: scrimH,
+                child: VlBlurredEdgeScrim(
+                  color: t.bgBase,
+                  origin: VlEdgeScrimOrigin.top,
+                  solidExtent: solidExtent,
+                  blurSigma: blurSigma,
                 ),
               ),
               Padding(

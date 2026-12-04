@@ -10,7 +10,9 @@ import 'package:material_ui/material_ui.dart';
 import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
 import '../navigation/vl_expandable_header.dart'
     show
+        VlBlurredEdgeScrim,
         VlCollapsibleMobileBar,
+        VlEdgeScrimOrigin,
         VlExpandableHeaderBodyShift,
         VlExpandableHeaderController,
         VlExpandableHeaderScrollObserver,
@@ -394,24 +396,12 @@ class _VlPushPageState extends State<VlPushPage>
                       left: 0,
                       right: 0,
                       bottom: 0,
-                      height: safeBottom + 44.0,
-                      child: IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.bottomCenter,
-                              end: Alignment.topCenter,
-                              colors: [
-                                t.bgBase,
-                                t.bgBase.withValues(alpha: 0.96),
-                                t.bgBase.withValues(alpha: 0.80),
-                                t.bgBase.withValues(alpha: 0.38),
-                                t.bgBase.withValues(alpha: 0.0),
-                              ],
-                              stops: const [0.0, 0.30, 0.60, 0.84, 1.0],
-                            ),
-                          ),
-                        ),
+                      height: safeBottom + 20.0 + 14.0 * 3.4,
+                      child: VlBlurredEdgeScrim(
+                        color: t.bgBase,
+                        origin: VlEdgeScrimOrigin.bottom,
+                        solidExtent: safeBottom + 20.0,
+                        blurSigma: 14.0,
                       ),
                     ),
                 ],

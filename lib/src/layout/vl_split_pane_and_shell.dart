@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../navigation/vl_expandable_header.dart'
     show
+        VlBlurredEdgeScrim,
+        VlEdgeScrimOrigin,
         VlExpandableHeaderBodyShift,
         VlExpandableHeaderController,
         VlExpandableHeaderTopInset;
@@ -548,6 +550,10 @@ class VlWorkbenchShell extends StatelessWidget {
       final scale = context.vlScale;
       final safeTop = MediaQuery.paddingOf(context).top;
       final collapsedBarH = scale.rowHeight + scale.panePad * 2 + safeTop;
+      const bottomBlurSigma = 20.0;
+      final bottomSolidExtent = mobileDock != null
+          ? VlDockSheet.dockedClearance(context, extraGap: 0.0) * 0.62
+          : 0.0;
       return VlPushDrawer(
         open: mobileDrawerOpen,
         disabled: mobileDrawerDisabled,
@@ -589,24 +595,12 @@ class VlWorkbenchShell extends StatelessWidget {
                   left: 0,
                   right: 0,
                   bottom: 0,
-                  height: VlDockSheet.dockedClearance(context, extraGap: 8.0),
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.bottomCenter,
-                          end: Alignment.topCenter,
-                          colors: [
-                            t.bgBase,
-                            t.bgBase.withValues(alpha: 0.97),
-                            t.bgBase.withValues(alpha: 0.84),
-                            t.bgBase.withValues(alpha: 0.44),
-                            t.bgBase.withValues(alpha: 0.0),
-                          ],
-                          stops: const [0.0, 0.34, 0.66, 0.86, 1.0],
-                        ),
-                      ),
-                    ),
+                  height: bottomSolidExtent + bottomBlurSigma * 3.4,
+                  child: VlBlurredEdgeScrim(
+                    color: t.bgBase,
+                    origin: VlEdgeScrimOrigin.bottom,
+                    solidExtent: bottomSolidExtent,
+                    blurSigma: bottomBlurSigma,
                   ),
                 ),
               ?mobileDock,
