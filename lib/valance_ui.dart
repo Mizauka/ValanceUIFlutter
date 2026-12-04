@@ -23,6 +23,8 @@ export 'src/charts/vl_chart_hover_overlay.dart';
 export 'src/charts/vl_chart_math.dart';
 export 'src/charts/vl_chart_scrubber.dart';
 export 'src/charts/vl_chart_stage.dart';
+export 'src/charts/vl_quadrant_canvas.dart';
+export 'src/charts/vl_quadrant_math.dart';
 
 export 'src/data/vl_data_basics.dart';
 export 'src/data/vl_day_timeline_group.dart';
