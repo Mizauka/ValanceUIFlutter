@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:valance_ui/valance_ui.dart';
@@ -575,6 +576,7 @@ void main() {
               matching: find.byType(Transform),
             ),
           )
+          .where((tr) => tr.transform.storage[0] > 1.01)
           .toList();
       expect(elasticTransforms, isNotEmpty);
       final m = elasticTransforms.first.transform.storage;
@@ -903,7 +905,7 @@ void main() {
   );
 
   testWidgets(
-    'VlActivityBar rail buttons support VlElasticPress drag and lift cleanly over adjacent panels',
+    'VlActivityBar rail buttons support VlElasticPress drag, preserve square-to-circle corner morph, and glide shared pill smoothly on tab switch',
     (tester) async {
       var activeId = 'history';
       await tester.pumpWidget(
@@ -924,6 +926,11 @@ void main() {
                       icon: 'flask',
                       label: 'Library',
                     ),
+                    VlActivityItem(
+                      id: 'colors',
+                      icon: 'palette',
+                      label: 'Colors',
+                    ),
                   ],
                   onSelect: (it) => setState(() => activeId = it.id),
                 ),
@@ -941,6 +948,10 @@ void main() {
         matching: find.byType(VlIcon),
       );
       final firstCenter = tester.getCenter(railIcons.first);
+      final thirdCenter = tester.getCenter(railIcons.last);
+
+      // 1. Dragging the already-active button swells & translates cleanly in
+      //    VlElasticPress's elevated overlay.
       final drag = await tester.startGesture(
         firstCenter,
         kind: PointerDeviceKind.mouse,
@@ -949,7 +960,6 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
-      // Verify an elastic Transform is active in the activity bar overlay.
       final activeTransforms = tester
           .widgetList<Transform>(
             find.descendant(
@@ -966,10 +976,63 @@ void main() {
       await drag.up();
       await tester.pumpAndSettle();
 
-      // Tapping inactive item still switches activeId cleanly.
-      await tester.tap(railIcons.last);
+      // 2. Pressing an inactive button animates corner radius progressively
+      //    from square (0) toward circle (btnSize/2) rather than snapping.
+      final inactivePress = await tester.startGesture(
+        thirdCenter,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+
+      // Verify mid-flight corner radius is strictly between 0 and full circle.
+      final decoratedBoxes = tester
+          .renderObjectList<RenderDecoratedBox>(
+            find.descendant(
+              of: find.byType(VlActivityBar),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .where((rb) {
+            final d = rb.decoration;
+            if (d is! BoxDecoration || d.borderRadius is! BorderRadius) {
+              return false;
+            }
+            final r = (d.borderRadius! as BorderRadius).topLeft.x;
+            return r > 0.5 && r < 17.5;
+          });
+      expect(decoratedBoxes, isNotEmpty);
+
+      // 3. Releasing tap switches activeId and keeps the shared active pill
+      //    visible & gliding mid-flight between top and bottom items.
+      await inactivePress.up();
+      await tester.pump();
+      await tester.pump(); // post-frame measure starts _pillY spring
+      expect(activeId, 'colors');
+      await tester.pump(const Duration(milliseconds: 90));
+
+      final midFlightPills = tester
+          .widgetList<Positioned>(
+            find.descendant(
+              of: find.byType(VlActivityBar),
+              matching: find.byType(Positioned),
+            ),
+          )
+          .where((p) {
+            final top = p.top;
+            final w = p.width;
+            final h = p.height;
+            return top != null &&
+                w != null &&
+                h != null &&
+                w >= 30.0 &&
+                h >= 30.0 &&
+                top > 4.0 &&
+                top < (thirdCenter.dy - firstCenter.dy - 4.0);
+          });
+      expect(midFlightPills, isNotEmpty);
+
       await tester.pumpAndSettle();
-      expect(activeId, 'library');
     },
   );
 }

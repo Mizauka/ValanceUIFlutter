@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
 import '../icons/vl_icon.dart';
@@ -54,12 +53,11 @@ class VlActivityBar extends StatefulWidget {
   State<VlActivityBar> createState() => _VlActivityBarState();
 }
 
-typedef _RailDragState = ({
+typedef _ActiveDragState = ({
   String? id,
   Offset offset,
   double scale,
   bool pressed,
-  Rect rect,
 });
 
 class _VlActivityBarState extends State<VlActivityBar>
@@ -70,22 +68,18 @@ class _VlActivityBarState extends State<VlActivityBar>
         bounce: 0.10,
       );
 
-  static const _RailDragState _idleDrag = (
+  static const _ActiveDragState _idleActiveDrag = (
     id: null,
     offset: Offset.zero,
     scale: 1.0,
     pressed: false,
-    rect: Rect.zero,
   );
 
   final GlobalKey _stackKey = GlobalKey();
-  final LayerLink _stackLayerLink = LayerLink();
-  final OverlayPortalController _overlayCtrl = OverlayPortalController();
-  final ValueNotifier<String?> _overlaidItemId = ValueNotifier<String?>(null);
-  final ValueNotifier<_RailDragState> _dragMotion = ValueNotifier(
-    _idleDrag,
-  );
   final Map<String, GlobalKey> _itemKeys = {};
+  final ValueNotifier<_ActiveDragState> _activeDrag = ValueNotifier(
+    _idleActiveDrag,
+  );
 
   late final VlSpring _pillX = VlSpring(this, 0.0, rest: 0.4);
   late final VlSpring _pillY = VlSpring(this, 0.0, rest: 0.4);
@@ -98,12 +92,9 @@ class _VlActivityBarState extends State<VlActivityBar>
     _pillW,
     _pillH,
     _jelly,
-    _dragMotion,
-    _overlaidItemId,
+    _activeDrag,
   ]);
 
-  bool _hasOverlay = false;
-  bool _overlaySyncScheduled = false;
   bool _hasMeasured = false;
   bool _measureScheduled = false;
   bool _pendingAnim = false;
@@ -134,14 +125,16 @@ class _VlActivityBarState extends State<VlActivityBar>
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _hasOverlay = Overlay.maybeOf(context) != null;
-  }
-
-  @override
   void didUpdateWidget(covariant VlActivityBar oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeId != widget.activeId ||
+        oldWidget.activeVisible != widget.activeVisible) {
+      // Clear any stationary-active drag override immediately so the shared
+      // active pill always glides smoothly from the previous tab to the new tab.
+      if (_activeDrag.value.id != null) {
+        _activeDrag.value = _idleActiveDrag;
+      }
+    }
     final layoutChanged =
         oldWidget.expanded != widget.expanded ||
         oldWidget.mobile != widget.mobile ||
@@ -164,27 +157,28 @@ class _VlActivityBarState extends State<VlActivityBar>
     _pillW.dispose();
     _pillH.dispose();
     _jelly.dispose();
-    _dragMotion.dispose();
-    _overlaidItemId.dispose();
+    _activeDrag.dispose();
     super.dispose();
   }
 
-  Rect? _measureItemRect(String id) {
-    final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
-    final itemBox =
-        _itemKeys[id]?.currentContext?.findRenderObject() as RenderBox?;
-    if (stackBox == null ||
-        !stackBox.hasSize ||
-        itemBox == null ||
-        !itemBox.hasSize) {
-      return null;
-    }
-    final topLeft = stackBox.globalToLocal(itemBox.localToGlobal(Offset.zero));
-    return topLeft & itemBox.size;
-  }
+  bool get _canTakeOverActivePill =>
+      _hasMeasured &&
+      widget.activeVisible &&
+      !_pillX.isAnimating &&
+      !_pillY.isAnimating;
 
-  void _handleItemMotion(String id, VlElasticMotion motion) {
+  void _handleActiveDragMotion(
+    String id,
+    VlElasticMotion motion, {
+    required bool ownsActivePill,
+  }) {
     if (!mounted) return;
+    if (!ownsActivePill || id != widget.activeId || !widget.activeVisible) {
+      if (_activeDrag.value.id == id) {
+        _activeDrag.value = _idleActiveDrag;
+      }
+      return;
+    }
     final reduced = VlMotion.reducedOf(context);
     final active =
         !reduced &&
@@ -192,58 +186,17 @@ class _VlActivityBarState extends State<VlActivityBar>
             (motion.scale - 1.0).abs() > 5e-4 ||
             motion.offset.distance > 0.05);
     if (!active) {
-      if (_dragMotion.value.id == id) {
-        _dragMotion.value = _idleDrag;
-        _syncOverlayPortal();
+      if (_activeDrag.value.id == id) {
+        _activeDrag.value = _idleActiveDrag;
       }
       return;
     }
-
-    Rect rect = _dragMotion.value.id == id ? _dragMotion.value.rect : Rect.zero;
-    if (rect.isEmpty) {
-      rect = _measureItemRect(id) ?? Rect.zero;
-    }
-    _dragMotion.value = (
+    _activeDrag.value = (
       id: id,
       offset: motion.offset,
       scale: motion.scale,
       pressed: motion.pressed,
-      rect: rect,
     );
-    _syncOverlayPortal();
-  }
-
-  void _syncOverlayPortal() {
-    if (!mounted) return;
-    final reduced = VlMotion.reducedOf(context);
-    final d = _dragMotion.value;
-    final wantId =
-        (_hasOverlay && !reduced && d.id != null && !d.rect.isEmpty)
-        ? d.id
-        : null;
-    final wantOverlay = wantId != null;
-    if (wantOverlay == _overlayCtrl.isShowing &&
-        _overlaidItemId.value == wantId) {
-      return;
-    }
-    final phase = SchedulerBinding.instance.schedulerPhase;
-    if (phase == SchedulerPhase.persistentCallbacks) {
-      if (_overlaySyncScheduled) return;
-      _overlaySyncScheduled = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _overlaySyncScheduled = false;
-        _syncOverlayPortal();
-      });
-      return;
-    }
-    if (wantOverlay) {
-      if (!_overlayCtrl.isShowing) _overlayCtrl.show();
-    } else {
-      if (_overlayCtrl.isShowing) _overlayCtrl.hide();
-    }
-    if (_overlaidItemId.value != wantId) {
-      _overlaidItemId.value = wantId;
-    }
   }
 
   void _onPillMoved() {
@@ -275,152 +228,37 @@ class _VlActivityBarState extends State<VlActivityBar>
 
   void _measureActive({required bool enableAnim}) {
     if (!mounted) return;
-    final rect = _measureItemRect(widget.activeId);
-    if (rect == null) {
+    final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    final itemBox =
+        _itemKeys[widget.activeId]?.currentContext?.findRenderObject()
+            as RenderBox?;
+    if (stackBox == null ||
+        !stackBox.hasSize ||
+        itemBox == null ||
+        !itemBox.hasSize) {
       if (_hasMeasured && _activeItem == null) {
         setState(() => _hasMeasured = false);
       }
       return;
     }
+    final topLeft = stackBox.globalToLocal(itemBox.localToGlobal(Offset.zero));
+    final sz = itemBox.size;
     final reduced = VlMotion.reducedOf(context);
     if (!_hasMeasured || !enableAnim || reduced) {
-      _pillX.jumpTo(rect.left);
-      _pillY.jumpTo(rect.top);
-      _pillW.jumpTo(rect.width);
-      _pillH.jumpTo(rect.height);
+      _pillX.jumpTo(topLeft.dx);
+      _pillY.jumpTo(topLeft.dy);
+      _pillW.jumpTo(sz.width);
+      _pillH.jumpTo(sz.height);
       _jelly.jumpTo(0.0);
       if (!_hasMeasured) {
         setState(() => _hasMeasured = true);
       }
     } else {
-      _pillX.springTo(rect.left, _desktopRailSpring);
-      _pillY.springTo(rect.top, _desktopRailSpring);
-      _pillW.springTo(rect.width, _desktopRailSpring);
-      _pillH.springTo(rect.height, _desktopRailSpring);
+      _pillX.springTo(topLeft.dx, _desktopRailSpring);
+      _pillY.springTo(topLeft.dy, _desktopRailSpring);
+      _pillW.springTo(sz.width, _desktopRailSpring);
+      _pillH.springTo(sz.height, _desktopRailSpring);
     }
-  }
-
-  Widget _buildOverlaidRailButton({
-    required VlThemeTokens t,
-    required VlScaleMetrics scale,
-    required double btnSize,
-    required double iconSize,
-  }) {
-    return ValueListenableBuilder<_RailDragState>(
-      valueListenable: _dragMotion,
-      builder: (context, drag, _) {
-        final item = _findItem(drag.id);
-        if (item == null || drag.rect.isEmpty) {
-          return const SizedBox.shrink();
-        }
-        final isActive = widget.activeVisible && item.id == widget.activeId;
-        final baseBg = isActive
-            ? (item.secondaryTone ? t.secondary.base : t.primary.base)
-            : t.bgHover;
-        final pressT = drag.pressed
-            ? 1.0
-            : ((drag.scale - 1.0) / 0.14).clamp(0.0, 1.0);
-        final bg = vlPressBrighten(baseBg, tokens: t, amount: pressT);
-        final fg = isActive
-            ? (item.secondaryTone ? t.secondary.ink : t.primary.ink)
-            : t.textPrimary;
-        final matrix = Matrix4.identity()
-          ..setEntry(0, 3, drag.offset.dx)
-          ..setEntry(1, 3, drag.offset.dy)
-          ..setEntry(0, 0, drag.scale)
-          ..setEntry(1, 1, drag.scale);
-
-        return Positioned.fill(
-          child: ExcludeSemantics(
-            child: IgnorePointer(
-              child: CompositedTransformFollower(
-                link: _stackLayerLink,
-                showWhenUnlinked: false,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned(
-                      left: drag.rect.left,
-                      top: drag.rect.top,
-                      width: drag.rect.width,
-                      height: drag.rect.height,
-                      child: Transform(
-                        alignment: Alignment.center,
-                        transform: matrix,
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Container(
-                              width: drag.rect.width,
-                              height: drag.rect.height,
-                              decoration: BoxDecoration(
-                                color: bg,
-                                borderRadius: BorderRadius.circular(btnSize / 2),
-                              ),
-                              padding: widget.expanded
-                                  ? const EdgeInsets.symmetric(horizontal: 11)
-                                  : EdgeInsets.zero,
-                              child: Row(
-                                mainAxisAlignment: widget.expanded
-                                    ? MainAxisAlignment.start
-                                    : MainAxisAlignment.center,
-                                children: [
-                                  VlIcon(item.icon, size: iconSize, color: fg),
-                                  if (widget.expanded) ...[
-                                    const SizedBox(width: 9),
-                                    Expanded(
-                                      child: Text(
-                                        item.label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: fg,
-                                          fontSize: scale.fontMd,
-                                          fontWeight: FontWeight.w600,
-                                          decoration: TextDecoration.none,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            if (item.badge != null)
-                              Positioned(
-                                top: -4,
-                                right: -6,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                    vertical: 1,
-                                  ),
-                                  decoration: ShapeDecoration(
-                                    color: t.secondary.base,
-                                    shape: const StadiumBorder(),
-                                  ),
-                                  child: Text(
-                                    item.badge!,
-                                    style: TextStyle(
-                                      color: t.secondary.ink,
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w600,
-                                      decoration: TextDecoration.none,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
   }
 
   @override
@@ -443,13 +281,16 @@ class _VlActivityBarState extends State<VlActivityBar>
       item: item,
       isActive: widget.activeVisible && item.id == widget.activeId,
       sharedPillActive: _hasMeasured,
-      overlaidItemId: _overlaidItemId,
-      hasOverlay: _hasOverlay,
+      canTakeOverActivePill: () => _canTakeOverActivePill,
       railWidth: w,
       btnSize: btnSize,
       iconSize: iconSize,
       expanded: widget.expanded,
-      onMotionChanged: (motion) => _handleItemMotion(item.id, motion),
+      onActiveDragMotion: (motion, ownsActivePill) => _handleActiveDragMotion(
+        item.id,
+        motion,
+        ownsActivePill: ownsActivePill,
+      ),
       onTap: () => widget.onSelect(item),
     );
 
@@ -497,161 +338,6 @@ class _VlActivityBarState extends State<VlActivityBar>
             hostH - (padY * 2 + mediaPad.top + mediaPad.bottom),
           );
 
-          final Widget railStack = Stack(
-            key: _stackKey,
-            clipBehavior: Clip.none,
-            children: [
-              if (_hasMeasured && activeItem != null)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: AnimatedBuilder(
-                      animation: _pillMotion,
-                      builder: (context, _) {
-                        final j = reduced ? 0.0 : _jelly.value;
-                        final sy = (1.0 + j).clamp(0.88, 1.24);
-                        // Compress cross-axis by up to ~15% mid-flight.
-                        final sx = (1.0 - j * 1.1).clamp(0.84, 1.08);
-                        final pillW = math.max(0.0, _pillW.value);
-                        final pillH = math.max(0.0, _pillH.value);
-                        final showPill = widget.activeVisible;
-                        final drag = _dragMotion.value;
-                        final activeDragging =
-                            showPill && drag.id == widget.activeId;
-                        final activeOverlaid =
-                            _overlaidItemId.value == widget.activeId;
-                        final inlineDx = activeDragging && !activeOverlaid
-                            ? drag.offset.dx
-                            : 0.0;
-                        final inlineDy = activeDragging && !activeOverlaid
-                            ? drag.offset.dy
-                            : 0.0;
-                        final inlineScale = activeDragging && !activeOverlaid
-                            ? drag.scale
-                            : 1.0;
-                        final resolvedPillColor = activeDragging
-                            ? vlPressBrighten(
-                                activeColor,
-                                tokens: t,
-                                amount: drag.pressed
-                                    ? 1.0
-                                    : ((drag.scale - 1.0) / 0.14).clamp(
-                                        0.0,
-                                        1.0,
-                                      ),
-                              )
-                            : activeColor;
-
-                        return Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Positioned(
-                              left: -padX,
-                              top:
-                                  _pillY.value +
-                                  (pillH - 22.0) / 2 +
-                                  (activeDragging ? drag.offset.dy * 0.25 : 0.0),
-                              child: AnimatedOpacity(
-                                duration: reduced
-                                    ? VlMotion.reducedFade
-                                    : VlMotion.fast,
-                                opacity: showPill ? 1.0 : 0.0,
-                                child: Transform(
-                                  alignment: Alignment.center,
-                                  transform: Matrix4.diagonal3Values(
-                                    1.0,
-                                    sy,
-                                    1.0,
-                                  ),
-                                  child: AnimatedContainer(
-                                    duration: reduced
-                                        ? VlMotion.reducedFade
-                                        : VlMotion.normal,
-                                    curve: VlMotion.standard,
-                                    width: 3.5,
-                                    height: 22.0,
-                                    color: resolvedPillColor,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (!activeOverlaid)
-                              Positioned(
-                                left: _pillX.value + inlineDx,
-                                top: _pillY.value + inlineDy,
-                                width: pillW,
-                                height: pillH,
-                                child: AnimatedOpacity(
-                                  duration: reduced
-                                      ? VlMotion.reducedFade
-                                      : VlMotion.fast,
-                                  opacity: showPill ? 1.0 : 0.0,
-                                  child: Transform(
-                                    alignment: Alignment.center,
-                                    transform: Matrix4.diagonal3Values(
-                                      sx * inlineScale,
-                                      sy * inlineScale,
-                                      1.0,
-                                    ),
-                                    child: AnimatedContainer(
-                                      duration: reduced
-                                          ? VlMotion.reducedFade
-                                          : (activeDragging
-                                                ? VlMotion.fast
-                                                : VlMotion.normal),
-                                      curve: VlMotion.standard,
-                                      decoration: BoxDecoration(
-                                        color: resolvedPillColor,
-                                        borderRadius: BorderRadius.circular(
-                                          btnSize / 2,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  minWidth: innerW,
-                  maxWidth: innerW,
-                  minHeight: minH,
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    buildTopColumn(),
-                    if (widget.bottomItems.isNotEmpty) ...[
-                      SizedBox(height: scale.activityGap),
-                      buildBottomColumn(),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          );
-
-          final Widget hostContent = _hasOverlay
-              ? OverlayPortal(
-                  controller: _overlayCtrl,
-                  overlayChildBuilder: (_) => _buildOverlaidRailButton(
-                    t: t,
-                    scale: scale,
-                    btnSize: btnSize,
-                    iconSize: iconSize,
-                  ),
-                  child: CompositedTransformTarget(
-                    link: _stackLayerLink,
-                    child: railStack,
-                  ),
-                )
-              : railStack;
-
           return NotificationListener<SizeChangedLayoutNotification>(
             onNotification: (_) {
               _scheduleMeasure(enableAnim: false);
@@ -665,7 +351,142 @@ class _VlActivityBarState extends State<VlActivityBar>
                   padX,
                   padY + mediaPad.bottom,
                 ),
-                child: hostContent,
+                child: Stack(
+                  key: _stackKey,
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (_hasMeasured && activeItem != null)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: AnimatedBuilder(
+                            animation: _pillMotion,
+                            builder: (context, _) {
+                              final j = reduced ? 0.0 : _jelly.value;
+                              final sy = (1.0 + j).clamp(0.88, 1.24);
+                              // Compress cross-axis by up to ~15% mid-flight.
+                              final sx = (1.0 - j * 1.1).clamp(0.84, 1.08);
+                              final pillW = math.max(0.0, _pillW.value);
+                              final pillH = math.max(0.0, _pillH.value);
+                              final showPill = widget.activeVisible;
+                              final drag = _activeDrag.value;
+                              final activeTakenOver =
+                                  showPill &&
+                                  drag.id == widget.activeId &&
+                                  !_pillX.isAnimating &&
+                                  !_pillY.isAnimating;
+                              final stripColor = activeTakenOver
+                                  ? vlPressBrighten(
+                                      activeColor,
+                                      tokens: t,
+                                      amount: drag.pressed
+                                          ? 1.0
+                                          : ((drag.scale - 1.0) / 0.14).clamp(
+                                              0.0,
+                                              1.0,
+                                            ),
+                                    )
+                                  : activeColor;
+
+                              return Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Positioned(
+                                    left: -padX,
+                                    top:
+                                        _pillY.value +
+                                        (pillH - 22.0) / 2 +
+                                        (activeTakenOver
+                                            ? drag.offset.dy * 0.25
+                                            : 0.0),
+                                    child: AnimatedOpacity(
+                                      duration: reduced
+                                          ? VlMotion.reducedFade
+                                          : VlMotion.fast,
+                                      opacity: showPill ? 1.0 : 0.0,
+                                      child: Transform(
+                                        alignment: Alignment.center,
+                                        transform: Matrix4.diagonal3Values(
+                                          1.0,
+                                          sy,
+                                          1.0,
+                                        ),
+                                        child: AnimatedContainer(
+                                          duration: reduced
+                                              ? VlMotion.reducedFade
+                                              : VlMotion.normal,
+                                          curve: VlMotion.standard,
+                                          width: 3.5,
+                                          height: 22.0,
+                                          color: stripColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  // Only hide the stationary inline pill while
+                                  // the already-active button is actively being
+                                  // dragged inside VlElasticPress's top overlay.
+                                  // Switching to another tab ALWAYS keeps this
+                                  // shared pill visible so it glides smoothly.
+                                  if (!activeTakenOver)
+                                    Positioned(
+                                      left: _pillX.value,
+                                      top: _pillY.value,
+                                      width: pillW,
+                                      height: pillH,
+                                      child: AnimatedOpacity(
+                                        duration: reduced
+                                            ? VlMotion.reducedFade
+                                            : VlMotion.fast,
+                                        opacity: showPill ? 1.0 : 0.0,
+                                        child: Transform(
+                                          alignment: Alignment.center,
+                                          transform: Matrix4.diagonal3Values(
+                                            sx,
+                                            sy,
+                                            1.0,
+                                          ),
+                                          child: AnimatedContainer(
+                                            duration: reduced
+                                                ? VlMotion.reducedFade
+                                                : VlMotion.normal,
+                                            curve: VlMotion.standard,
+                                            decoration: BoxDecoration(
+                                              color: activeColor,
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    btnSize / 2,
+                                                  ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: innerW,
+                        maxWidth: innerW,
+                        minHeight: minH,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          buildTopColumn(),
+                          if (widget.bottomItems.isNotEmpty) ...[
+                            SizedBox(height: scale.activityGap),
+                            buildBottomColumn(),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -681,13 +502,12 @@ class _ActivityRailButton extends StatefulWidget {
     required this.item,
     required this.isActive,
     required this.sharedPillActive,
-    required this.overlaidItemId,
-    required this.hasOverlay,
+    required this.canTakeOverActivePill,
     required this.railWidth,
     required this.btnSize,
     required this.iconSize,
     required this.expanded,
-    required this.onMotionChanged,
+    required this.onActiveDragMotion,
     required this.onTap,
   });
 
@@ -695,13 +515,13 @@ class _ActivityRailButton extends StatefulWidget {
   final VlActivityItem item;
   final bool isActive;
   final bool sharedPillActive;
-  final ValueNotifier<String?> overlaidItemId;
-  final bool hasOverlay;
+  final bool Function() canTakeOverActivePill;
   final double railWidth;
   final double btnSize;
   final double iconSize;
   final bool expanded;
-  final ValueChanged<VlElasticMotion> onMotionChanged;
+  final void Function(VlElasticMotion motion, bool ownsActivePill)
+  onActiveDragMotion;
   final VoidCallback onTap;
 
   @override
@@ -713,12 +533,61 @@ class _ActivityRailButtonState extends State<_ActivityRailButton> {
   bool _pressing = false;
   bool _elasticPressing = false;
 
+  // True only when a press gesture started while this button was ALREADY the
+  // settled active tab, so dragging it carries its active orange circle cleanly
+  // into VlElasticPress's topmost overlay without interfering with tab-switch
+  // pill glides.
+  bool _ownsActivePill = false;
+  double _activePressAmount = 0.0;
+
+  @override
+  void didUpdateWidget(covariant _ActivityRailButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.isActive && _ownsActivePill) {
+      _ownsActivePill = false;
+      _activePressAmount = 0.0;
+    }
+  }
+
+  void _handleElasticPressed(bool active) {
+    if (!mounted) return;
+    if (active) {
+      _ownsActivePill = widget.isActive && widget.canTakeOverActivePill();
+      _activePressAmount = _ownsActivePill ? 1.0 : 0.0;
+    }
+    if (_elasticPressing != active) {
+      setState(() => _elasticPressing = active);
+    }
+  }
+
+  void _handleElasticMotion(VlElasticMotion motion) {
+    final activeMotion =
+        motion.pressed ||
+        (motion.scale - 1.0).abs() > 5e-4 ||
+        motion.offset.distance > 0.05;
+    if (!activeMotion && _ownsActivePill) {
+      _ownsActivePill = false;
+      _activePressAmount = 0.0;
+      if (mounted) setState(() {});
+    } else if (_ownsActivePill) {
+      final nextAmount = motion.pressed
+          ? 1.0
+          : ((motion.scale - 1.0) / 0.14).clamp(0.0, 1.0);
+      if ((nextAmount - _activePressAmount).abs() > 0.02) {
+        _activePressAmount = nextAmount;
+        if (mounted) setState(() {});
+      }
+    }
+    widget.onActiveDragMotion(motion, _ownsActivePill && widget.isActive);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
     final reduced = VlMotion.reducedOf(context);
     final activePress = _pressing || _elasticPressing;
+    final carryingActivePill = _ownsActivePill && widget.isActive;
     final paintLocalActive = widget.isActive && !widget.sharedPillActive;
 
     final Color baseBg;
@@ -727,11 +596,7 @@ class _ActivityRailButtonState extends State<_ActivityRailButton> {
           ? (_hover ? t.secondary.hover : t.secondary.base)
           : (_hover ? t.primary.hover : t.primary.base);
     } else if (widget.isActive) {
-      baseBg = _hover
-          ? (widget.item.secondaryTone
-                ? t.secondary.hover.withValues(alpha: 0.35)
-                : t.primary.hover.withValues(alpha: 0.35))
-          : Colors.transparent;
+      baseBg = Colors.transparent;
     } else {
       baseBg = (_hover || activePress)
           ? t.bgHover
@@ -739,11 +604,21 @@ class _ActivityRailButtonState extends State<_ActivityRailButton> {
     }
 
     final Color bg;
-    if (activePress && !(widget.isActive && widget.sharedPillActive)) {
+    if (activePress && !widget.isActive) {
+      bg = vlPressBrighten(baseBg, tokens: t);
+    } else if (activePress && paintLocalActive) {
       bg = vlPressBrighten(baseBg, tokens: t);
     } else {
       bg = baseBg;
     }
+
+    final Color? carriedPillColor = carryingActivePill
+        ? vlPressBrighten(
+            widget.item.secondaryTone ? t.secondary.base : t.primary.base,
+            tokens: t,
+            amount: _activePressAmount,
+          )
+        : null;
 
     final fg = widget.isActive
         ? (widget.item.secondaryTone ? t.secondary.ink : t.primary.ink)
@@ -774,24 +649,9 @@ class _ActivityRailButtonState extends State<_ActivityRailButton> {
             });
           }
         },
-        child: ValueListenableBuilder<String?>(
-          valueListenable: widget.overlaidItemId,
-          builder: (context, overlaidId, child) {
-            final isOverlaid = widget.hasOverlay && overlaidId == widget.item.id;
-            return VlElasticPress(
-              applyTransform: !isOverlaid,
-              onPressedChanged: (active) {
-                if (mounted && _elasticPressing != active) {
-                  setState(() => _elasticPressing = active);
-                }
-              },
-              onMotionChanged: widget.onMotionChanged,
-              child: Opacity(
-                opacity: isOverlaid ? 0.0 : 1.0,
-                child: child,
-              ),
-            );
-          },
+        child: VlElasticPress(
+          onPressedChanged: _handleElasticPressed,
+          onMotionChanged: _handleElasticMotion,
           child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.centerLeft,
@@ -815,12 +675,25 @@ class _ActivityRailButtonState extends State<_ActivityRailButton> {
                     ),
                   ),
                 ),
+              if (carriedPillColor != null)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: carriedPillColor,
+                        borderRadius: BorderRadius.circular(widget.btnSize / 2),
+                      ),
+                    ),
+                  ),
+                ),
               AnimatedContainer(
                 key: widget.buttonKey,
                 duration: reduced
                     ? VlMotion.reducedFade
-                    : (activePress ? VlMotion.fast : VlMotion.normal),
-                curve: VlMotion.decel,
+                    : (widget.isActive && !carryingActivePill
+                          ? VlMotion.fast
+                          : VlMotion.morph),
+                curve: VlMotion.standard,
                 width: widget.expanded ? double.infinity : widget.btnSize,
                 height: widget.btnSize,
                 decoration: BoxDecoration(color: bg, borderRadius: radius),
