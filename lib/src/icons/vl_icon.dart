@@ -734,6 +734,19 @@ final Map<String, List<VlIconNode>> vlIconRegistry = {
       strokeWidth: 1.35,
     ),
   ],
+  'undo': const [
+    VlIconNode.path('M5.5 3.2L2.5 6.2L5.5 9.2', strokeWidth: 1.45),
+    VlIconNode.path(
+      'M2.8 6.2H9.6C11.8 6.2 13.4 7.7 13.4 9.7C13.4 11.7 11.8 13.2 9.6 13.2H6.5',
+      strokeWidth: 1.45,
+    ),
+  ],
+  'maximize': const [
+    VlIconNode.path('M9.5 2.5H13.5V6.5', strokeWidth: 1.45),
+    VlIconNode.line(13.3, 2.7, 9.2, 6.8, strokeWidth: 1.45),
+    VlIconNode.path('M6.5 13.5H2.5V9.5', strokeWidth: 1.45),
+    VlIconNode.line(2.7, 13.3, 6.8, 9.2, strokeWidth: 1.45),
+  ],
 };
 
 const List<VlIconCategory> vlIconCategories = [
@@ -757,6 +770,7 @@ const List<VlIconCategory> vlIconCategories = [
       'arrow-down',
       'expand',
       'collapse',
+      'maximize',
       'window-minimize',
       'window-maximize',
       'window-restore',
@@ -800,6 +814,7 @@ const List<VlIconCategory> vlIconCategories = [
       'check',
       'close',
       'refresh',
+      'undo',
       'reset',
       'download',
       'upload',

@@ -23,6 +23,7 @@ class VlIconButton extends StatefulWidget {
     this.surface = VlIconButtonSurface.chip,
     this.disabled = false,
     this.tooltip,
+    this.iconTurns = 0.0,
     this.onPressed,
     this.onPressedWithOrigin,
     this.child,
@@ -36,6 +37,7 @@ class VlIconButton extends StatefulWidget {
   final VlIconButtonSurface surface;
   final bool disabled;
   final String? tooltip;
+  final double iconTurns;
   final VoidCallback? onPressed;
   final void Function(Offset globalPosition)? onPressedWithOrigin;
   final Widget? child;
@@ -168,7 +170,7 @@ class _VlIconButtonState extends State<VlIconButton> {
               curve: VlMotion.standard,
               builder: (context, animatedFg, _) {
                 final fg = animatedFg ?? colors.fg;
-                return widget.child != null
+                final inner = widget.child != null
                     ? IconTheme.merge(
                         data: IconThemeData(color: fg, size: _iconSize()),
                         child: widget.child!,
@@ -176,6 +178,12 @@ class _VlIconButtonState extends State<VlIconButton> {
                     : (widget.icon != null
                         ? VlIcon(widget.icon!, size: _iconSize(), color: fg)
                         : const SizedBox.shrink());
+                return AnimatedRotation(
+                  turns: widget.iconTurns,
+                  duration: VlMotion.medium,
+                  curve: VlMotion.decel,
+                  child: inner,
+                );
               },
             ),
           ),

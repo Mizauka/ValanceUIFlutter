@@ -163,6 +163,90 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(VlQuadrantCanvas), findsOneWidget);
+      // Flat borderRadius == 0 still clips painted halos via ClipRect.
+      expect(
+        find.descendant(
+          of: find.byType(VlQuadrantCanvas),
+          matching: find.byType(ClipRect),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('VlAnimatedCollapse, VlIconButton.iconTurns, and icons', () {
+    testWidgets('VlAnimatedCollapse keeps child mounted during collapse and unmounts at 0', (tester) async {
+      var expanded = true;
+      late StateSetter outerSetState;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                outerSetState = setState;
+                return VlAnimatedCollapse(
+                  expanded: expanded,
+                  duration: const Duration(milliseconds: 240),
+                  child: const SizedBox(
+                    key: ValueKey('collapse-body'),
+                    height: 120,
+                    child: Text('Collapsible content'),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byKey(const ValueKey('collapse-body')), findsOneWidget);
+      expect(tester.getSize(find.byType(VlAnimatedCollapse)).height, closeTo(120, 1));
+
+      // Trigger collapse: mid-way through, child MUST still be mounted and visibly shrinking!
+      outerSetState(() => expanded = false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(find.byKey(const ValueKey('collapse-body')), findsOneWidget);
+      final midHeight = tester.getSize(find.byType(VlAnimatedCollapse)).height;
+      expect(midHeight, greaterThan(0));
+      expect(midHeight, lessThan(120));
+
+      // After settling, child is unmounted cleanly and height is 0.
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('collapse-body')), findsNothing);
+      expect(tester.getSize(find.byType(VlAnimatedCollapse)).height, closeTo(0, 0.5));
+    });
+
+    testWidgets('VlIconButton.iconTurns rotates only inner icon and icons exist', (tester) async {
+      expect(vlIconRegistry.containsKey('undo'), isTrue);
+      expect(vlIconRegistry.containsKey('maximize'), isTrue);
+
+      final themeCtrl = VlThemeController();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: themeCtrl.materialTheme,
+          home: Scaffold(
+            body: Center(
+              child: VlIconButton(
+                icon: 'chevron-down',
+                iconTurns: 0.5,
+                onPressed: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // AnimatedRotation is INSIDE VlIconButton (not wrapping the button shell).
+      expect(
+        find.descendant(
+          of: find.byType(VlIconButton),
+          matching: find.byType(AnimatedRotation),
+        ),
+        findsOneWidget,
+      );
     });
   });
 }

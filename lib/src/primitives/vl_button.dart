@@ -22,6 +22,8 @@ class VlButton extends StatefulWidget {
     this.size = VlButtonSize.md,
     this.icon,
     this.iconRight,
+    this.iconTurns = 0.0,
+    this.iconRightTurns = 0.0,
     this.loading = false,
     this.disabled = false,
     this.block = false,
@@ -37,6 +39,8 @@ class VlButton extends StatefulWidget {
   final VlButtonSize size;
   final String? icon;
   final String? iconRight;
+  final double iconTurns;
+  final double iconRightTurns;
   final bool loading;
   final bool disabled;
   final bool block;
@@ -181,7 +185,12 @@ class _VlButtonState extends State<VlButton> {
           VlIcon('refresh', size: _iconSize(), color: colors.fg, spin: true),
           if (widget.child != null) SizedBox(width: _gap()),
         ] else if (widget.icon != null) ...[
-          VlIcon(widget.icon!, size: _iconSize(), color: colors.fg),
+          AnimatedRotation(
+            turns: widget.iconTurns,
+            duration: VlMotion.medium,
+            curve: VlMotion.decel,
+            child: VlIcon(widget.icon!, size: _iconSize(), color: colors.fg),
+          ),
           if (widget.child != null) SizedBox(width: _gap()),
         ],
         if (widget.child != null)
@@ -201,7 +210,16 @@ class _VlButtonState extends State<VlButton> {
           ),
         if (widget.iconRight != null && !widget.loading) ...[
           if (widget.child != null) SizedBox(width: _gap()),
-          VlIcon(widget.iconRight!, size: _iconSize(), color: colors.fg),
+          AnimatedRotation(
+            turns: widget.iconRightTurns,
+            duration: VlMotion.medium,
+            curve: VlMotion.decel,
+            child: VlIcon(
+              widget.iconRight!,
+              size: _iconSize(),
+              color: colors.fg,
+            ),
+          ),
         ],
       ],
     );

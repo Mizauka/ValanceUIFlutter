@@ -243,14 +243,16 @@ class _VlQuadrantCanvasState extends State<VlQuadrantCanvas> {
               child: painterWidget,
             ),
           )
-        : DecoratedBox(
-            decoration: BoxDecoration(
-              color: t.bgActivity,
-              border: widget.showBorder
-                  ? Border.all(color: t.dividerHairline)
-                  : null,
+        : ClipRect(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: t.bgActivity,
+                border: widget.showBorder
+                    ? Border.all(color: t.dividerHairline)
+                    : null,
+              ),
+              child: painterWidget,
             ),
-            child: painterWidget,
           );
 
     if (!widget.interactive) return decorated;

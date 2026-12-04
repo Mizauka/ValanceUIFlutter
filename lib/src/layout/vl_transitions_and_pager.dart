@@ -490,3 +490,129 @@ class _VlSnapPagerState extends State<VlSnapPager>
   }
 }
 
+
+/// Smooth clip-and-fade vertical expand/collapse container.
+///
+/// Unlike `AnimatedSize(child: expanded ? content : SizedBox.shrink())`, this
+/// widget keeps [child] mounted throughout the entire reverse (collapse)
+/// animation so content slides and fades away cleanly instead of disappearing
+/// on frame 0 while empty vertical whitespace slowly shrinks.
+class VlAnimatedCollapse extends StatefulWidget {
+  const VlAnimatedCollapse({
+    super.key,
+    required this.expanded,
+    required this.child,
+    this.duration = VlMotion.medium,
+    this.reverseDuration,
+    this.curve = VlMotion.decel,
+    this.reverseCurve,
+    this.fade = true,
+    this.alignment = Alignment.topCenter,
+    this.maintainState = false,
+  });
+
+  final bool expanded;
+  final Widget child;
+  final Duration duration;
+  final Duration? reverseDuration;
+  final Curve curve;
+  final Curve? reverseCurve;
+  final bool fade;
+  final AlignmentGeometry alignment;
+  final bool maintainState;
+
+  @override
+  State<VlAnimatedCollapse> createState() => _VlAnimatedCollapseState();
+}
+
+class _VlAnimatedCollapseState extends State<VlAnimatedCollapse>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late CurvedAnimation _sizeAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: widget.duration,
+      reverseDuration: widget.reverseDuration ?? widget.duration,
+      value: widget.expanded ? 1.0 : 0.0,
+    )..addStatusListener(_handleStatus);
+    _sizeAnim = _buildCurved();
+  }
+
+  CurvedAnimation _buildCurved() => CurvedAnimation(
+        parent: _ctrl,
+        curve: widget.curve,
+        reverseCurve: widget.reverseCurve ?? widget.curve,
+      );
+
+  void _handleStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && !widget.maintainState && mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant VlAnimatedCollapse oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.duration != oldWidget.duration) {
+      _ctrl.duration = widget.duration;
+    }
+    if (widget.reverseDuration != oldWidget.reverseDuration) {
+      _ctrl.reverseDuration = widget.reverseDuration ?? widget.duration;
+    }
+    if (widget.curve != oldWidget.curve ||
+        widget.reverseCurve != oldWidget.reverseCurve) {
+      _sizeAnim.dispose();
+      _sizeAnim = _buildCurved();
+    }
+    if (widget.expanded != oldWidget.expanded) {
+      if (widget.expanded) {
+        _ctrl.forward();
+      } else {
+        _ctrl.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _sizeAnim.dispose();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.expanded && _ctrl.isDismissed && !widget.maintainState) {
+      return const SizedBox.shrink();
+    }
+
+    return AnimatedBuilder(
+      animation: _sizeAnim,
+      child: widget.child,
+      builder: (context, child) {
+        final factor = _sizeAnim.value.clamp(0.0, 1.0);
+        Widget content = child!;
+        if (widget.fade && factor < 1.0) {
+          content = Opacity(
+            opacity: Curves.easeOut.transform(factor).clamp(0.0, 1.0),
+            child: content,
+          );
+        }
+        return ClipRect(
+          child: Align(
+            alignment: widget.alignment,
+            heightFactor: factor,
+            child: IgnorePointer(
+              ignoring: !widget.expanded,
+              child: content,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
