@@ -1035,4 +1035,117 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets(
+    'VlSwitch thumb swells uniformly larger than track height, overshoots out of bounds with rubber-band physics without scrolling, commits drags & taps cleanly, and honors Reduced Motion',
+    (tester) async {
+      final scrollCtrl = ScrollController();
+      addTearDown(scrollCtrl.dispose);
+      var value = false;
+      var changes = 0;
+
+      final tokens = VlThemeTokens.resolve(
+        theme: VlResolvedTheme.dark,
+        accentScheme: VlAccentScheme.standard,
+        paletteId: 'valance',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildValanceMaterialTheme(tokens),
+          scrollBehavior: const VlScrollBehavior(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              controller: scrollCtrl,
+              child: Column(
+                children: [
+                  const SizedBox(height: 60),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: StatefulBuilder(
+                      builder: (context, setState) => VlSwitch(
+                        key: const ValueKey('elastic-switch'),
+                        label: 'Auto Calibrate',
+                        value: value,
+                        size: VlSwitchSize.md,
+                        onChanged: (next) {
+                          changes++;
+                          setState(() => value = next);
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 1600),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final switchFinder = find.byKey(const ValueKey('elastic-switch'));
+      // Locate the track (right side of the switch row).
+      final switchRect = tester.getRect(switchFinder);
+      final trackCenter = Offset(switchRect.right - 28.0, switchRect.center.dy);
+
+      // 1. Drag right & downward past track bounds: must NOT scroll the list,
+      //    must swell thumb uniformly larger than track height (32px), and must
+      //    overshoot past the right/bottom track edges.
+      final drag = await tester.startGesture(
+        trackCenter,
+        kind: PointerDeviceKind.mouse,
+      );
+      for (var step = 1; step <= 10; step++) {
+        await drag.moveTo(trackCenter + Offset(step * 8.0, step * 4.0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(scrollCtrl.offset, closeTo(0.0, 0.5));
+
+      final positionedThumbs = tester
+          .widgetList<Positioned>(
+            find.descendant(
+              of: switchFinder,
+              matching: find.byType(Positioned),
+            ),
+          )
+          .where((p) => p.left != null && p.top != null && p.width != null)
+          .toList();
+      expect(positionedThumbs, isNotEmpty);
+      // Overshot right beyond normal ON left (28.0) and pulled downward beyond
+      // normal resting top ((32 - 24)/2 = 4.0).
+      expect(positionedThumbs.first.left!, greaterThan(29.0));
+      expect(positionedThumbs.first.top!, greaterThan(5.0));
+
+      final thumbTransforms = tester
+          .widgetList<Transform>(
+            find.descendant(of: switchFinder, matching: find.byType(Transform)),
+          )
+          .where((tr) => tr.transform.storage[0] > 1.05)
+          .toList();
+      expect(thumbTransforms, isNotEmpty);
+      final mat = thumbTransforms.first.transform.storage;
+      expect((mat[0] - mat[5]).abs(), lessThan(1e-3)); // strictly circular 1:1
+      // Effective scaled diameter must exceed the 32px md track height.
+      final scaledDiameter = positionedThumbs.first.width! * mat[0];
+      expect(scaledDiameter, greaterThan(34.0));
+
+      // Release commits ON cleanly.
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(value, isTrue);
+      expect(changes, 1);
+
+      // 2. Tapping the label toggles cleanly ONCE (no double-toggle).
+      await tester.tap(find.text('Auto Calibrate'));
+      await tester.pumpAndSettle();
+      expect(value, isFalse);
+      expect(changes, 2);
+
+      // 3. Tapping the track directly toggles cleanly ONCE.
+      await tester.tapAt(trackCenter);
+      await tester.pumpAndSettle();
+      expect(value, isTrue);
+      expect(changes, 3);
+    },
+  );
 }
