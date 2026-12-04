@@ -212,12 +212,11 @@ class _VlTransitionSwitcherState extends State<VlTransitionSwitcher>
       animation: _ctrl,
       builder: (context, _) {
         final t = _ctrl.value;
+        final Widget body;
         if (outLayer == null) {
-          return inLayer;
-        }
-
-        if (reduced) {
-          return Stack(
+          body = inLayer;
+        } else if (reduced) {
+          body = Stack(
             fit: StackFit.passthrough,
             children: [
               IgnorePointer(
@@ -229,24 +228,22 @@ class _VlTransitionSwitcherState extends State<VlTransitionSwitcher>
               Opacity(opacity: t.clamp(0.0, 1.0), child: inLayer),
             ],
           );
-        }
-
-        if (isSequentialOutIn) {
-          return ClipRect(
-            child: t < 0.34
-                ? IgnorePointer(child: _buildOutgoing(t, outLayer))
-                : _buildIncoming(t, inLayer),
-          );
-        }
-
-        return ClipRect(
-          child: Stack(
+        } else if (isSequentialOutIn) {
+          body = t < 0.34
+              ? IgnorePointer(child: _buildOutgoing(t, outLayer))
+              : _buildIncoming(t, inLayer);
+        } else {
+          body = Stack(
             fit: StackFit.passthrough,
             children: [
               IgnorePointer(child: _buildOutgoing(t, outLayer)),
               _buildIncoming(t, inLayer),
             ],
-          ),
+          );
+        }
+        return ClipRect(
+          clipBehavior: outLayer != null ? Clip.hardEdge : Clip.none,
+          child: body,
         );
       },
     );
@@ -433,22 +430,24 @@ class _VlSnapPagerState extends State<VlSnapPager>
           if (pageMap.containsKey(_currentId)) _currentId,
         ];
 
-        final stack = Stack(
-          fit: StackFit.expand,
-          children: [
-            for (final id in orderedIds)
-              _buildLayer(
-                id: id,
-                page: pageMap[id]!,
-                v: v,
-                animating: animating,
-                forward: forward,
-                useFade: useFade,
-                reduced: reduced,
-              ),
-          ],
+        return ClipRect(
+          clipBehavior: animating ? Clip.hardEdge : Clip.none,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              for (final id in orderedIds)
+                _buildLayer(
+                  id: id,
+                  page: pageMap[id]!,
+                  v: v,
+                  animating: animating,
+                  forward: forward,
+                  useFade: useFade,
+                  reduced: reduced,
+                ),
+            ],
+          ),
         );
-        return animating ? ClipRect(child: stack) : stack;
       },
     );
   }

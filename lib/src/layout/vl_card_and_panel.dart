@@ -505,10 +505,9 @@ class _VlCollapseState extends State<VlCollapse>
         child: AnimatedBuilder(
           animation: _ctrl,
           builder: (context, child) {
-            final openSettled =
-                widget.open && (reduced || _ctrl.isCompleted);
-            if (openSettled) return child!;
+            final openSettled = widget.open && (reduced || _ctrl.isCompleted);
             return ClipRect(
+              clipBehavior: openSettled ? Clip.none : Clip.hardEdge,
               child: Align(
                 alignment: Alignment.topCenter,
                 heightFactor: reduced
