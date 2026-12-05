@@ -89,6 +89,7 @@ class VlMessages {
     required this.systemPaletteTitle,
     required this.customPaletteTitle,
     required this.secondaryStrategyTitle,
+    required this.surfaceModeTitle,
     required this.harmonies,
     required this.palettes,
     required this.iconGroups,
@@ -164,6 +165,7 @@ class VlMessages {
   final String systemPaletteTitle;
   final String customPaletteTitle;
   final String secondaryStrategyTitle;
+  final String surfaceModeTitle;
   final Map<MonetHarmonyMode, ({String label, String hint})> harmonies;
   final Map<String, ({String name, String subtitle})> palettes;
   final Map<String, String> iconGroups;

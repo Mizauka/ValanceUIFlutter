@@ -21,12 +21,14 @@ class VlThemeController extends ChangeNotifier {
     String defaultMonetSeed = '#FA871E',
     MonetHarmonyMode defaultMonetHarmony = MonetHarmonyMode.counterpoint,
     bool defaultMonetFollowSystem = false,
+    VlSurfaceMode defaultSurfaceMode = VlSurfaceMode.monet,
   }) : _themePreference = defaultTheme,
        _accentScheme = defaultAccent,
        _paletteId = defaultPalette,
        _monetSeed = normalizeHex(defaultMonetSeed),
        _monetHarmony = defaultMonetHarmony,
-       _monetFollowSystem = defaultMonetFollowSystem;
+       _monetFollowSystem = defaultMonetFollowSystem,
+       _surfaceMode = defaultSurfaceMode;
 
   VlThemePreference _themePreference;
   VlAccentScheme _accentScheme;
@@ -34,6 +36,7 @@ class VlThemeController extends ChangeNotifier {
   String _monetSeed;
   MonetHarmonyMode _monetHarmony;
   bool _monetFollowSystem;
+  VlSurfaceMode _surfaceMode;
   String? _systemAccentHex;
   Future<String?> Function()? onFetchSystemAccent;
   Brightness _platformBrightness = Brightness.light;
@@ -60,6 +63,7 @@ class VlThemeController extends ChangeNotifier {
   String get monetSeed => _monetSeed;
   MonetHarmonyMode get monetHarmony => _monetHarmony;
   bool get monetFollowSystem => _monetFollowSystem;
+  VlSurfaceMode get surfaceMode => _surfaceMode;
   String? get systemAccentHex => _systemAccentHex;
   String get effectiveMonetSeed =>
       (_monetFollowSystem && _systemAccentHex != null)
@@ -90,6 +94,7 @@ class VlThemeController extends ChangeNotifier {
     paletteId: _paletteId,
     monetSeed: effectiveMonetSeed,
     monetHarmony: _monetHarmony,
+    surfaceMode: _surfaceMode,
   );
 
   ThemeData get materialTheme =>
@@ -235,6 +240,13 @@ class VlThemeController extends ChangeNotifier {
     });
   }
 
+  void setSurfaceMode(VlSurfaceMode mode, {Offset? origin}) {
+    if (_surfaceMode == mode) return;
+    _runWithRipple(origin, () {
+      _surfaceMode = mode;
+    });
+  }
+
   void restore({
     VlThemePreference? themePreference,
     VlAccentScheme? accentScheme,
@@ -242,6 +254,7 @@ class VlThemeController extends ChangeNotifier {
     String? monetSeed,
     MonetHarmonyMode? monetHarmony,
     bool? monetFollowSystem,
+    VlSurfaceMode? surfaceMode,
   }) {
     if (themePreference != null) _themePreference = themePreference;
     if (accentScheme != null) _accentScheme = accentScheme;
@@ -249,6 +262,7 @@ class VlThemeController extends ChangeNotifier {
     if (monetSeed != null) _monetSeed = normalizeHex(monetSeed);
     if (monetHarmony != null) _monetHarmony = monetHarmony;
     if (monetFollowSystem != null) _monetFollowSystem = monetFollowSystem;
+    if (surfaceMode != null) _surfaceMode = surfaceMode;
     notifyListeners();
   }
 }

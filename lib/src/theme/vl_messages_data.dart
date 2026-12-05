@@ -91,6 +91,7 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     systemPaletteTitle: '系统配色',
     customPaletteTitle: '自定义配色',
     secondaryStrategyTitle: '副色策略',
+    surfaceModeTitle: '背景色模式',
     harmonies: {
       MonetHarmonyMode.counterpoint: (
         label: '冷暖',
@@ -255,6 +256,7 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     systemPaletteTitle: '系統配色',
     customPaletteTitle: '自訂配色',
     secondaryStrategyTitle: '副色策略',
+    surfaceModeTitle: '背景色模式',
     harmonies: {
       MonetHarmonyMode.counterpoint: (
         label: '冷暖',
@@ -419,6 +421,7 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     systemPaletteTitle: 'System color',
     customPaletteTitle: 'Custom color',
     secondaryStrategyTitle: 'Secondary strategy',
+    surfaceModeTitle: 'Background mode',
     harmonies: {
       MonetHarmonyMode.counterpoint: (
         label: 'Mineral',
@@ -622,6 +625,7 @@ const Map<VlLocale, VlMessages> kVlMessages = {
     systemPaletteTitle: 'システム配色',
     customPaletteTitle: 'カスタム配色',
     secondaryStrategyTitle: 'サブカラー戦略',
+    surfaceModeTitle: '背景色モード',
     harmonies: {
       MonetHarmonyMode.counterpoint: (
         label: 'ミネラル',

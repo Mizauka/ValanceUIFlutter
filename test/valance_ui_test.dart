@@ -1341,6 +1341,97 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'VlSurfaceMode switches Monet, Simple, and OLED surfaces in VlPalettePicker',
+      (tester) async {
+        final ctrl = VlThemeController(
+          defaultTheme: VlThemePreference.light,
+          defaultPalette: 'valance',
+        );
+
+        // Monet default preserves warm/cool tinted backgrounds.
+        expect(ctrl.surfaceMode, VlSurfaceMode.monet);
+        final monetLightBg = ctrl.tokens.bgBase;
+        final monetLightL = HSLColor.fromColor(monetLightBg).lightness;
+
+        // Simple light: zero saturation, higher lightness than Monet.
+        ctrl.setSurfaceMode(VlSurfaceMode.simple);
+        final simpleLight = ctrl.tokens;
+        expect(HSLColor.fromColor(simpleLight.bgBase).saturation, 0.0);
+        expect(HSLColor.fromColor(simpleLight.bgSurface).saturation, 0.0);
+        expect(
+          HSLColor.fromColor(simpleLight.bgBase).lightness,
+          greaterThan(monetLightL),
+        );
+
+        // OLED light matches Simple light.
+        ctrl.setSurfaceMode(VlSurfaceMode.oled);
+        expect(ctrl.tokens.bgBase, simpleLight.bgBase);
+        expect(ctrl.tokens.bgSurface, simpleLight.bgSurface);
+
+        // Dark mode comparison.
+        ctrl.setThemePreference(VlThemePreference.dark);
+        ctrl.setSurfaceMode(VlSurfaceMode.monet);
+        final monetDarkL = HSLColor.fromColor(ctrl.tokens.bgBase).lightness;
+
+        // Simple dark: zero saturation, lower lightness than Monet dark.
+        ctrl.setSurfaceMode(VlSurfaceMode.simple);
+        expect(HSLColor.fromColor(ctrl.tokens.bgBase).saturation, 0.0);
+        expect(HSLColor.fromColor(ctrl.tokens.bgSurface).saturation, 0.0);
+        expect(
+          HSLColor.fromColor(ctrl.tokens.bgBase).lightness,
+          lessThan(monetDarkL),
+        );
+
+        // OLED dark: pure black #000000 canvas, preserving accent primary.
+        final accentPrimary = ctrl.tokens.primary.base;
+        ctrl.setSurfaceMode(VlSurfaceMode.oled);
+        expect(ctrl.tokens.bgBase, const Color(0xFF000000));
+        expect(ctrl.tokens.bgSurface, const Color(0xFF000000));
+        expect(ctrl.tokens.primary.base, accentPrimary);
+
+        // VlPalettePicker renders the 3-way selector and updates controller.
+        ctrl.setSurfaceMode(VlSurfaceMode.monet);
+        await tester.pumpWidget(
+          ListenableBuilder(
+            listenable: ctrl,
+            builder: (context, _) => MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: ctrl.materialTheme,
+              home: VlScaleScope(
+                scale: VlScaleMetrics.fromWidth(390),
+                child: Scaffold(
+                  body: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: VlPalettePicker(
+                      themeController: ctrl,
+                      locale: VlLocale.zhCN,
+                      compact: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('背景色模式'), findsOneWidget);
+        expect(find.text('Monet'), findsOneWidget);
+        expect(find.text('Simple'), findsOneWidget);
+        expect(find.text('OLED'), findsOneWidget);
+
+        await tester.tap(find.text('Simple'));
+        await tester.pumpAndSettle();
+        expect(ctrl.surfaceMode, VlSurfaceMode.simple);
+
+        await tester.tap(find.text('OLED'));
+        await tester.pumpAndSettle();
+        expect(ctrl.surfaceMode, VlSurfaceMode.oled);
+        expect(ctrl.tokens.bgBase, const Color(0xFF000000));
+      },
+    );
   });
 }
 

@@ -161,6 +161,10 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
                 onSelect: (id, origin) => ctrl.setPalette(id, origin: origin),
               ),
             ],
+            const SizedBox(height: 14),
+            _SectionHeader(title: msgs.surfaceModeTitle),
+            const SizedBox(height: 8),
+            _buildSurfaceModeButtons(ctrl),
           ],
         );
       },
@@ -277,6 +281,23 @@ class _VlPalettePickerState extends State<VlPalettePicker> {
       ],
       onSelectWithOrigin: (mode, origin) =>
           ctrl.setSecondaryStrategy(mode, origin: origin),
+      onChanged: (_) {},
+    );
+  }
+
+  Widget _buildSurfaceModeButtons(VlThemeController ctrl) {
+    return VlSegmentedControl<VlSurfaceMode>(
+      value: ctrl.surfaceMode,
+      variant: VlSegmentVariant.morphGrid,
+      columns: 3,
+      fullWidth: true,
+      options: const [
+        VlSegmentOption(value: VlSurfaceMode.monet, label: 'Monet'),
+        VlSegmentOption(value: VlSurfaceMode.simple, label: 'Simple'),
+        VlSegmentOption(value: VlSurfaceMode.oled, label: 'OLED'),
+      ],
+      onSelectWithOrigin: (mode, origin) =>
+          ctrl.setSurfaceMode(mode, origin: origin),
       onChanged: (_) {},
     );
   }
