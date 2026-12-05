@@ -1,6 +1,10 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show TargetPlatform, immutable;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, immutable, visibleForTesting;
+
+import 'vl_ios_version_stub.dart'
+    if (dart.library.io) 'vl_ios_version_io.dart' as ios_ver;
 
 /// Resting heights for [VlDockSheet].
 enum VlDockDetent { docked, half, full }
@@ -44,6 +48,33 @@ class VlDockSheetMetrics {
   /// inset on iOS / Android so wider displays never float the dock excessively
   /// high.
   static const double maxHorizontalMatchedBottomOffset = 22.0;
+
+  /// First iOS major version whose auto-hiding home indicator allows matching
+  /// the docked bottom offset purely to the horizontal edge inset.
+  static const int iosLiquidGlassMajorVersion = 26;
+
+  /// Optional test override for the detected iOS major version.
+  @visibleForTesting
+  static int? debugIosMajorVersionOverride;
+
+  /// Parses the major iOS version from `Platform.operatingSystemVersion`
+  /// strings such as `"Version 18.2 (Build 22C150)"` or `"26.0"`.
+  static int? parseIosMajorVersion(String osVersion) {
+    final m = RegExp(r'(?:Version\s+)?(\d+)(?:\.\d+)?').firstMatch(osVersion);
+    if (m == null) return null;
+    return int.tryParse(m.group(1)!);
+  }
+
+  /// Resolves the active iOS major version (or `null` on non-iOS hosts).
+  static int? get currentIosMajorVersion =>
+      debugIosMajorVersionOverride ??
+      ios_ver.detectIosMajorVersion(parseIosMajorVersion);
+
+  /// Whether the running (or overridden) iOS version is 26 or newer.
+  static bool isIos26OrLater([int? majorVersion]) {
+    final v = majorVersion ?? currentIosMajorVersion;
+    return v != null && v >= iosLiquidGlassMajorVersion;
+  }
 
   final TargetPlatform platform;
   final double hostWidth;
@@ -99,27 +130,28 @@ class VlDockSheetMetrics {
   }
 
   /// Docked floating bottom offset:
-  /// - On iOS, matches the horizontal [dockedInsetX] so the embedded bottom
+  /// - On iOS 26+, matches the horizontal [dockedInsetX] so the embedded bottom
   ///   nav bar has equal clearance to the bottom, left, and right screen edges,
   ///   capped at [maxHorizontalMatchedBottomOffset] on wider screens.
-  /// - On Android, tall opaque 3-button nav bars (`safeBottom > 36`) preserve
-  ///   full `dockFloatingInset + safeBottom` clearance; for gesture-bar /
-  ///   fullscreen layouts (`safeBottom <= 36`), compares [safeBottom] with
-  ///   [dockedInsetX].
+  /// - On iOS < 26 and Android, tall opaque 3-button nav bars (`safeBottom > 36`)
+  ///   preserve full `dockFloatingInset + safeBottom` clearance; for gesture-bar
+  ///   / home-indicator / fullscreen layouts (`safeBottom <= 36`), compares
+  ///   [safeBottom] with [dockedInsetX] (capped at [maxHorizontalMatchedBottomOffset]).
   /// - On desktop / other platforms, uses [floatingSafeLift].
   static double computeDockedBottomOffset({
     required TargetPlatform platform,
     required double dockedInsetX,
     required double dockFloatingInset,
     required double safeBottom,
+    int? iosMajorVersion,
   }) {
-    if (platform == TargetPlatform.iOS) {
+    if (platform == TargetPlatform.iOS && isIos26OrLater(iosMajorVersion)) {
       return dockedInsetX.clamp(
         dockFloatingInset,
         maxHorizontalMatchedBottomOffset,
       );
     }
-    if (platform == TargetPlatform.android) {
+    if (platform == TargetPlatform.android || platform == TargetPlatform.iOS) {
       if (safeBottom > 36.0) {
         return dockFloatingInset + safeBottom;
       }
@@ -147,6 +179,7 @@ class VlDockSheetMetrics {
     required double imeBottom,
     bool hasNav = true,
     double extraGap = 16.0,
+    int? iosMajorVersion,
   }) {
     final safeBottom = resolveSafeBottom(
       paddingBottom: paddingBottom,
@@ -164,6 +197,7 @@ class VlDockSheetMetrics {
       dockedInsetX: dockedInsetX,
       dockFloatingInset: dockFloatingInset,
       safeBottom: safeBottom,
+      iosMajorVersion: iosMajorVersion,
     );
     return dockedH + bottomOffset + extraGap;
   }
@@ -184,6 +218,7 @@ class VlDockSheetMetrics {
     double halfRatio = 0.58,
     double fullRatio = 0.88,
     double expandedBottomRadius = 0.0,
+    int? iosMajorVersion,
   }) {
     final isIOS = platform == TargetPlatform.iOS;
     final safeBottom = resolveSafeBottom(
@@ -210,6 +245,7 @@ class VlDockSheetMetrics {
       dockedInsetX: dockedInsetX,
       dockFloatingInset: dockFloatingInset,
       safeBottom: safeBottom,
+      iosMajorVersion: iosMajorVersion,
     );
 
     final dockedH =

@@ -202,10 +202,10 @@ void main() {
     );
 
     test(
-      'iOS docked bottom offset matches horizontal inset (capped at 22dp) while Android 3-button lifts full safeBottom',
+      'iOS 26+ matches horizontal inset (capped at 22dp), iOS < 26 compares safeBottom vs horizontal inset like Android, and Android 3-button lifts full safeBottom',
       () {
-        // iPhone 15 Pro (393w): targetW=369 -> insetX=12 -> bottomOffset=12
-        final ios393 = VlDockSheetMetrics.compute(
+        // iOS 26+ iPhone 15 Pro (393w): targetW=369 -> insetX=12 -> bottomOffset=12
+        final ios26_393 = VlDockSheetMetrics.compute(
           platform: TargetPlatform.iOS,
           hostWidth: 393,
           hostHeight: 852,
@@ -217,11 +217,15 @@ void main() {
           hasNav: true,
           dockCapsuleHeight: 60,
           dockFloatingInset: 12,
+          iosMajorVersion: 26,
         );
-        expect(ios393.dockedBottomOffset, closeTo(ios393.dockedInsetX, 0.01));
+        expect(
+          ios26_393.dockedBottomOffset,
+          closeTo(ios26_393.dockedInsetX, 0.01),
+        );
 
-        // Wider iPhone 16 Pro Max (440w): insetX=30 -> capped at 22dp
-        final ios440 = VlDockSheetMetrics.compute(
+        // iOS 26+ wider iPhone 16 Pro Max (440w): insetX=30 -> capped at 22dp
+        final ios26_440 = VlDockSheetMetrics.compute(
           platform: TargetPlatform.iOS,
           hostWidth: 440,
           hostHeight: 956,
@@ -233,11 +237,46 @@ void main() {
           hasNav: true,
           dockCapsuleHeight: 60,
           dockFloatingInset: 12,
+          iosMajorVersion: 26,
         );
         expect(
-          ios440.dockedBottomOffset,
+          ios26_440.dockedBottomOffset,
           closeTo(VlDockSheetMetrics.maxHorizontalMatchedBottomOffset, 0.01),
         );
+
+        // iOS < 26 (e.g. iOS 18, 393w, safeBottom=34 >= insetX=12): clears 34pt home bar
+        final ios18_393 = VlDockSheetMetrics.compute(
+          platform: TargetPlatform.iOS,
+          hostWidth: 393,
+          hostHeight: 852,
+          paddingTop: 59,
+          viewPaddingTop: 59,
+          paddingBottom: 34,
+          viewPaddingBottom: 34,
+          imeBottom: 0,
+          hasNav: true,
+          dockCapsuleHeight: 60,
+          dockFloatingInset: 12,
+          iosMajorVersion: 18,
+        );
+        expect(ios18_393.dockedBottomOffset, closeTo(34.0, 0.01));
+
+        // iOS < 26 without home bar (iPhone SE, 375w, safeBottom=0 < insetX=12): matches insetX=12
+        final ios18Se = VlDockSheetMetrics.compute(
+          platform: TargetPlatform.iOS,
+          hostWidth: 375,
+          hostHeight: 667,
+          paddingTop: 20,
+          viewPaddingTop: 20,
+          paddingBottom: 0,
+          viewPaddingBottom: 0,
+          imeBottom: 0,
+          hasNav: true,
+          dockCapsuleHeight: 60,
+          dockFloatingInset: 12,
+          iosMajorVersion: 18,
+        );
+        expect(ios18Se.dockedBottomOffset, closeTo(12.0, 0.01));
 
         // Android 3-button nav (48dp > 36dp): full 12 + 48 = 60dp lift
         final android3Btn = VlDockSheetMetrics.compute(

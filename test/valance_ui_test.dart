@@ -1160,9 +1160,24 @@ void main() {
           return tester.getRect(find.byType(VlBottomDock));
         }
 
-        addTearDown(tester.view.reset);
+        addTearDown(() {
+          VlDockSheetMetrics.debugIosMajorVersionOverride = null;
+          tester.view.reset();
+        });
 
-        // Standard iPhone (390pt): bottom distance to screen edge == left & right.
+        // Parse helper handles standard Darwin/iOS version strings.
+        expect(
+          VlDockSheetMetrics.parseIosMajorVersion('Version 18.2 (Build 22C150)'),
+          18,
+        );
+        expect(
+          VlDockSheetMetrics.parseIosMajorVersion('Version 26.0 (Build 23A10)'),
+          26,
+        );
+        expect(VlDockSheetMetrics.parseIosMajorVersion('17.5.1'), 17);
+
+        // iOS 26+ standard iPhone (390pt): bottom distance to screen edge == left & right.
+        VlDockSheetMetrics.debugIosMajorVersionOverride = 26;
         final iosStandard = await pumpDocked(
           size: const Size(390, 844),
           platform: TargetPlatform.iOS,
@@ -1174,7 +1189,7 @@ void main() {
         expect(stdLeft, closeTo(stdRight, 0.5));
         expect(stdBottom, closeTo(stdLeft, 0.5));
 
-        // Wide iPhone / Pro Max (440pt, dockedInsetX=30): bottom offset capped at 22pt.
+        // iOS 26+ wide iPhone / Pro Max (440pt, dockedInsetX=30): bottom offset capped at 22pt.
         final iosWide = await pumpDocked(
           size: const Size(440, 956),
           platform: TargetPlatform.iOS,
@@ -1184,6 +1199,35 @@ void main() {
         final wideBottom = 956.0 - iosWide.bottom;
         expect(wideBottom, lessThan(wideLeft));
         expect(wideBottom, closeTo(22.0 + 6.0, 0.5));
+
+        // iOS < 26 (e.g. iOS 18, 390pt, dockedInsetX=12, safeBottom=34 >= 12):
+        // compares safeBottom vs horizontal margin just like Android -> clears 34pt home bar.
+        VlDockSheetMetrics.debugIosMajorVersionOverride = 18;
+        final ios18HomeBar = await pumpDocked(
+          size: const Size(390, 844),
+          platform: TargetPlatform.iOS,
+          safeBottom: 34,
+        );
+        expect(844.0 - ios18HomeBar.bottom, closeTo(34.0 + 6.0, 0.5));
+
+        // iOS < 26 without home bar (e.g. iPhone SE, 375pt, dockedInsetX=12, safeBottom=0 < 12):
+        // matches horizontal margin (12 + 6).
+        final ios18NoHomeBar = await pumpDocked(
+          size: const Size(375, 667),
+          platform: TargetPlatform.iOS,
+          safeBottom: 0,
+        );
+        expect(667.0 - ios18NoHomeBar.bottom, closeTo(12.0 + 6.0, 0.5));
+
+        // iOS < 26 wide with small safeBottom (440pt, dockedInsetX=30, safeBottom=10 < 30):
+        // capped at 22 + 6 just like Android.
+        final ios18WideCapped = await pumpDocked(
+          size: const Size(440, 956),
+          platform: TargetPlatform.iOS,
+          safeBottom: 10,
+        );
+        expect(956.0 - ios18WideCapped.bottom, closeTo(22.0 + 6.0, 0.5));
+        VlDockSheetMetrics.debugIosMajorVersionOverride = null;
 
         // Android (390pt, dockedInsetX=12, safeBottom=24 >= 12): uses safeBottom (24 + 6).
         final androidTallGesture = await pumpDocked(
