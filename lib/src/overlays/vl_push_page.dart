@@ -11,9 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
 import '../navigation/vl_expandable_header.dart'
     show
-        VlBlurredEdgeScrim,
         VlCollapsibleMobileBar,
-        VlEdgeScrimOrigin,
         VlExpandableHeaderBodyShift,
         VlExpandableHeaderController,
         VlExpandableHeaderScrollObserver,
@@ -519,7 +517,6 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
         widget.open && !_closing && (!isAndroid || widget.backProgress == null);
     final imeBottom = media.viewInsets.bottom;
     final safeTop = math.max(media.padding.top, media.viewPadding.top);
-    final safeBottom = math.max(media.padding.bottom, media.viewPadding.bottom);
     final btnSize = scale.rowHeight;
     final collapsedBarH = scale.rowHeight + scale.panePad * 2 + safeTop;
     final cornerR = widget.cornerRadius.clamp(0.0, 200.0);
@@ -655,19 +652,6 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                                 trailing: _cachedTrailing,
                               ),
                             ),
-                            if (imeBottom <= 0.0)
-                              Positioned(
-                                left: 0,
-                                right: 0,
-                                bottom: 0,
-                                height: safeBottom + 20.0 + 14.0 * 3.4,
-                                child: VlBlurredEdgeScrim(
-                                  color: t.bgBase,
-                                  origin: VlEdgeScrimOrigin.bottom,
-                                  solidExtent: safeBottom + 20.0,
-                                  blurSigma: 14.0,
-                                ),
-                              ),
                           ],
                         ),
                       ),

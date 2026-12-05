@@ -1348,6 +1348,17 @@ void main() {
       );
       expect(elevatedMirrorsInPushPage, findsNothing);
 
+      // VlPushPage has no bottom navigation bar and must not render a bottom edge scrim.
+      final pushPageBottomScrims = tester
+          .widgetList<VlBlurredEdgeScrim>(
+            find.descendant(
+              of: find.byType(VlPushPage),
+              matching: find.byType(VlBlurredEdgeScrim),
+            ),
+          )
+          .where((s) => s.origin == VlEdgeScrimOrigin.bottom);
+      expect(pushPageBottomScrims, isEmpty);
+
       // Settle cleanly and verify the scoped overlay releases its entry.
       await tester.pumpAndSettle();
       expect(
