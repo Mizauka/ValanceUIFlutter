@@ -1,6 +1,6 @@
 name: valance_ui
 description: "Valence Flat Geometric Design System and Component Library built atop Material 3."
-version: 0.5.0-alpha.11
+version: 0.5.0-alpha.12
 publish_to: 'none'
 
 environment:

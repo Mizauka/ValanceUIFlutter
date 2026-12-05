@@ -320,9 +320,9 @@ class _VlTimelineHeaderRowState extends State<_VlTimelineHeaderRow> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Padding(
-                        padding: EdgeInsets.only(
-                          top: widget.isFirstGroup ? 6 : 12,
-                          bottom: 6,
+                        padding: const EdgeInsets.only(
+                          top: 8,
+                          bottom: 8,
                           right: 4,
                         ),
                         child: Row(

@@ -1359,4 +1359,39 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'VlDayTimelineGroup gives the first date header the exact same height as subsequent date headers',
+    (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          Column(
+            children: [
+              VlDayTimelineGroup<String>(
+                key: const ValueKey('day-1'),
+                dateLabel: '2026/12/05',
+                isFirstGroup: true,
+                isLastGroup: false,
+                onTapGroup: () {},
+                entries: const [],
+              ),
+              VlDayTimelineGroup<String>(
+                key: const ValueKey('day-2'),
+                dateLabel: '2026/12/04',
+                isFirstGroup: false,
+                isLastGroup: true,
+                onTapGroup: () {},
+                entries: const [],
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final h1 = tester.getSize(find.byKey(const ValueKey('day-1'))).height;
+      final h2 = tester.getSize(find.byKey(const ValueKey('day-2'))).height;
+      expect(h1, closeTo(h2, 1e-3));
+    },
+  );
 }
