@@ -1352,43 +1352,47 @@ void main() {
 
         // Monet default preserves warm/cool tinted backgrounds.
         expect(ctrl.surfaceMode, VlSurfaceMode.monet);
-        final monetLightBg = ctrl.tokens.bgBase;
-        final monetLightL = HSLColor.fromColor(monetLightBg).lightness;
+        final monetLight = ctrl.tokens;
+        final monetLightL = HSLColor.fromColor(monetLight.bgBase).lightness;
 
-        // Simple light: zero saturation, higher lightness than Monet.
+        // Simple light: zero-saturation higher-lightness backdrop; card surface stays untouched.
         ctrl.setSurfaceMode(VlSurfaceMode.simple);
         final simpleLight = ctrl.tokens;
         expect(HSLColor.fromColor(simpleLight.bgBase).saturation, 0.0);
-        expect(HSLColor.fromColor(simpleLight.bgSurface).saturation, 0.0);
         expect(
           HSLColor.fromColor(simpleLight.bgBase).lightness,
           greaterThan(monetLightL),
         );
+        expect(simpleLight.bgSurface, monetLight.bgSurface);
+        expect(simpleLight.bgElevated, monetLight.bgElevated);
 
-        // OLED light matches Simple light.
+        // OLED light matches Simple light and preserves card surface.
         ctrl.setSurfaceMode(VlSurfaceMode.oled);
         expect(ctrl.tokens.bgBase, simpleLight.bgBase);
-        expect(ctrl.tokens.bgSurface, simpleLight.bgSurface);
+        expect(ctrl.tokens.bgSurface, monetLight.bgSurface);
 
         // Dark mode comparison.
         ctrl.setThemePreference(VlThemePreference.dark);
         ctrl.setSurfaceMode(VlSurfaceMode.monet);
-        final monetDarkL = HSLColor.fromColor(ctrl.tokens.bgBase).lightness;
+        final monetDark = ctrl.tokens;
+        final monetDarkL = HSLColor.fromColor(monetDark.bgBase).lightness;
 
-        // Simple dark: zero saturation, lower lightness than Monet dark.
+        // Simple dark: zero-saturation lower-lightness backdrop; card surface stays untouched.
         ctrl.setSurfaceMode(VlSurfaceMode.simple);
         expect(HSLColor.fromColor(ctrl.tokens.bgBase).saturation, 0.0);
-        expect(HSLColor.fromColor(ctrl.tokens.bgSurface).saturation, 0.0);
         expect(
           HSLColor.fromColor(ctrl.tokens.bgBase).lightness,
           lessThan(monetDarkL),
         );
+        expect(ctrl.tokens.bgSurface, monetDark.bgSurface);
+        expect(ctrl.tokens.bgElevated, monetDark.bgElevated);
 
-        // OLED dark: pure black #000000 canvas, preserving accent primary.
+        // OLED dark: pure black #000000 backdrop, preserving card surface & accent primary.
         final accentPrimary = ctrl.tokens.primary.base;
         ctrl.setSurfaceMode(VlSurfaceMode.oled);
         expect(ctrl.tokens.bgBase, const Color(0xFF000000));
-        expect(ctrl.tokens.bgSurface, const Color(0xFF000000));
+        expect(ctrl.tokens.bgSurface, monetDark.bgSurface);
+        expect(ctrl.tokens.bgElevated, monetDark.bgElevated);
         expect(ctrl.tokens.primary.base, accentPrimary);
 
         // VlPalettePicker renders the 3-way selector and updates controller.

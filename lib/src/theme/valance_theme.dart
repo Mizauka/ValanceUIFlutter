@@ -393,91 +393,55 @@ class VlThemeTokens extends ThemeExtension<VlThemeTokens> {
     VlThemeTokens base,
     VlSurfaceMode mode,
   ) {
+    final Color bgBase;
+    final Color bgEditor;
+    final Color bgTitlebar;
+    final Color bgSidebar;
+    final Color bgStatusbar;
+
     if (!base.isDark) {
-      // Simple & OLED share the same achromatic high-lightness light surfaces.
-      return VlThemeTokens(
-        resolvedTheme: base.resolvedTheme,
-        bgBase: const Color(0xFFFFFFFF),
-        bgEditor: const Color(0xFFFFFFFF),
-        bgSurface: const Color(0xFFF8F8F8),
-        bgActivity: const Color(0xFFF2F2F2),
-        bgTitlebar: const Color(0xFFF5F5F5),
-        bgSidebar: const Color(0xFFF8F8F8),
-        bgElevated: const Color(0xFFFFFFFF),
-        bgChip: const Color(0xFFEFEFEF),
-        bgHover: const Color(0xFFE5E5E5),
-        bgStatusbar: const Color(0xFFF2F2F2),
-        dividerHairline: const Color(0xFFE8E8E8),
-        dividerStrong: const Color(0xFFD2D2D2),
-        textPrimary: const Color(0xFF1A1A1A),
-        textSecondary: const Color(0xFF5C5C5C),
-        textMuted: const Color(0xFF8C8C8C),
-        textProse: const Color(0xFF1A1A1A),
-        textStatusbar: const Color(0xFF333333),
-        primary: base.primary,
-        secondary: base.secondary,
-        danger: base.danger,
-        success: base.success,
-        warning: base.warning,
-        info: base.info,
-        chartSeries: base.chartSeries,
-        scrollbarThumb: const Color(0xFFC8C8C8),
-        sashHandle: const Color(0xFFB8B8B8),
-      );
+      // Simple & OLED share the same achromatic high-lightness page backdrop,
+      // while cards (bgSurface / bgElevated) and content tokens stay untouched.
+      bgBase = const Color(0xFFFFFFFF);
+      bgEditor = const Color(0xFFFFFFFF);
+      bgTitlebar = const Color(0xFFF7F7F7);
+      bgSidebar = const Color(0xFFFAFAFA);
+      bgStatusbar = const Color(0xFFF5F5F5);
+    } else if (mode == VlSurfaceMode.oled) {
+      // Pure black OLED backdrop; cards retain their palette surface colors.
+      bgBase = const Color(0xFF000000);
+      bgEditor = const Color(0xFF000000);
+      bgTitlebar = const Color(0xFF000000);
+      bgSidebar = const Color(0xFF000000);
+      bgStatusbar = const Color(0xFF000000);
+    } else {
+      // Simple Dark: achromatic lower-lightness page backdrop; cards untouched.
+      bgBase = const Color(0xFF141414);
+      bgEditor = const Color(0xFF141414);
+      bgTitlebar = const Color(0xFF101010);
+      bgSidebar = const Color(0xFF121212);
+      bgStatusbar = const Color(0xFF101010);
     }
 
-    if (mode == VlSurfaceMode.oled) {
-      return VlThemeTokens(
-        resolvedTheme: base.resolvedTheme,
-        bgBase: const Color(0xFF000000),
-        bgEditor: const Color(0xFF000000),
-        bgSurface: const Color(0xFF000000),
-        bgActivity: const Color(0xFF0A0A0A),
-        bgTitlebar: const Color(0xFF000000),
-        bgSidebar: const Color(0xFF000000),
-        bgElevated: const Color(0xFF121212),
-        bgChip: const Color(0xFF181818),
-        bgHover: const Color(0xFF222222),
-        bgStatusbar: const Color(0xFF000000),
-        dividerHairline: const Color(0xFF1F1F1F),
-        dividerStrong: const Color(0xFF333333),
-        textPrimary: const Color(0xFFF2F2F2),
-        textSecondary: const Color(0xFFB0B0B0),
-        textMuted: const Color(0xFF7D7D7D),
-        textProse: const Color(0xFFEBEBEB),
-        textStatusbar: const Color(0xFFBABABA),
-        primary: base.primary,
-        secondary: base.secondary,
-        danger: base.danger,
-        success: base.success,
-        warning: base.warning,
-        info: base.info,
-        chartSeries: base.chartSeries,
-        scrollbarThumb: const Color(0xFF404040),
-        sashHandle: const Color(0xFF545454),
-      );
-    }
-
-    // VlSurfaceMode.simple (Dark): achromatic lower-lightness neutral grays.
     return VlThemeTokens(
       resolvedTheme: base.resolvedTheme,
-      bgBase: const Color(0xFF161616),
-      bgEditor: const Color(0xFF161616),
-      bgSurface: const Color(0xFF121212),
-      bgActivity: const Color(0xFF0E0E0E),
-      bgTitlebar: const Color(0xFF101010),
-      bgSidebar: const Color(0xFF121212),
-      bgElevated: const Color(0xFF1E1E1E),
-      bgChip: const Color(0xFF222222),
-      bgHover: const Color(0xFF2B2B2B),
-      bgStatusbar: const Color(0xFF0E0E0E),
-      dividerHairline: const Color(0xFF262626),
-      dividerStrong: const Color(0xFF3A3A3A),
-      textPrimary: const Color(0xFFF0F0F0),
-      textSecondary: const Color(0xFFB3B3B3),
-      textMuted: const Color(0xFF808080),
-      textProse: const Color(0xFFE8E8E8),
-      textStatusbar: const Color(0xFFBDBDBD),
+      bgBase: bgBase,
+      bgEditor: bgEditor,
+      bgSurface: base.bgSurface,
+      bgActivity: base.bgActivity,
+      bgTitlebar: bgTitlebar,
+      bgSidebar: bgSidebar,
+      bgElevated: base.bgElevated,
+      bgChip: base.bgChip,
+      bgHover: base.bgHover,
+      bgStatusbar: bgStatusbar,
+      dividerHairline: base.dividerHairline,
+      dividerStrong: base.dividerStrong,
+      textPrimary: base.textPrimary,
+      textSecondary: base.textSecondary,
+      textMuted: base.textMuted,
+      textProse: base.textProse,
+      textStatusbar: base.textStatusbar,
       primary: base.primary,
       secondary: base.secondary,
       danger: base.danger,
@@ -485,8 +449,8 @@ class VlThemeTokens extends ThemeExtension<VlThemeTokens> {
       warning: base.warning,
       info: base.info,
       chartSeries: base.chartSeries,
-      scrollbarThumb: const Color(0xFF484848),
-      sashHandle: const Color(0xFF5C5C5C),
+      scrollbarThumb: base.scrollbarThumb,
+      sashHandle: base.sashHandle,
     );
   }
 
