@@ -235,7 +235,7 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "0.5.0-alpha.15"
+    version: "0.5.0-alpha.17"
   vector_math:
     dependency: transitive
     description:

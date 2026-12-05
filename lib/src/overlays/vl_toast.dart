@@ -7,9 +7,16 @@ import '../theme/valance_theme.dart';
 enum VlToastTone { info, success, warning, error }
 
 class VlToastMessage {
-  const VlToastMessage({required this.text, this.tone = VlToastTone.info});
+  const VlToastMessage({
+    required this.text,
+    this.tone = VlToastTone.info,
+    this.actionLabel,
+    this.onAction,
+  });
   final String text;
   final VlToastTone tone;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 }
 
 class VlToastController extends ChangeNotifier {
@@ -20,9 +27,16 @@ class VlToastController extends ChangeNotifier {
     String text, {
     VlToastTone tone = VlToastTone.info,
     Duration duration = const Duration(milliseconds: 2400),
+    String? actionLabel,
+    VoidCallback? onAction,
   }) {
     _timer?.cancel();
-    _current = VlToastMessage(text: text, tone: tone);
+    _current = VlToastMessage(
+      text: text,
+      tone: tone,
+      actionLabel: actionLabel,
+      onAction: onAction,
+    );
     notifyListeners();
     _timer = Timer(duration, dismiss);
   }
@@ -175,6 +189,40 @@ class _VlToastOverlayState extends State<VlToastOverlay>
                         ),
                       ),
                     ),
+                    if (msg.actionLabel != null && msg.onAction != null) ...[
+                      const SizedBox(width: 10),
+                      Semantics(
+                        button: true,
+                        label: msg.actionLabel,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            final cb = msg.onAction;
+                            widget.controller.dismiss();
+                            cb?.call();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 3,
+                            ),
+                            decoration: ShapeDecoration(
+                              color: colors.fg.withValues(alpha: 0.18),
+                              shape: const StadiumBorder(),
+                            ),
+                            child: Text(
+                              msg.actionLabel!,
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: colors.fg,
+                                fontSize: scale.fontSm,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

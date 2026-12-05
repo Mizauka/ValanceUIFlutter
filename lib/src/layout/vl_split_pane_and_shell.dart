@@ -27,6 +27,8 @@ class VlSplitPane extends StatefulWidget {
     this.rightVisible = false,
     this.leftWidth = 288,
     this.rightWidth = 288,
+    this.leftWidthListenable,
+    this.rightWidthListenable,
     this.minLeftWidth = 236,
     this.minRightWidth = 224,
     this.maxLeftWidth = 520,
@@ -35,6 +37,7 @@ class VlSplitPane extends StatefulWidget {
     this.defaultRightWidth = 288,
     this.dualMode = false,
     this.dualSideRatio = 0.4,
+    this.dualSideRatioListenable,
     this.defaultDualSideRatio = 0.4,
     this.onLeftWidthChanged,
     this.onRightWidthChanged,
@@ -49,6 +52,8 @@ class VlSplitPane extends StatefulWidget {
   final bool rightVisible;
   final double leftWidth;
   final double rightWidth;
+  final ValueListenable<double>? leftWidthListenable;
+  final ValueListenable<double>? rightWidthListenable;
   final double minLeftWidth;
   final double minRightWidth;
   final double maxLeftWidth;
@@ -57,6 +62,7 @@ class VlSplitPane extends StatefulWidget {
   final double defaultRightWidth;
   final bool dualMode;
   final double dualSideRatio;
+  final ValueListenable<double>? dualSideRatioListenable;
   final double defaultDualSideRatio;
   final ValueChanged<double>? onLeftWidthChanged;
   final ValueChanged<double>? onRightWidthChanged;
@@ -223,6 +229,9 @@ class _VlSplitPaneState extends State<VlSplitPane>
             _liveLeftW,
             _liveRightW,
             _liveDualRatio,
+            ?widget.leftWidthListenable,
+            ?widget.rightWidthListenable,
+            ?widget.dualSideRatioListenable,
           ]),
           builder: (context, centerChild) {
             final lt = _leftSpring.value.clamp(0.0, 1.0);
@@ -230,8 +239,11 @@ class _VlSplitPaneState extends State<VlSplitPane>
 
             if (widget.dualMode) {
               final avail = math.max(360.0, totalW - actW - _sashWidth);
-              final activeRatio = (_liveDualRatio.value ?? widget.dualSideRatio)
-                  .clamp(0.28, 0.62);
+              final activeRatio =
+                  (_liveDualRatio.value ??
+                          widget.dualSideRatioListenable?.value ??
+                          widget.dualSideRatio)
+                      .clamp(0.28, 0.62);
               final sideW = (avail * activeRatio).roundToDouble();
 
               return Row(
@@ -310,7 +322,9 @@ class _VlSplitPaneState extends State<VlSplitPane>
               math.max(widget.minLeftWidth, totalW - actW - 320),
             );
             final double leftW = cachedLeft != null
-                ? (_liveLeftW.value ?? widget.leftWidth)
+                ? (_liveLeftW.value ??
+                          widget.leftWidthListenable?.value ??
+                          widget.leftWidth)
                       .clamp(widget.minLeftWidth, baseMaxL)
                       .toDouble()
                 : 0.0;
@@ -319,7 +333,9 @@ class _VlSplitPaneState extends State<VlSplitPane>
               math.max(widget.minRightWidth, totalW - actW - leftW * lt - 300),
             );
             final double rightW = cachedRight != null
-                ? (_liveRightW.value ?? widget.rightWidth)
+                ? (_liveRightW.value ??
+                          widget.rightWidthListenable?.value ??
+                          widget.rightWidth)
                       .clamp(widget.minRightWidth, baseMaxR)
                       .toDouble()
                 : 0.0;
@@ -501,6 +517,9 @@ class VlWorkbenchShell extends StatelessWidget {
     this.leftWidth = 288,
     this.rightWidth = 288,
     this.dualSideRatio = 0.4,
+    this.leftWidthListenable,
+    this.rightWidthListenable,
+    this.dualSideRatioListenable,
     this.onLeftWidthChanged,
     this.onRightWidthChanged,
     this.onDualSideRatioChanged,
@@ -530,6 +549,9 @@ class VlWorkbenchShell extends StatelessWidget {
   final double leftWidth;
   final double rightWidth;
   final double dualSideRatio;
+  final ValueListenable<double>? leftWidthListenable;
+  final ValueListenable<double>? rightWidthListenable;
+  final ValueListenable<double>? dualSideRatioListenable;
   final ValueChanged<double>? onLeftWidthChanged;
   final ValueChanged<double>? onRightWidthChanged;
   final ValueChanged<double>? onDualSideRatioChanged;
@@ -706,8 +728,11 @@ class VlWorkbenchShell extends StatelessWidget {
                   rightVisible: rightVisible,
                   leftWidth: leftWidth,
                   rightWidth: rightWidth,
+                  leftWidthListenable: leftWidthListenable,
+                  rightWidthListenable: rightWidthListenable,
                   dualMode: dualMode,
                   dualSideRatio: dualSideRatio,
+                  dualSideRatioListenable: dualSideRatioListenable,
                   onLeftWidthChanged: onLeftWidthChanged,
                   onRightWidthChanged: onRightWidthChanged,
                   onDualSideRatioChanged: onDualSideRatioChanged,

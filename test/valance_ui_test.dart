@@ -1436,6 +1436,95 @@ void main() {
         expect(ctrl.tokens.bgBase, const Color(0xFF000000));
       },
     );
+
+    testWidgets(
+      'VlWorkbenchShell listenable split widths update layout without rebuilding center child',
+      (tester) async {
+        final themeCtrl = VlThemeController(defaultTheme: VlThemePreference.light);
+        final leftW = ValueNotifier<double>(280);
+        final rightW = ValueNotifier<double>(280);
+        addTearDown(leftW.dispose);
+        addTearDown(rightW.dispose);
+
+        var centerBuilds = 0;
+        final centerChild = Builder(
+          builder: (_) {
+            centerBuilds++;
+            return const SizedBox.expand(child: Text('CENTER'));
+          },
+        );
+
+        await tester.binding.setSurfaceSize(const Size(1280, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: themeCtrl.materialTheme,
+            home: VlScaleScope(
+              scale: VlScaleMetrics.fromWidth(1280),
+              child: VlWorkbenchShell(
+                isMobile: false,
+                leftVisible: true,
+                rightVisible: true,
+                leftWidthListenable: leftW,
+                rightWidthListenable: rightW,
+                left: const SizedBox.expand(key: ValueKey('left-pane')),
+                center: centerChild,
+                right: const SizedBox.expand(key: ValueKey('right-pane')),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(centerBuilds, 1);
+        expect(tester.getSize(find.byKey(const ValueKey('left-pane'))).width, 280);
+
+        leftW.value = 340;
+        rightW.value = 320;
+        await tester.pump();
+        expect(tester.getSize(find.byKey(const ValueKey('left-pane'))).width, 340);
+        expect(tester.getSize(find.byKey(const ValueKey('right-pane'))).width, 320);
+        expect(centerBuilds, 1);
+      },
+    );
+
+    testWidgets('VlToastOverlay renders and invokes action button', (tester) async {
+      final themeCtrl = VlThemeController(defaultTheme: VlThemePreference.light);
+      final toast = VlToastController();
+      addTearDown(toast.dispose);
+      var undone = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: themeCtrl.materialTheme,
+          home: VlScaleScope(
+            scale: VlScaleMetrics.fromWidth(800),
+            child: Stack(
+              children: [
+                const SizedBox.expand(),
+                VlToastOverlay(controller: toast),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      toast.show(
+        'Deleted dose',
+        actionLabel: 'Undo',
+        onAction: () => undone = true,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Deleted dose'), findsOneWidget);
+      expect(find.text('Undo'), findsOneWidget);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(undone, isTrue);
+      expect(toast.current, isNull);
+    });
   });
 }
 
