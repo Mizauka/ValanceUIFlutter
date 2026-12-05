@@ -16,6 +16,7 @@ export 'src/primitives/vl_button.dart';
 export 'src/primitives/vl_elastic_press.dart';
 export 'src/primitives/vl_focusable.dart';
 export 'src/primitives/vl_icon_button.dart';
+export 'src/primitives/vl_motion_overlay.dart';
 export 'src/primitives/vl_primitives.dart';
 export 'src/primitives/vl_shape.dart';
 

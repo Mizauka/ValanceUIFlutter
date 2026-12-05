@@ -602,15 +602,15 @@ extension VlBuildContextX on BuildContext {
   ViewportTier get vlTier => vlScale.tier;
 }
 
-/// Returns a tactile pressed-state surface tint that adaptively chooses
-/// **brightening** vs. **darkening** based on surface chroma and proximity to
-/// the theme background:
+/// Returns a tactile pressed-state surface tint:
 ///
-/// - High-saturation accent fills (solid primary, secondary, danger buttons and
-///   active pills) **brighten** toward white.
-/// - Neutral, transparent, near-background, and pale/muted soft surfaces
-///   **darken** cleanly so pressed feedback stays unmistakable instead of
-///   washing out into the canvas.
+/// - **Dark mode**: ALWAYS **brightens** every surface (high-saturation accents,
+///   neutrals, soft tints, and transparent controls) so pressed feedback stays
+///   luminous and legible against dark canvases.
+/// - **Light mode**: adaptively chooses **brightening** vs. **darkening** —
+///   high-saturation accent fills (solid primary, secondary, danger buttons and
+///   active pills) **brighten** toward white, while neutral, transparent,
+///   near-background, and pale soft surfaces **darken** cleanly.
 Color vlPressBrighten(
   Color color, {
   required VlThemeTokens tokens,
@@ -619,44 +619,57 @@ Color vlPressBrighten(
   final t = amount.clamp(0.0, 1.0);
   if (t <= 1e-4) return color;
 
-  // Transparent surfaces (ghost, outline, inactive icon/rail buttons):
-  // synthesize a darkened pressed well relative to the theme surface.
+  // Dark mode: uniformly brighten all surfaces (never darken on dark themes).
+  if (tokens.isDark) {
+    if (color.a < 0.05) {
+      final base = Color.lerp(tokens.bgHover, Colors.white, 0.08)!;
+      return Color.lerp(color, base, t) ?? base;
+    }
+
+    final hsl = HSLColor.fromColor(color);
+    final chroma = (1.0 - (2.0 * hsl.lightness - 1.0).abs()) * hsl.saturation;
+    final isVibrantAccent =
+        chroma >= 0.32 && hsl.lightness >= 0.25 && hsl.lightness <= 0.78;
+    if (isVibrantAccent) {
+      final brightened = Color.lerp(color, Colors.white, 0.18) ?? color;
+      return Color.lerp(color, brightened, t) ?? brightened;
+    }
+
+    final liftDelta = hsl.lightness < 0.25 ? 0.10 : 0.085;
+    final brightened = hsl
+        .withLightness((hsl.lightness + liftDelta).clamp(0.0, 0.96))
+        .toColor();
+    return Color.lerp(color, brightened, t) ?? brightened;
+  }
+
+  // Light mode: transparent surfaces darken subtly relative to bgHover.
   if (color.a < 0.05) {
-    final base = tokens.isDark
-        ? Color.lerp(tokens.bgBase, Colors.black, 0.36)!
-        : Color.lerp(tokens.bgHover, Colors.black, 0.08)!;
+    final base = Color.lerp(tokens.bgHover, Colors.black, 0.08)!;
     return Color.lerp(color, base, t) ?? base;
   }
 
   final hsl = HSLColor.fromColor(color);
   final chroma = (1.0 - (2.0 * hsl.lightness - 1.0).abs()) * hsl.saturation;
 
-  // High-saturation solid accents (not washed-out pale tints or dark-canvas
-  // soft surfaces) brighten cleanly toward white.
+  // Light mode: high-saturation solid accents brighten toward white.
   final isVibrantAccent =
       chroma >= 0.32 && hsl.lightness >= 0.25 && hsl.lightness <= 0.78;
   if (isVibrantAccent) {
-    final liftMix = tokens.isDark ? 0.18 : 0.20;
-    final brightened = Color.lerp(color, Colors.white, liftMix) ?? color;
+    final brightened = Color.lerp(color, Colors.white, 0.20) ?? color;
     return Color.lerp(color, brightened, t) ?? brightened;
   }
 
-  // Near-white neutral surfaces (e.g. light bgElevated #FFFEFC) have tiny
+  // Light mode: near-white neutral surfaces (e.g. bgElevated #FFFEFC) have tiny
   // chroma despite high HSL saturation; blend toward black so they darken
   // neutrally without picking up a yellow/warm hue cast.
-  if (!tokens.isDark && hsl.lightness >= 0.95 && chroma < 0.08) {
+  if (hsl.lightness >= 0.95 && chroma < 0.08) {
     final darkened = Color.lerp(color, Colors.black, 0.09) ?? color;
     return Color.lerp(color, darkened, t) ?? darkened;
   }
 
-  // Neutral chips, soft pastel tints, and dark muted surfaces darken in HSL
+  // Light mode: neutral chips and pale soft pastel tints darken cleanly in HSL
   // lightness while keeping hue & saturation crisp.
-  final double darkenDelta;
-  if (tokens.isDark) {
-    darkenDelta = hsl.lightness > 0.22 ? 0.09 : 0.085;
-  } else {
-    darkenDelta = hsl.lightness > 0.85 ? 0.085 : 0.075;
-  }
+  final darkenDelta = hsl.lightness > 0.85 ? 0.085 : 0.075;
   final darkened = hsl
       .withLightness((hsl.lightness - darkenDelta).clamp(0.03, 1.0))
       .toColor();

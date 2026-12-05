@@ -1150,51 +1150,84 @@ void main() {
   );
 
   testWidgets(
-    'vlPressBrighten adaptively brightens vibrant accents and darkens near-background/soft surfaces, and VlButton sizes follow phone/desktop metrics',
+    'vlPressBrighten always brightens in dark mode, adaptively brightens/darkens in light mode, and VlButton sizes follow phone/desktop metrics',
     (tester) async {
-      for (final mode in [VlResolvedTheme.dark, VlResolvedTheme.light]) {
-        final t = VlThemeTokens.resolve(
-          theme: mode,
-          accentScheme: VlAccentScheme.standard,
-          paletteId: 'valance',
-        );
-
-        // High-saturation solid accents strictly brighten.
-        for (final accent in [t.primary.base, t.secondary.base, t.danger.base]) {
-          final pressed = vlPressBrighten(accent, tokens: t);
-          expect(
-            HSLColor.fromColor(pressed).lightness,
-            greaterThan(HSLColor.fromColor(accent).lightness),
-            reason: 'Vibrant accent $accent in $mode should brighten on press',
-          );
-        }
-
-        // Neutral, elevated, and pale soft surfaces strictly darken.
-        for (final surface in [
-          t.bgChip,
-          t.bgHover,
-          t.bgElevated,
-          t.secondary.soft,
-        ]) {
-          final pressed = vlPressBrighten(surface, tokens: t);
-          expect(
-            HSLColor.fromColor(pressed).lightness,
-            lessThan(HSLColor.fromColor(surface).lightness),
-            reason: 'Neutral/soft surface $surface in $mode should darken on press',
-          );
-        }
-
-        // Transparent surfaces synthesize an opaque darkened pressed well.
-        final pressedTransparent = vlPressBrighten(
-          Colors.transparent,
-          tokens: t,
-        );
-        expect(pressedTransparent.a, greaterThan(0.9));
+      // Dark mode: EVERY surface (vibrant accents, neutral chips, soft tints,
+      // elevated surfaces, and transparent controls) strictly brightens.
+      final dark = VlThemeTokens.resolve(
+        theme: VlResolvedTheme.dark,
+        accentScheme: VlAccentScheme.standard,
+        paletteId: 'valance',
+      );
+      for (final surface in [
+        dark.primary.base,
+        dark.secondary.base,
+        dark.danger.base,
+        dark.secondary.soft,
+        dark.danger.soft,
+        dark.bgChip,
+        dark.bgHover,
+        dark.bgElevated,
+      ]) {
+        final pressed = vlPressBrighten(surface, tokens: dark);
         expect(
-          HSLColor.fromColor(pressedTransparent).lightness,
-          lessThan(HSLColor.fromColor(t.bgBase).lightness),
+          HSLColor.fromColor(pressed).lightness,
+          greaterThan(HSLColor.fromColor(surface).lightness),
+          reason: 'Dark-mode surface $surface should always brighten on press',
         );
       }
+      final darkTransparent = vlPressBrighten(
+        Colors.transparent,
+        tokens: dark,
+      );
+      expect(darkTransparent.a, greaterThan(0.9));
+      expect(
+        HSLColor.fromColor(darkTransparent).lightness,
+        greaterThan(HSLColor.fromColor(dark.bgBase).lightness),
+      );
+
+      // Light mode: vibrant accents brighten; neutral, elevated, soft, and
+      // transparent surfaces strictly darken.
+      final light = VlThemeTokens.resolve(
+        theme: VlResolvedTheme.light,
+        accentScheme: VlAccentScheme.standard,
+        paletteId: 'valance',
+      );
+      for (final accent in [
+        light.primary.base,
+        light.secondary.base,
+        light.danger.base,
+      ]) {
+        final pressed = vlPressBrighten(accent, tokens: light);
+        expect(
+          HSLColor.fromColor(pressed).lightness,
+          greaterThan(HSLColor.fromColor(accent).lightness),
+          reason: 'Vibrant light accent $accent should brighten on press',
+        );
+      }
+      for (final surface in [
+        light.bgChip,
+        light.bgHover,
+        light.bgElevated,
+        light.secondary.soft,
+        light.danger.soft,
+      ]) {
+        final pressed = vlPressBrighten(surface, tokens: light);
+        expect(
+          HSLColor.fromColor(pressed).lightness,
+          lessThan(HSLColor.fromColor(surface).lightness),
+          reason: 'Neutral/soft light surface $surface should darken on press',
+        );
+      }
+      final lightTransparent = vlPressBrighten(
+        Colors.transparent,
+        tokens: light,
+      );
+      expect(lightTransparent.a, greaterThan(0.9));
+      expect(
+        HSLColor.fromColor(lightTransparent).lightness,
+        lessThan(HSLColor.fromColor(light.bgBase).lightness),
+      );
 
       // Phone scale: sm = 32, md = 44 (rowHeight), lg = 48.
       Widget buildButtons(double width) => _wrap(
@@ -1238,6 +1271,92 @@ void main() {
       expect(tester.getSize(find.byKey(const ValueKey('btn-sm'))).height, 26.0);
       expect(tester.getSize(find.byKey(const ValueKey('btn-md'))).height, 34.0);
       expect(tester.getSize(find.byKey(const ValueKey('btn-lg'))).height, 38.0);
+    },
+  );
+
+  testWidgets(
+    'VlMotionOverlay scopes elevated elastic press strictly inside its layer so background buttons never paint over VlPushPage or VlDockSheet',
+    (tester) async {
+      var pushOpen = false;
+      final pushProgress = ValueNotifier<double>(0.0);
+      addTearDown(pushProgress.dispose);
+
+      await tester.pumpWidget(
+        _wrap(
+          StatefulBuilder(
+            builder: (context, setState) => VlWorkbenchShell(
+              isMobile: true,
+              mobileOverlayProgress: pushProgress,
+              center: Center(
+                child: VlIconButton(
+                  key: const ValueKey('scoped-bg-btn'),
+                  icon: 'edit',
+                  onPressed: () => setState(() => pushOpen = true),
+                ),
+              ),
+              mobileOverlay: VlPushPage(
+                open: pushOpen,
+                title: 'Detail',
+                progressNotifier: pushProgress,
+                onClose: () => setState(() => pushOpen = false),
+                child: const Center(child: Text('Push Page Body')),
+              ),
+            ),
+          ),
+          platform: TargetPlatform.windows,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Press & release background button to trigger elastic rebound AND open
+      // VlPushPage simultaneously.
+      final btnFinder = find.byKey(const ValueKey('scoped-bg-btn'));
+      final gesture = await tester.startGesture(
+        tester.getCenter(btnFinder),
+        kind: PointerDeviceKind.mouse,
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+
+      // 1. No Flutter OverlayPortal fallback should be active inside a scoped
+      //    VlMotionOverlay.
+      expect(
+        find.descendant(of: btnFinder, matching: find.byType(OverlayPortal)),
+        findsNothing,
+      );
+
+      // 2. The elevated mirror transform must live inside the base surface's
+      //    VlMotionOverlay (strictly BELOW VlPushPage, NEVER as a descendant of
+      //    VlPushPage or root Overlay).
+      final baseMotionOverlay = find
+          .ancestor(of: btnFinder, matching: find.byType(VlMotionOverlay))
+          .first;
+      final elevatedMirrorsInBase = find.descendant(
+        of: baseMotionOverlay,
+        matching: find.byType(CompositedTransformFollower),
+      );
+      expect(elevatedMirrorsInBase, findsOneWidget);
+
+      final elevatedMirrorsInPushPage = find.descendant(
+        of: find.byType(VlPushPage),
+        matching: find.byType(CompositedTransformFollower),
+      );
+      expect(elevatedMirrorsInPushPage, findsNothing);
+
+      // Settle cleanly and verify the scoped overlay releases its entry.
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: baseMotionOverlay,
+          matching: find.byType(CompositedTransformFollower),
+        ),
+        findsNothing,
+      );
     },
   );
 }

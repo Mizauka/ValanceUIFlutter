@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../icons/vl_icon.dart';
 import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
 import '../primitives/vl_elastic_press.dart';
+import '../primitives/vl_motion_overlay.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
@@ -924,43 +925,45 @@ class _VlDockSheetState extends State<VlDockSheet>
                                         duration: reduced
                                             ? VlMotion.reducedFade
                                             : Duration.zero,
-                                        child: TickerMode(
-                                          enabled: morphFactor > 0.02,
-                                          child: LayoutBuilder(
-                                            builder: (context, bodyConstraints) {
-                                              final layout =
-                                                  VlDockSheetMetrics.resolveBodyLayout(
-                                                    availHeight: bodyConstraints
-                                                        .maxHeight,
-                                                    bodyKeyboardInset:
-                                                        bodyKeyboardInset,
-                                                  );
-                                              return Padding(
-                                                padding: EdgeInsets.only(
-                                                  bottom: layout.padBottom,
-                                                ),
-                                                child:
-                                                    MediaQuery.removeViewInsets(
-                                                      context: context,
-                                                      removeBottom: true,
-                                                      child: OverflowBox(
-                                                        alignment:
-                                                            Alignment.topCenter,
-                                                        minWidth:
-                                                            bodyConstraints
-                                                                .maxWidth,
-                                                        maxWidth:
-                                                            bodyConstraints
-                                                                .maxWidth,
-                                                        minHeight:
-                                                            layout.targetHeight,
-                                                        maxHeight:
-                                                            layout.targetHeight,
-                                                        child: bodyChild!,
+                                        child: VlMotionOverlay(
+                                          child: TickerMode(
+                                            enabled: morphFactor > 0.02,
+                                            child: LayoutBuilder(
+                                              builder: (context, bodyConstraints) {
+                                                final layout =
+                                                    VlDockSheetMetrics.resolveBodyLayout(
+                                                      availHeight: bodyConstraints
+                                                          .maxHeight,
+                                                      bodyKeyboardInset:
+                                                          bodyKeyboardInset,
+                                                    );
+                                                return Padding(
+                                                  padding: EdgeInsets.only(
+                                                    bottom: layout.padBottom,
+                                                  ),
+                                                  child:
+                                                      MediaQuery.removeViewInsets(
+                                                        context: context,
+                                                        removeBottom: true,
+                                                        child: OverflowBox(
+                                                          alignment:
+                                                              Alignment.topCenter,
+                                                          minWidth:
+                                                              bodyConstraints
+                                                                  .maxWidth,
+                                                          maxWidth:
+                                                              bodyConstraints
+                                                                  .maxWidth,
+                                                          minHeight:
+                                                              layout.targetHeight,
+                                                          maxHeight:
+                                                              layout.targetHeight,
+                                                          child: bodyChild!,
+                                                        ),
                                                       ),
-                                                    ),
-                                              );
-                                            },
+                                                );
+                                              },
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -1058,35 +1061,37 @@ class _VlDockSheetState extends State<VlDockSheet>
               ),
             );
 
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned.fill(
-                  child: IgnorePointer(
-                    ignoring: expandRatio <= 0.02 && !_isDragging,
-                    child: GestureDetector(
-                      onTap: () {
-                        _dismissKeyboard();
-                        widget.onDetentChanged(VlDockDetent.docked);
-                      },
-                      child: AnimatedOpacity(
-                        duration: reduced
-                            ? VlMotion.reducedFade
-                            : Duration.zero,
-                        opacity: (expandRatio * 0.30).clamp(0.0, 1.0),
-                        child: Container(color: Colors.black),
+            return VlMotionOverlay(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      ignoring: expandRatio <= 0.02 && !_isDragging,
+                      child: GestureDetector(
+                        onTap: () {
+                          _dismissKeyboard();
+                          widget.onDetentChanged(VlDockDetent.docked);
+                        },
+                        child: AnimatedOpacity(
+                          duration: reduced
+                              ? VlMotion.reducedFade
+                              : Duration.zero,
+                          opacity: (expandRatio * 0.30).clamp(0.0, 1.0),
+                          child: Container(color: Colors.black),
+                        ),
                       ),
                     ),
                   ),
-                ),
-                Positioned(
-                  left: insetX,
-                  right: insetX,
-                  bottom: bottomOffset,
-                  height: boxH + safePadBottom,
-                  child: sheetCard,
-                ),
-              ],
+                  Positioned(
+                    left: insetX,
+                    right: insetX,
+                    bottom: bottomOffset,
+                    height: boxH + safePadBottom,
+                    child: sheetCard,
+                  ),
+                ],
+              ),
             );
           },
           child: cachedBody,

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
+import '../primitives/vl_motion_overlay.dart';
 import '../primitives/vl_shape.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
@@ -57,7 +58,7 @@ class _VlSwitchState extends State<VlSwitch> with TickerProviderStateMixin {
 
   final GlobalKey _trackKey = GlobalKey();
   final LayerLink _trackLayerLink = LayerLink();
-  final OverlayPortalController _overlayCtrl = OverlayPortalController();
+  final VlMotionPortalController _overlayCtrl = VlMotionPortalController();
   final ValueNotifier<bool> _overlayActive = ValueNotifier<bool>(false);
 
   late final VlSpring _pos = VlSpring(
@@ -121,7 +122,7 @@ class _VlSwitchState extends State<VlSwitch> with TickerProviderStateMixin {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _hasOverlay = Overlay.maybeOf(context) != null;
+    _hasOverlay = VlMotionPortal.hasHostOf(context);
   }
 
   @override
@@ -178,7 +179,7 @@ class _VlSwitchState extends State<VlSwitch> with TickerProviderStateMixin {
     }
     if (wantOverlay) {
       if (bringToFront || !_overlayCtrl.isShowing) {
-        _overlayCtrl.show();
+        _overlayCtrl.show(bringToFront: true);
       }
     } else {
       if (_overlayCtrl.isShowing) {
@@ -474,7 +475,7 @@ class _VlSwitchState extends State<VlSwitch> with TickerProviderStateMixin {
     );
 
     final Widget thumbSlot = _hasOverlay
-        ? OverlayPortal(
+        ? VlMotionPortal(
             controller: _overlayCtrl,
             overlayChildBuilder: (_) => Positioned.fill(
               child: ExcludeSemantics(

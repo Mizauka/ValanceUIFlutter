@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show PredictiveBackEvent, SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
 import '../primitives/vl_icon_button.dart';
+import '../primitives/vl_motion_overlay.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 
@@ -292,12 +293,13 @@ class VlDialogCard extends StatelessWidget {
         maxHeight: (viewH - viewInsets.vertical - safeInsets.vertical - 40)
             .clamp(180, 860),
       ),
-      child: Container(
-        decoration: BoxDecoration(
-          color: t.bgBase,
-          border: Border.all(color: t.dividerStrong, width: 1),
-        ),
-        child: Column(
+      child: VlMotionOverlay(
+        child: Container(
+          decoration: BoxDecoration(
+            color: t.bgBase,
+            border: Border.all(color: t.dividerStrong, width: 1),
+          ),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -373,6 +375,7 @@ class VlDialogCard extends StatelessWidget {
                 child: footer,
               ),
           ],
+        ),
         ),
       ),
     );

@@ -9,6 +9,7 @@ import '../icons/vl_icon.dart';
 import '../layout/vl_push_drawer.dart' show VlGestureIgnoreZone;
 import '../overlays/vl_dock_sheet.dart' show VlDockSheetNavBridge;
 import '../primitives/vl_focusable.dart';
+import '../primitives/vl_motion_overlay.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
@@ -56,7 +57,7 @@ class _VlBottomDockState extends State<VlBottomDock>
 
   final GlobalKey _trackKey = GlobalKey();
   final LayerLink _trackLayerLink = LayerLink();
-  final OverlayPortalController _overlayCtrl = OverlayPortalController();
+  final VlMotionPortalController _overlayCtrl = VlMotionPortalController();
   final ValueNotifier<bool> _overlayActive = ValueNotifier<bool>(false);
   bool _hasOverlay = false;
   bool _overlaySyncScheduled = false;
@@ -108,7 +109,7 @@ class _VlBottomDockState extends State<VlBottomDock>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _bridge = VlDockSheetNavBridge.maybeOf(context);
-    _hasOverlay = Overlay.maybeOf(context) != null;
+    _hasOverlay = VlMotionPortal.hasHostOf(context);
   }
 
   @override
@@ -176,7 +177,7 @@ class _VlBottomDockState extends State<VlBottomDock>
       return;
     }
     if (wantOverlay) {
-      if (!_overlayCtrl.isShowing) _overlayCtrl.show();
+      if (!_overlayCtrl.isShowing) _overlayCtrl.show(bringToFront: true);
     } else {
       if (_overlayCtrl.isShowing) _overlayCtrl.hide();
     }
@@ -574,7 +575,7 @@ class _VlBottomDockState extends State<VlBottomDock>
         );
 
         final Widget trackContent = _hasOverlay
-            ? OverlayPortal(
+            ? VlMotionPortal(
                 controller: _overlayCtrl,
                 overlayChildBuilder: (_) => Positioned.fill(
                   child: ExcludeSemantics(

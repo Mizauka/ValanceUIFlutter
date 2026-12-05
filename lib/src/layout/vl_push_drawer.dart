@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../primitives/vl_motion_overlay.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
@@ -278,7 +279,9 @@ class _VlPushDrawerState extends State<VlPushDrawer>
     final t = context.vl;
     final reduced = VlMotion.reducedOf(context);
     final cachedDrawer = RepaintBoundary(
-      child: FocusScope(node: _drawerFocusScope, child: widget.drawer),
+      child: VlMotionOverlay(
+        child: FocusScope(node: _drawerFocusScope, child: widget.drawer),
+      ),
     );
     final cachedChild = RepaintBoundary(child: widget.child);
 

@@ -19,6 +19,7 @@ import '../navigation/vl_expandable_header.dart'
         VlExpandableHeaderScrollObserver,
         VlExpandableHeaderTopInset;
 import '../navigation/vl_navigation_widgets.dart' show VlTitleToggleButton;
+import '../primitives/vl_motion_overlay.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
@@ -610,63 +611,65 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
 
                   final pageBody = RepaintBoundary(
                     key: _pageBodyKey,
-                    child: ColoredBox(
-                      color: t.bgBase,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Positioned.fill(
-                            top: 0,
-                            child: VlExpandableHeaderTopInset(
-                              topClearance: collapsedBarH,
-                              child: ClipRect(
-                                child: VlExpandableHeaderBodyShift(
-                                  controller: _headerCtrl,
-                                  child: VlExpandableHeaderScrollObserver(
+                    child: VlMotionOverlay(
+                      child: ColoredBox(
+                        color: t.bgBase,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Positioned.fill(
+                              top: 0,
+                              child: VlExpandableHeaderTopInset(
+                                topClearance: collapsedBarH,
+                                child: ClipRect(
+                                  child: VlExpandableHeaderBodyShift(
                                     controller: _headerCtrl,
-                                    child: Padding(
-                                      padding: EdgeInsets.only(
-                                        bottom: imeBottom,
-                                      ),
-                                      child: MediaQuery.removeViewInsets(
-                                        context: context,
-                                        removeBottom: true,
-                                        child: _cachedChild,
+                                    child: VlExpandableHeaderScrollObserver(
+                                      controller: _headerCtrl,
+                                      child: Padding(
+                                        padding: EdgeInsets.only(
+                                          bottom: imeBottom,
+                                        ),
+                                        child: MediaQuery.removeViewInsets(
+                                          context: context,
+                                          removeBottom: true,
+                                          child: _cachedChild,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                          Positioned(
-                            top: 0,
-                            left: 0,
-                            right: 0,
-                            child: VlCollapsibleMobileBar(
-                              title: _cachedTitle,
-                              titleKey: _targetTitleKey,
-                              titleOpacity: isFlyingTitle ? 0.0 : 1.0,
-                              controller: _headerCtrl,
-                              safeTop: safeTop,
-                              leading: leadingWidget,
-                              trailing: _cachedTrailing,
-                            ),
-                          ),
-                          if (imeBottom <= 0.0)
                             Positioned(
+                              top: 0,
                               left: 0,
                               right: 0,
-                              bottom: 0,
-                              height: safeBottom + 20.0 + 14.0 * 3.4,
-                              child: VlBlurredEdgeScrim(
-                                color: t.bgBase,
-                                origin: VlEdgeScrimOrigin.bottom,
-                                solidExtent: safeBottom + 20.0,
-                                blurSigma: 14.0,
+                              child: VlCollapsibleMobileBar(
+                                title: _cachedTitle,
+                                titleKey: _targetTitleKey,
+                                titleOpacity: isFlyingTitle ? 0.0 : 1.0,
+                                controller: _headerCtrl,
+                                safeTop: safeTop,
+                                leading: leadingWidget,
+                                trailing: _cachedTrailing,
                               ),
                             ),
-                        ],
+                            if (imeBottom <= 0.0)
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                height: safeBottom + 20.0 + 14.0 * 3.4,
+                                child: VlBlurredEdgeScrim(
+                                  color: t.bgBase,
+                                  origin: VlEdgeScrimOrigin.bottom,
+                                  solidExtent: safeBottom + 20.0,
+                                  blurSigma: 14.0,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   );

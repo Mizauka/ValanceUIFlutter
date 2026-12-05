@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../icons/vl_icon.dart';
 import '../layout/vl_push_drawer.dart' show VlGestureIgnoreZone;
+import '../primitives/vl_motion_overlay.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
@@ -337,15 +338,16 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
           }
 
           final sheetContent = RepaintBoundary(
-            child: Container(
-              height: fullH,
-              decoration: BoxDecoration(
-                color: t.bgBase,
-                border: Border(
-                  top: BorderSide(color: t.primary.base, width: 2),
+            child: VlMotionOverlay(
+              child: Container(
+                height: fullH,
+                decoration: BoxDecoration(
+                  color: t.bgBase,
+                  border: Border(
+                    top: BorderSide(color: t.primary.base, width: 2),
+                  ),
                 ),
-              ),
-              child: Column(
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   MouseRegion(
@@ -584,6 +586,7 @@ class _VlSheetState extends State<VlSheet> with TickerProviderStateMixin {
                   ),
                 ],
               ),
+            ),
             ),
           );
 

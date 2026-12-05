@@ -11,6 +11,7 @@ import '../navigation/vl_expandable_header.dart'
         VlExpandableHeaderController,
         VlExpandableHeaderTopInset;
 import '../overlays/vl_dock_sheet.dart' show VlDockSheet;
+import '../primitives/vl_motion_overlay.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import '../theme/vl_spring.dart';
@@ -561,47 +562,49 @@ class VlWorkbenchShell extends StatelessWidget {
       final bottomSolidExtent = mobileDock != null
           ? VlDockSheet.dockedClearance(context, extraGap: 0.0) * 0.62
           : 0.0;
-      final baseSurface = ColoredBox(
-        color: t.bgBase,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (mobileHeaderController != null && titlebar != null) ...[
-              Positioned.fill(
-                top: 0,
-                child: VlExpandableHeaderTopInset(
-                  topClearance: collapsedBarH,
-                  child: ClipRect(
-                    child: VlExpandableHeaderBodyShift(
-                      controller: mobileHeaderController!,
-                      child: center,
+      final baseSurface = VlMotionOverlay(
+        child: ColoredBox(
+          color: t.bgBase,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (mobileHeaderController != null && titlebar != null) ...[
+                Positioned.fill(
+                  top: 0,
+                  child: VlExpandableHeaderTopInset(
+                    topClearance: collapsedBarH,
+                    child: ClipRect(
+                      child: VlExpandableHeaderBodyShift(
+                        controller: mobileHeaderController!,
+                        child: center,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Positioned(top: 0, left: 0, right: 0, child: titlebar!),
-            ] else
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ?titlebar,
-                  Expanded(child: center),
-                ],
-              ),
-            if (mobileDock != null)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: bottomSolidExtent + bottomBlurSigma * 3.4,
-                child: VlBlurredEdgeScrim(
-                  color: t.bgBase,
-                  origin: VlEdgeScrimOrigin.bottom,
-                  solidExtent: bottomSolidExtent,
-                  blurSigma: bottomBlurSigma,
+                Positioned(top: 0, left: 0, right: 0, child: titlebar!),
+              ] else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ?titlebar,
+                    Expanded(child: center),
+                  ],
                 ),
-              ),
-          ],
+              if (mobileDock != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: bottomSolidExtent + bottomBlurSigma * 3.4,
+                  child: VlBlurredEdgeScrim(
+                    color: t.bgBase,
+                    origin: VlEdgeScrimOrigin.bottom,
+                    solidExtent: bottomSolidExtent,
+                    blurSigma: bottomBlurSigma,
+                  ),
+                ),
+            ],
+          ),
         ),
       );
 
@@ -681,37 +684,39 @@ class VlWorkbenchShell extends StatelessWidget {
     }
 
     final safePadding = MediaQuery.paddingOf(context);
-    return Container(
-      color: t.bgBase,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ?titlebar,
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: safePadding.left,
-                right: safePadding.right,
-              ),
-              child: VlSplitPane(
-                activity: activity,
-                left: left,
-                center: center,
-                right: right,
-                leftVisible: leftVisible,
-                rightVisible: rightVisible,
-                leftWidth: leftWidth,
-                rightWidth: rightWidth,
-                dualMode: dualMode,
-                dualSideRatio: dualSideRatio,
-                onLeftWidthChanged: onLeftWidthChanged,
-                onRightWidthChanged: onRightWidthChanged,
-                onDualSideRatioChanged: onDualSideRatioChanged,
+    return VlMotionOverlay(
+      child: Container(
+        color: t.bgBase,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ?titlebar,
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: safePadding.left,
+                  right: safePadding.right,
+                ),
+                child: VlSplitPane(
+                  activity: activity,
+                  left: left,
+                  center: center,
+                  right: right,
+                  leftVisible: leftVisible,
+                  rightVisible: rightVisible,
+                  leftWidth: leftWidth,
+                  rightWidth: rightWidth,
+                  dualMode: dualMode,
+                  dualSideRatio: dualSideRatio,
+                  onLeftWidthChanged: onLeftWidthChanged,
+                  onRightWidthChanged: onRightWidthChanged,
+                  onDualSideRatioChanged: onDualSideRatioChanged,
+                ),
               ),
             ),
-          ),
-          ?statusbar,
-        ],
+            ?statusbar,
+          ],
+        ),
       ),
     );
   }

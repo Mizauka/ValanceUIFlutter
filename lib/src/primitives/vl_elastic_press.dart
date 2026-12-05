@@ -10,6 +10,7 @@ import '../layout/vl_push_drawer.dart'
     show VlGestureIgnoreRegistry, VlGestureIgnoreScope;
 import '../theme/motion.dart';
 import '../theme/vl_spring.dart';
+import 'vl_motion_overlay.dart';
 
 /// Live elastic press transform snapshot emitted by [VlElasticPress].
 typedef VlElasticMotion = ({Offset offset, double scale, bool pressed});
@@ -98,7 +99,7 @@ class _VlElasticPressState extends State<VlElasticPress>
       );
 
   final LayerLink _layerLink = LayerLink();
-  final OverlayPortalController _overlayCtrl = OverlayPortalController();
+  final VlMotionPortalController _overlayCtrl = VlMotionPortalController();
   final ValueNotifier<bool> _overlayActive = ValueNotifier<bool>(false);
   final ValueNotifier<Size> _hostSize = ValueNotifier<Size>(const Size(40, 40));
 
@@ -145,7 +146,7 @@ class _VlElasticPressState extends State<VlElasticPress>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _hasOverlay = Overlay.maybeOf(context) != null;
+    _hasOverlay = VlMotionPortal.hasHostOf(context);
     _gestureRegistry = VlGestureIgnoreScope.maybeRegistryOf(context);
   }
 
@@ -233,7 +234,7 @@ class _VlElasticPressState extends State<VlElasticPress>
       // OverlayPortal so the most recently pressed/dragged button is always
       // dynamically painted on top of every other sibling and rebounding layer.
       if (bringToFront || !_overlayCtrl.isShowing) {
-        _overlayCtrl.show();
+        _overlayCtrl.show(bringToFront: true);
       }
     } else {
       if (_overlayCtrl.isShowing) {
@@ -458,7 +459,7 @@ class _VlElasticPressState extends State<VlElasticPress>
           child: child,
         ),
       );
-      content = OverlayPortal(
+      content = VlMotionPortal(
         controller: _overlayCtrl,
         overlayChildBuilder: (_) => _buildElevatedOverlay(),
         child: CompositedTransformTarget(link: _layerLink, child: paintHost),
