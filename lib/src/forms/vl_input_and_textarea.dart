@@ -97,11 +97,39 @@ class _VlInputState extends State<VlInput> {
   @override
   void didUpdateWidget(covariant VlInput oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_ownsController && widget.value != null && widget.value != _ctrl.text) {
+    if (widget.controller != oldWidget.controller) {
+      if (_ownsController) {
+        _ctrl.dispose();
+        _ownsController = false;
+      }
+      if (widget.controller != null) {
+        _ctrl = widget.controller!;
+      } else {
+        _ctrl = TextEditingController(text: widget.value ?? '');
+        _ownsController = true;
+      }
+    } else if (_ownsController &&
+        widget.value != null &&
+        widget.value != _ctrl.text) {
       _ctrl.value = _ctrl.value.copyWith(
         text: widget.value!,
         selection: TextSelection.collapsed(offset: widget.value!.length),
       );
+    }
+    if (widget.focusNode != oldWidget.focusNode) {
+      _focusNode.removeListener(_onFocusChange);
+      if (_ownsFocus) {
+        _focusNode.dispose();
+        _ownsFocus = false;
+      }
+      if (widget.focusNode != null) {
+        _focusNode = widget.focusNode!;
+      } else {
+        _focusNode = FocusNode();
+        _ownsFocus = true;
+      }
+      _focusNode.addListener(_onFocusChange);
+      _focused = _focusNode.hasFocus;
     }
   }
 
@@ -331,7 +359,18 @@ class _VlTextareaState extends State<VlTextarea> {
   @override
   void didUpdateWidget(covariant VlTextarea oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_owns && widget.value != null && widget.value != _ctrl.text) {
+    if (widget.controller != oldWidget.controller) {
+      if (_owns) {
+        _ctrl.dispose();
+        _owns = false;
+      }
+      if (widget.controller != null) {
+        _ctrl = widget.controller!;
+      } else {
+        _ctrl = TextEditingController(text: widget.value ?? '');
+        _owns = true;
+      }
+    } else if (_owns && widget.value != null && widget.value != _ctrl.text) {
       _ctrl.text = widget.value!;
     }
   }

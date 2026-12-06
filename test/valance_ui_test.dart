@@ -1525,6 +1525,62 @@ void main() {
       expect(undone, isTrue);
       expect(toast.current, isNull);
     });
+
+    testWidgets(
+      'VlInput and VlTextarea rebind cleanly when controller swaps in place',
+      (tester) async {
+        final ctrlA = TextEditingController(text: '300');
+        final ctrlB = TextEditingController(text: '600');
+        final areaA = TextEditingController(text: 'note-a');
+        final areaB = TextEditingController(text: 'note-b');
+        addTearDown(() {
+          ctrlA.dispose();
+          ctrlB.dispose();
+          areaA.dispose();
+          areaB.dispose();
+        });
+
+        var swap = false;
+        late StateSetter setOuterState;
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) {
+              setOuterState = setState;
+              return _wrapApp(
+                Column(
+                  children: [
+                    VlInput(controller: swap ? ctrlB : ctrlA),
+                    VlInput(controller: swap ? ctrlA : ctrlB),
+                    VlTextarea(controller: swap ? areaB : areaA),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('300'), findsOneWidget);
+        expect(find.text('600'), findsOneWidget);
+        expect(find.text('note-a'), findsOneWidget);
+
+        setOuterState(() => swap = true);
+        await tester.pumpAndSettle();
+
+        // Typing into the first VlInput must now mutate ctrlB, not ctrlA
+        await tester.enterText(find.byType(TextField).first, '450');
+        await tester.pump();
+        expect(ctrlB.text, '450');
+        expect(ctrlA.text, '300');
+
+        // VlTextarea must now be bound to areaB
+        expect(find.text('note-b'), findsOneWidget);
+        await tester.enterText(find.byType(TextField).last, 'updated-b');
+        await tester.pump();
+        expect(areaB.text, 'updated-b');
+        expect(areaA.text, 'note-a');
+      },
+    );
   });
 }
 
