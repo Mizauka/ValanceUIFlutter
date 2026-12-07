@@ -761,25 +761,36 @@ class _VlSegmentedControlState<T> extends State<VlSegmentedControl<T>>
       attachKeysAndFocus: true,
     );
 
+    final inheritedTextStyle = DefaultTextStyle.of(context);
+    final inheritedHeightBehavior = DefaultTextHeightBehavior.maybeOf(context);
+
     final Widget trackContent = _hasOverlay
         ? VlMotionPortal(
             controller: _overlayCtrl,
             overlayChildBuilder: (_) => Positioned.fill(
               child: ExcludeSemantics(
                 child: IgnorePointer(
-                  child: CompositedTransformFollower(
-                    link: _trackLayerLink,
-                    showWhenUnlinked: false,
-                    child: Align(
-                      alignment: Alignment.topLeft,
-                      child: SizedBox(
-                        width: _innerTrackSize.width,
-                        height: _innerTrackSize.height,
-                        child: _buildSegmentLayers(
-                          t: t,
-                          scale: scale,
-                          innerH: innerH,
-                          attachKeysAndFocus: false,
+                  child: DefaultTextHeightBehavior(
+                    textHeightBehavior:
+                        inheritedHeightBehavior ?? const TextHeightBehavior(),
+                    child: DefaultTextStyle(
+                      style: inheritedTextStyle.style,
+                      textHeightBehavior: inheritedTextStyle.textHeightBehavior,
+                      child: CompositedTransformFollower(
+                        link: _trackLayerLink,
+                        showWhenUnlinked: false,
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: SizedBox(
+                            width: _innerTrackSize.width,
+                            height: _innerTrackSize.height,
+                            child: _buildSegmentLayers(
+                              t: t,
+                              scale: scale,
+                              innerH: innerH,
+                              attachKeysAndFocus: false,
+                            ),
+                          ),
                         ),
                       ),
                     ),

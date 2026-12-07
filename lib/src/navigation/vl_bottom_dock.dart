@@ -468,15 +468,22 @@ class _VlBottomDockState extends State<VlBottomDock>
                               ),
                           ],
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 3),
                         Text(
                           widget.items[i].label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          textHeightBehavior: const TextHeightBehavior(
+                            applyHeightToFirstAscent: true,
+                            applyHeightToLastDescent: true,
+                            leadingDistribution: TextLeadingDistribution.even,
+                          ),
                           style: TextStyle(
                             color: fg,
                             fontSize: scale.dockLabelSize,
                             fontWeight: FontWeight.w600,
+                            height: 1.2,
+                            leadingDistribution: TextLeadingDistribution.even,
                             decoration: TextDecoration.none,
                           ),
                         ),
@@ -574,27 +581,42 @@ class _VlBottomDockState extends State<VlBottomDock>
           interactiveFocus: true,
         );
 
+        final inheritedTextStyle = DefaultTextStyle.of(context);
+        final inheritedHeightBehavior = DefaultTextHeightBehavior.maybeOf(
+          context,
+        );
+
         final Widget trackContent = _hasOverlay
             ? VlMotionPortal(
                 controller: _overlayCtrl,
                 overlayChildBuilder: (_) => Positioned.fill(
                   child: ExcludeSemantics(
                     child: IgnorePointer(
-                      child: CompositedTransformFollower(
-                        link: _trackLayerLink,
-                        showWhenUnlinked: false,
-                        child: Align(
-                          alignment: Alignment.topLeft,
-                          child: SizedBox(
-                            width: innerW,
-                            height: innerH,
-                            child: _buildDockLayers(
-                              t: t,
-                              scale: scale,
-                              h: h,
-                              cellW: cellW,
-                              pillGrow: pillGrow,
-                              interactiveFocus: false,
+                      child: DefaultTextHeightBehavior(
+                        textHeightBehavior:
+                            inheritedHeightBehavior ??
+                            const TextHeightBehavior(),
+                        child: DefaultTextStyle(
+                          style: inheritedTextStyle.style,
+                          textHeightBehavior:
+                              inheritedTextStyle.textHeightBehavior,
+                          child: CompositedTransformFollower(
+                            link: _trackLayerLink,
+                            showWhenUnlinked: false,
+                            child: Align(
+                              alignment: Alignment.topLeft,
+                              child: SizedBox(
+                                width: innerW,
+                                height: innerH,
+                                child: _buildDockLayers(
+                                  t: t,
+                                  scale: scale,
+                                  h: h,
+                                  cellW: cellW,
+                                  pillGrow: pillGrow,
+                                  interactiveFocus: false,
+                                ),
+                              ),
                             ),
                           ),
                         ),

@@ -558,11 +558,21 @@ class _VlSelectState<T> extends State<VlSelect<T>>
                 duration: const Duration(milliseconds: 140),
                 curve: VlMotion.decel,
                 height: h,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: EdgeInsets.fromLTRB(
+                  13.0,
+                  1.0,
+                  13.0,
+                  widget.shape == VlInputShape.pill ? 1.0 : 2.0,
+                ),
                 decoration: BoxDecoration(
                   color: _open
                       ? t.bgBase
                       : (_triggerHover ? t.bgHover : t.bgElevated),
+                  borderRadius: widget.shape == VlInputShape.pill
+                      ? BorderRadius.circular(h / 2)
+                      : null,
+                ),
+                foregroundDecoration: BoxDecoration(
                   borderRadius: widget.shape == VlInputShape.pill
                       ? BorderRadius.circular(h / 2)
                       : null,

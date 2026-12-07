@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../icons/vl_icon.dart';
 import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
+import '../primitives/vl_elastic_press.dart';
 import '../primitives/vl_shape.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
@@ -18,6 +19,7 @@ class VlInput extends StatefulWidget {
     this.onSubmitted,
     this.onClear,
     this.shape = VlInputShape.rect,
+    this.elastic,
     this.label,
     this.hint,
     this.error,
@@ -43,6 +45,10 @@ class VlInput extends StatefulWidget {
   final ValueChanged<String>? onSubmitted;
   final VoidCallback? onClear;
   final VlInputShape shape;
+  /// Enables tactile press swell and 2D elastic drag animation.
+  /// Defaults to `true` for pill and search inputs (`shape == VlInputShape.pill`
+  /// or `prefixIcon == 'search'`), and `false` for plain rectangular form inputs.
+  final bool? elastic;
   final String? label;
   final String? hint;
   final String? error;
@@ -148,42 +154,42 @@ class _VlInputState extends State<VlInput> {
     final h = scale.rowHeight;
     final hasError = widget.error != null && widget.error!.isNotEmpty;
     final isPill = widget.shape == VlInputShape.pill;
+    final elasticEnabled =
+        widget.elastic ?? (isPill || widget.prefixIcon == 'search');
     final sideColor = hasError
         ? t.danger.base
         : (_focused ? t.primary.base : t.dividerHairline);
     final bottomColor = hasError
         ? t.danger.base
         : (_focused ? t.primary.base : t.dividerStrong);
+    final strokeW = _focused || hasError ? 1.5 : 1.0;
+    final rightPad = widget.clearable || widget.suffix != null ? 8.0 : 10.0;
 
+    // Paint the border via `foregroundDecoration` while keeping layout
+    // `padding` constant so focusing/error border-width transitions (1.0 <-> 1.5)
+    // NEVER shift the inner prefix icon or inline text coordinates.
     Widget box = AnimatedContainer(
       duration: VlMotion.fast,
       curve: VlMotion.decel,
       height: h,
-      padding: EdgeInsets.only(
-        left: 12,
-        right: widget.clearable || widget.suffix != null ? 8 : 10,
+      padding: EdgeInsets.fromLTRB(
+        13.0,
+        1.0,
+        rightPad + 1.0,
+        isPill ? 1.0 : 2.0,
       ),
       decoration: BoxDecoration(
         color: _focused ? t.bgBase : t.bgElevated,
         borderRadius: isPill ? BorderRadius.circular(h / 2) : null,
+      ),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: isPill ? BorderRadius.circular(h / 2) : null,
         border: isPill
-            ? Border.all(
-                color: sideColor,
-                width: _focused || hasError ? 1.5 : 1.0,
-              )
+            ? Border.all(color: sideColor, width: strokeW)
             : Border(
-                top: BorderSide(
-                  color: sideColor,
-                  width: _focused || hasError ? 1.5 : 1.0,
-                ),
-                left: BorderSide(
-                  color: sideColor,
-                  width: _focused || hasError ? 1.5 : 1.0,
-                ),
-                right: BorderSide(
-                  color: sideColor,
-                  width: _focused || hasError ? 1.5 : 1.0,
-                ),
+                top: BorderSide(color: sideColor, width: strokeW),
+                left: BorderSide(color: sideColor, width: strokeW),
+                right: BorderSide(color: sideColor, width: strokeW),
                 bottom: BorderSide(color: bottomColor, width: 2.0),
               ),
       ),
@@ -259,6 +265,15 @@ class _VlInputState extends State<VlInput> {
         ],
       ),
     );
+
+    if (elasticEnabled && !widget.disabled) {
+      box = VlElasticPress(
+        enabled: true,
+        maxPull: 10.0,
+        elevateWhileActive: false,
+        child: box,
+      );
+    }
 
     if (widget.disabled) {
       box = Opacity(opacity: 0.52, child: box);
@@ -402,15 +417,17 @@ class _VlTextareaState extends State<VlTextarea> {
           ),
           const SizedBox(height: 5),
         ],
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: _focused ? t.bgBase : t.bgElevated,
+        AnimatedContainer(
+          duration: VlMotion.fast,
+          curve: VlMotion.decel,
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+          decoration: BoxDecoration(color: _focused ? t.bgBase : t.bgElevated),
+          foregroundDecoration: BoxDecoration(
             border: Border.all(
               color: hasError
                   ? t.danger.base
                   : (_focused ? t.primary.base : t.dividerHairline),
-              width: _focused || hasError ? 1.5 : 1,
+              width: _focused || hasError ? 1.5 : 1.0,
             ),
           ),
           child: TextField(
