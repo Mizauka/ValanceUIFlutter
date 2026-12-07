@@ -324,45 +324,111 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final idleIconBottom = tester
-          .getBottomLeft(find.byType(VlIcon).first)
-          .dy;
-      final idleLabelTop = tester.getTopLeft(find.text('曲线').first).dy;
+      final idleIconFinder = find.byType(VlIcon).first;
+      final idleLabelFinder = find.text('曲线');
+      final idleIconRo = tester.renderObject<RenderBox>(idleIconFinder);
+      final idleLabelRo = tester.renderObject<RenderBox>(idleLabelFinder);
+      final idleIconBottom = tester.getBottomLeft(idleIconFinder).dy;
+      final idleLabelTop = tester.getTopLeft(idleLabelFinder).dy;
       final idleGap = idleLabelTop - idleIconBottom;
 
-      // Press and hold the active dock tab to promote labels to VlMotionOverlay.
-      final pressPos = tester.getCenter(find.text('曲线').first);
+      // Press and hold the active dock tab to redirect paint into VlMotionOverlay.
+      final pressPos = tester.getCenter(idleLabelFinder);
       final gesture = await tester.startGesture(pressPos);
       await tester.pump(const Duration(milliseconds: 120));
       await tester.pump(const Duration(milliseconds: 120));
 
-      final icons = find.byType(VlIcon).evaluate().toList();
-      final labels = find.text('曲线').evaluate().toList();
-      expect(labels.length, greaterThanOrEqualTo(2));
+      // Single-RenderObject paint redirection must NEVER duplicate labels or
+      // icons into a second widget tree while lifted to VlMotionOverlay.
+      expect(find.text('曲线'), findsOneWidget);
+      expect(find.byType(CompositedTransformFollower), findsOneWidget);
 
-      // The overlay copy is the last rendered pair in VlMotionOverlay.
-      final overlayIconRect = tester.getRect(
-        find.byElementPredicate((e) => e == icons[icons.length - 2]),
-      );
-      final overlayLabelRect = tester.getRect(
-        find.byElementPredicate((e) => e == labels.last),
-      );
-      final pressedGap = overlayLabelRect.top - overlayIconRect.bottom;
+      final pressedIconRo = tester.renderObject<RenderBox>(idleIconFinder);
+      final pressedLabelRo = tester.renderObject<RenderBox>(idleLabelFinder);
+      expect(identical(pressedIconRo, idleIconRo), isTrue);
+      expect(identical(pressedLabelRo, idleLabelRo), isTrue);
+
+      final pressedGap =
+          tester.getTopLeft(idleLabelFinder).dy -
+          tester.getBottomLeft(idleIconFinder).dy;
 
       expect(
         pressedGap,
-        closeTo(idleGap, 0.05),
+        closeTo(idleGap, 0.001),
         reason:
             'Icon-to-label vertical gap shifted on press: idle=$idleGap, pressed=$pressedGap',
       );
       expect(
-        overlayLabelRect.height,
-        closeTo(tester.getRect(find.text('曲线').first).height, 0.05),
+        pressedLabelRo.size.height,
+        closeTo(idleLabelRo.size.height, 0.001),
         reason: 'Dock label line-box height changed when lifted to overlay',
       );
 
       await gesture.up();
       await tester.pumpAndSettle();
+      expect(find.byType(CompositedTransformFollower), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'VlCollapsibleMobileBar uses solid pure color + scroll hairline divider and VlWorkbenchShell has no bottom scrim',
+    (tester) async {
+      final headerCtrl = VlExpandableHeaderController();
+      addTearDown(headerCtrl.dispose);
+
+      await tester.pumpWidget(
+        _host(
+          VlWorkbenchShell(
+            isMobile: true,
+            mobileHeaderController: headerCtrl,
+            titlebar: VlCollapsibleMobileBar(
+              title: 'Settings',
+              controller: headerCtrl,
+              leading: const SizedBox(width: 32, height: 32),
+            ),
+            mobileDock: const Align(
+              alignment: Alignment.bottomCenter,
+              child: SizedBox(height: 64),
+            ),
+            center: VlExpandableHeaderScrollObserver(
+              controller: headerCtrl,
+              child: ListView.builder(
+                itemCount: 30,
+                itemBuilder: (_, i) => SizedBox(
+                  height: 48,
+                  child: Text('Row $i'),
+                ),
+              ),
+            ),
+          ),
+          size: const Size(390, 700),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Zero Gaussian edge scrims anywhere in mobile shell or top bar.
+      expect(find.byType(VlBlurredEdgeScrim), findsNothing);
+
+      // Content starts cleanly below the solid bar (never bleeding behind it).
+      final barRect = tester.getRect(find.byType(VlCollapsibleMobileBar));
+      final firstRowTop = tester.getTopLeft(find.text('Row 0')).dy;
+      expect(firstRowTop, greaterThanOrEqualTo(barRect.bottom - 0.5));
+
+      // Divider starts hidden at top (opacity 0), then appears once scrolled.
+      AnimatedOpacity dividerOpacity() => tester
+          .widgetList<AnimatedOpacity>(
+            find.descendant(
+              of: find.byType(VlCollapsibleMobileBar),
+              matching: find.byType(AnimatedOpacity),
+            ),
+          )
+          .first;
+
+      expect(dividerOpacity().opacity, 0.0);
+      await tester.drag(find.byType(ListView), const Offset(0, -160));
+      await tester.pumpAndSettle();
+      expect(headerCtrl.scrolled, isTrue);
+      expect(dividerOpacity().opacity, 1.0);
     },
   );
 }

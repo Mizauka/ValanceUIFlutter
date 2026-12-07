@@ -945,33 +945,17 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
       animation: listenable,
       builder: (context, _) {
         final p = _anim.value.clamp(0.0, 1.0);
+        final scrolled = widget.controller?.scrolled ?? false;
         final titleScale = ui.lerpDouble(1.0, widget.expandedTitleScale, p)!;
         final contentH = collapsedH + widget.expandedExtraHeight * p;
         final totalH = topInset + contentH;
-        const blurSigma = 16.0;
-        final solidExtent = topInset + contentH * 0.58;
-        final scrimH = math.max(totalH, solidExtent + blurSigma * 3.4);
 
-        return SizedBox(
+        return Container(
           height: totalH,
+          color: t.bgBase,
           child: Stack(
-            clipBehavior: Clip.none,
             fit: StackFit.expand,
             children: [
-              // Always-on Gaussian-blurred pure-color top scrim (zero gradient
-              // banding, zero transparent-to-gradient scroll flash).
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                height: scrimH,
-                child: VlBlurredEdgeScrim(
-                  color: t.bgBase,
-                  origin: VlEdgeScrimOrigin.top,
-                  solidExtent: solidExtent,
-                  blurSigma: blurSigma,
-                ),
-              ),
               Padding(
                 padding: EdgeInsets.only(
                   top: topInset,
@@ -1015,6 +999,19 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
                         child: widget.trailing!,
                       ),
                   ],
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: scrolled ? 1.0 : 0.0,
+                    duration: VlMotion.fast,
+                    curve: VlMotion.standard,
+                    child: Container(height: 1, color: t.dividerHairline),
+                  ),
                 ),
               ),
             ],

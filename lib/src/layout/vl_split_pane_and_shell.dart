@@ -4,13 +4,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../navigation/vl_expandable_header.dart'
-    show
-        VlBlurredEdgeScrim,
-        VlEdgeScrimOrigin,
-        VlExpandableHeaderBodyShift,
-        VlExpandableHeaderController,
-        VlExpandableHeaderTopInset;
-import '../overlays/vl_dock_sheet.dart' show VlDockSheet;
+    show VlExpandableHeaderBodyShift, VlExpandableHeaderController;
 import '../primitives/vl_motion_overlay.dart';
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
@@ -580,10 +574,6 @@ class VlWorkbenchShell extends StatelessWidget {
       final scale = context.vlScale;
       final safeTop = MediaQuery.paddingOf(context).top;
       final collapsedBarH = scale.rowHeight + scale.panePad * 2 + safeTop;
-      const bottomBlurSigma = 20.0;
-      final bottomSolidExtent = mobileDock != null
-          ? VlDockSheet.dockedClearance(context, extraGap: 0.0) * 0.62
-          : 0.0;
       final baseSurface = VlMotionOverlay(
         child: ColoredBox(
           color: t.bgBase,
@@ -592,14 +582,11 @@ class VlWorkbenchShell extends StatelessWidget {
             children: [
               if (mobileHeaderController != null && titlebar != null) ...[
                 Positioned.fill(
-                  top: 0,
-                  child: VlExpandableHeaderTopInset(
-                    topClearance: collapsedBarH,
-                    child: ClipRect(
-                      child: VlExpandableHeaderBodyShift(
-                        controller: mobileHeaderController!,
-                        child: center,
-                      ),
+                  top: collapsedBarH,
+                  child: ClipRect(
+                    child: VlExpandableHeaderBodyShift(
+                      controller: mobileHeaderController!,
+                      child: center,
                     ),
                   ),
                 ),
@@ -611,19 +598,6 @@ class VlWorkbenchShell extends StatelessWidget {
                     ?titlebar,
                     Expanded(child: center),
                   ],
-                ),
-              if (mobileDock != null)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  height: bottomSolidExtent + bottomBlurSigma * 3.4,
-                  child: VlBlurredEdgeScrim(
-                    color: t.bgBase,
-                    origin: VlEdgeScrimOrigin.bottom,
-                    solidExtent: bottomSolidExtent,
-                    blurSigma: bottomBlurSigma,
-                  ),
                 ),
             ],
           ),

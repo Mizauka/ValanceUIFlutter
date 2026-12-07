@@ -14,8 +14,7 @@ import '../navigation/vl_expandable_header.dart'
         VlCollapsibleMobileBar,
         VlExpandableHeaderBodyShift,
         VlExpandableHeaderController,
-        VlExpandableHeaderScrollObserver,
-        VlExpandableHeaderTopInset;
+        VlExpandableHeaderScrollObserver;
 import '../navigation/vl_navigation_widgets.dart' show VlTitleToggleButton;
 import '../primitives/vl_motion_overlay.dart';
 import '../theme/motion.dart';
@@ -615,23 +614,20 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                           fit: StackFit.expand,
                           children: [
                             Positioned.fill(
-                              top: 0,
-                              child: VlExpandableHeaderTopInset(
-                                topClearance: collapsedBarH,
-                                child: ClipRect(
-                                  child: VlExpandableHeaderBodyShift(
+                              top: collapsedBarH,
+                              child: ClipRect(
+                                child: VlExpandableHeaderBodyShift(
+                                  controller: _headerCtrl,
+                                  child: VlExpandableHeaderScrollObserver(
                                     controller: _headerCtrl,
-                                    child: VlExpandableHeaderScrollObserver(
-                                      controller: _headerCtrl,
-                                      child: Padding(
-                                        padding: EdgeInsets.only(
-                                          bottom: imeBottom,
-                                        ),
-                                        child: MediaQuery.removeViewInsets(
-                                          context: context,
-                                          removeBottom: true,
-                                          child: _cachedChild,
-                                        ),
+                                    child: Padding(
+                                      padding: EdgeInsets.only(
+                                        bottom: imeBottom,
+                                      ),
+                                      child: MediaQuery.removeViewInsets(
+                                        context: context,
+                                        removeBottom: true,
+                                        child: _cachedChild,
                                       ),
                                     ),
                                   ),

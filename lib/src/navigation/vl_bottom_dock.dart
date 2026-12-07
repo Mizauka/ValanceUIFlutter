@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -59,6 +60,8 @@ class _VlBottomDockState extends State<VlBottomDock>
   final LayerLink _trackLayerLink = LayerLink();
   final VlMotionPortalController _overlayCtrl = VlMotionPortalController();
   final ValueNotifier<bool> _overlayActive = ValueNotifier<bool>(false);
+  _RenderDockPaintHost? _paintHost;
+  _RenderDockOverlayMirror? _overlayMirror;
   bool _hasOverlay = false;
   bool _overlaySyncScheduled = false;
   VlDockSheetNavBridge? _bridge;
@@ -96,10 +99,13 @@ class _VlBottomDockState extends State<VlBottomDock>
     final idx = _activeIndex;
     _pos = VlSpring(this, idx.toDouble())
       ..addListener(_onPosChanged)
-      ..addListener(_dropLift);
+      ..addListener(_dropLift)
+      ..addListener(_repaintOverlayMirror);
     _lift
       ..addListener(_dropLift)
-      ..addListener(_syncOverlayPortal);
+      ..addListener(_syncOverlayPortal)
+      ..addListener(_repaintOverlayMirror);
+    _jelly.addListener(_repaintOverlayMirror);
     _followX.addListener(_syncBridge);
     _followY.addListener(_syncBridge);
     _displayIdx = ValueNotifier<int>(idx);
@@ -139,12 +145,16 @@ class _VlBottomDockState extends State<VlBottomDock>
     _pos
       ..removeListener(_onPosChanged)
       ..removeListener(_dropLift)
+      ..removeListener(_repaintOverlayMirror)
       ..dispose();
     _lift
       ..removeListener(_dropLift)
       ..removeListener(_syncOverlayPortal)
+      ..removeListener(_repaintOverlayMirror)
       ..dispose();
-    _jelly.dispose();
+    _jelly
+      ..removeListener(_repaintOverlayMirror)
+      ..dispose();
     _followX
       ..removeListener(_syncBridge)
       ..dispose();
@@ -155,6 +165,12 @@ class _VlBottomDockState extends State<VlBottomDock>
     _displayIdx.dispose();
     _overlayActive.dispose();
     super.dispose();
+  }
+
+  void _repaintOverlayMirror() {
+    if (_overlayActive.value) {
+      _overlayMirror?.markNeedsPaint();
+    }
   }
 
   void _syncOverlayPortal() {
@@ -408,7 +424,6 @@ class _VlBottomDockState extends State<VlBottomDock>
     required double h,
     required double cellW,
     required double pillGrow,
-    required bool interactiveFocus,
   }) {
     final labelsRow = AnimatedBuilder(
       animation: _pos,
@@ -416,8 +431,9 @@ class _VlBottomDockState extends State<VlBottomDock>
         children: [
           for (var i = 0; i < widget.items.length; i++)
             Expanded(
-              child: () {
-                Widget buildItemContent(bool focused) {
+              child: VlFocusable(
+                onActivate: () => widget.onSelect(widget.items[i].id),
+                builder: (context, focused) {
                   final overlap = (1.0 - (_pos.value - i).abs()).clamp(0.0, 1.0);
                   final colorT = Curves.easeInOut.transform(
                     ((overlap - 0.15) / 0.70).clamp(0.0, 1.0),
@@ -473,6 +489,12 @@ class _VlBottomDockState extends State<VlBottomDock>
                           widget.items[i].label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          strutStyle: StrutStyle(
+                            fontSize: scale.dockLabelSize,
+                            height: 1.2,
+                            leadingDistribution: TextLeadingDistribution.even,
+                            forceStrutHeight: true,
+                          ),
                           textHeightBehavior: const TextHeightBehavior(
                             applyHeightToFirstAscent: true,
                             applyHeightToLastDescent: true,
@@ -490,14 +512,8 @@ class _VlBottomDockState extends State<VlBottomDock>
                       ],
                     ),
                   );
-                }
-
-                if (!interactiveFocus) return buildItemContent(false);
-                return VlFocusable(
-                  onActivate: () => widget.onSelect(widget.items[i].id),
-                  builder: (context, focused) => buildItemContent(focused),
-                );
-              }(),
+                },
+              ),
             ),
         ],
       ),
@@ -578,12 +594,6 @@ class _VlBottomDockState extends State<VlBottomDock>
           h: h,
           cellW: cellW,
           pillGrow: pillGrow,
-          interactiveFocus: true,
-        );
-
-        final inheritedTextStyle = DefaultTextStyle.of(context);
-        final inheritedHeightBehavior = DefaultTextHeightBehavior.maybeOf(
-          context,
         );
 
         final Widget trackContent = _hasOverlay
@@ -592,31 +602,18 @@ class _VlBottomDockState extends State<VlBottomDock>
                 overlayChildBuilder: (_) => Positioned.fill(
                   child: ExcludeSemantics(
                     child: IgnorePointer(
-                      child: DefaultTextHeightBehavior(
-                        textHeightBehavior:
-                            inheritedHeightBehavior ??
-                            const TextHeightBehavior(),
-                        child: DefaultTextStyle(
-                          style: inheritedTextStyle.style,
-                          textHeightBehavior:
-                              inheritedTextStyle.textHeightBehavior,
-                          child: CompositedTransformFollower(
-                            link: _trackLayerLink,
-                            showWhenUnlinked: false,
-                            child: Align(
-                              alignment: Alignment.topLeft,
-                              child: SizedBox(
-                                width: innerW,
-                                height: innerH,
-                                child: _buildDockLayers(
-                                  t: t,
-                                  scale: scale,
-                                  h: h,
-                                  cellW: cellW,
-                                  pillGrow: pillGrow,
-                                  interactiveFocus: false,
-                                ),
-                              ),
+                      child: CompositedTransformFollower(
+                        link: _trackLayerLink,
+                        showWhenUnlinked: false,
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: SizedBox(
+                            width: innerW,
+                            height: innerH,
+                            child: _VlDockOverlayMirror(
+                              sourceGetter: () => _paintHost,
+                              onMirrorChanged: (mirror) =>
+                                  _overlayMirror = mirror,
                             ),
                           ),
                         ),
@@ -629,10 +626,14 @@ class _VlBottomDockState extends State<VlBottomDock>
                   child: ValueListenableBuilder<bool>(
                     valueListenable: _overlayActive,
                     child: inlineLayers,
-                    builder: (context, liftedToOverlay, child) => Opacity(
-                      opacity: liftedToOverlay ? 0.0 : 1.0,
-                      child: child,
-                    ),
+                    builder: (context, liftedToOverlay, child) =>
+                        _VlDockPaintHost(
+                          redirectToOverlay: liftedToOverlay,
+                          onHostChanged: (host) => _paintHost = host,
+                          onNeedsOverlayRepaint: () =>
+                              _overlayMirror?.markNeedsPaint(),
+                          child: child,
+                        ),
                   ),
                 ),
               )
@@ -690,6 +691,138 @@ class _VlBottomDockState extends State<VlBottomDock>
         );
       },
     );
+  }
+}
+
+class _VlDockPaintHost extends SingleChildRenderObjectWidget {
+  const _VlDockPaintHost({
+    required this.redirectToOverlay,
+    required this.onHostChanged,
+    required this.onNeedsOverlayRepaint,
+    super.child,
+  });
+
+  final bool redirectToOverlay;
+  final ValueChanged<_RenderDockPaintHost?> onHostChanged;
+  final VoidCallback? onNeedsOverlayRepaint;
+
+  @override
+  _RenderDockPaintHost createRenderObject(BuildContext context) {
+    final ro = _RenderDockPaintHost(
+      redirectToOverlay,
+      onNeedsOverlayRepaint: onNeedsOverlayRepaint,
+    );
+    onHostChanged(ro);
+    return ro;
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderDockPaintHost renderObject,
+  ) {
+    onHostChanged(renderObject);
+    renderObject
+      ..redirectToOverlay = redirectToOverlay
+      ..onNeedsOverlayRepaint = onNeedsOverlayRepaint;
+  }
+
+  @override
+  void didUnmountRenderObject(_RenderDockPaintHost renderObject) {
+    onHostChanged(null);
+  }
+}
+
+class _RenderDockPaintHost extends RenderProxyBox {
+  _RenderDockPaintHost(
+    this._redirectToOverlay, {
+    required this.onNeedsOverlayRepaint,
+  });
+
+  bool _redirectToOverlay;
+  VoidCallback? onNeedsOverlayRepaint;
+
+  bool get redirectToOverlay => _redirectToOverlay;
+  set redirectToOverlay(bool value) {
+    if (_redirectToOverlay == value) return;
+    _redirectToOverlay = value;
+    markNeedsPaint();
+    if (_redirectToOverlay) {
+      onNeedsOverlayRepaint?.call();
+    }
+  }
+
+  @override
+  bool get isRepaintBoundary => true;
+
+  @override
+  void markNeedsPaint() {
+    super.markNeedsPaint();
+    if (_redirectToOverlay) {
+      onNeedsOverlayRepaint?.call();
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_redirectToOverlay) {
+      return;
+    }
+    super.paint(context, offset);
+  }
+}
+
+class _VlDockOverlayMirror extends LeafRenderObjectWidget {
+  const _VlDockOverlayMirror({
+    required this.sourceGetter,
+    required this.onMirrorChanged,
+  });
+
+  final _RenderDockPaintHost? Function() sourceGetter;
+  final ValueChanged<_RenderDockOverlayMirror?> onMirrorChanged;
+
+  @override
+  _RenderDockOverlayMirror createRenderObject(BuildContext context) {
+    final ro = _RenderDockOverlayMirror(sourceGetter: sourceGetter);
+    onMirrorChanged(ro);
+    return ro;
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderDockOverlayMirror renderObject,
+  ) {
+    onMirrorChanged(renderObject);
+    renderObject.sourceGetter = sourceGetter;
+  }
+
+  @override
+  void didUnmountRenderObject(_RenderDockOverlayMirror renderObject) {
+    onMirrorChanged(null);
+  }
+}
+
+class _RenderDockOverlayMirror extends RenderBox {
+  _RenderDockOverlayMirror({required this.sourceGetter});
+
+  _RenderDockPaintHost? Function() sourceGetter;
+
+  @override
+  bool get isRepaintBoundary => true;
+
+  @override
+  void performLayout() {
+    size = constraints.biggest;
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final source = sourceGetter();
+    if (source == null || !source.attached || source.debugNeedsLayout) return;
+    final child = source.child;
+    if (child == null || !child.attached || child.debugNeedsLayout) return;
+    context.paintChild(child, offset);
   }
 }
 

@@ -583,8 +583,9 @@ class VlScaleMetrics {
         dockCapsuleHeight: _clampVw(vw, 18.4, 72.0, 80.0).roundToDouble(),
         dockFloatingInset: 12.0,
         dockFloatingMaxWidth: 380.0,
-        dockIconSize: _clampVw(vw, 5.0, 19.0, 23.0),
-        dockLabelSize: _clampVw(vw, 3.2, 12.5, 14.0),
+        dockIconSize: _clampVw(vw, 5.0, 19.0, 23.0).roundToDouble(),
+        dockLabelSize:
+            (_clampVw(vw, 3.2, 12.5, 14.0) * 2.0).roundToDouble() / 2.0,
         listBottomPad: 122.0,
         panePad: 12.0,
         paneGap: 8.0,
