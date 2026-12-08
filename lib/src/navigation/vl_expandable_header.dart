@@ -773,7 +773,9 @@ class VlCollapsibleMobileBar extends StatefulWidget {
     this.trailing,
     this.controller,
     this.safeTop,
+    this.leftPadding,
     this.rightPadding,
+    this.backgroundColor,
     this.expandedExtraHeight = defaultExpandedExtraHeight,
     this.expandedTitleScale = 1.30,
     this.titleKey,
@@ -787,7 +789,9 @@ class VlCollapsibleMobileBar extends StatefulWidget {
   final Widget? trailing;
   final VlExpandableHeaderController? controller;
   final double? safeTop;
+  final double? leftPadding;
   final double? rightPadding;
+  final Color? backgroundColor;
   final double expandedExtraHeight;
   final double expandedTitleScale;
   final GlobalKey? titleKey;
@@ -932,7 +936,7 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
     final scale = context.vlScale;
     final media = MediaQuery.of(context);
     final topInset = widget.safeTop ?? media.padding.top;
-    final leftPad = scale.panePad + media.padding.left;
+    final leftPad = (widget.leftPadding ?? scale.panePad) + media.padding.left;
     final rightPad =
         (widget.rightPadding ?? scale.panePad) + media.padding.right;
     final collapsedH = scale.rowHeight + scale.panePad * 2;
@@ -952,7 +956,7 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
 
         return Container(
           height: totalH,
-          color: t.bgBase,
+          color: widget.backgroundColor ?? t.bgBase,
           child: Stack(
             fit: StackFit.expand,
             children: [

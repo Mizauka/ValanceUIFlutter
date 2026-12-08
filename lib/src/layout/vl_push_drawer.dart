@@ -76,6 +76,7 @@ class VlPushDrawer extends StatefulWidget {
     this.overlay,
     this.overlayParallaxProgress,
     this.placement = Alignment.centerLeft,
+    this.fullScreen = true,
     this.disabled = false,
     this.contentCornerRadius = 0.0,
     this.backProgress,
@@ -102,6 +103,10 @@ class VlPushDrawer extends StatefulWidget {
   final ValueListenable<double>? overlayParallaxProgress;
 
   final Alignment placement;
+
+  /// Whether the open drawer expands to fill the full viewport width (`100%`)
+  /// instead of stopping at an `86%` partial width. Defaults to `true`.
+  final bool fullScreen;
   final bool disabled;
   final double contentCornerRadius;
 
@@ -360,10 +365,12 @@ class _VlPushDrawerState extends State<VlPushDrawer>
               if (_stableDrawerWidth == null ||
                   (!geometryLocked && hostChanged)) {
                 _stableHostWidth = w;
-                _stableDrawerWidth = math.min(
-                  400.0,
-                  math.max(276.0, (w * 0.86).roundToDouble()),
-                );
+                _stableDrawerWidth = widget.fullScreen
+                    ? w
+                    : math.min(
+                        400.0,
+                        math.max(276.0, (w * 0.86).roundToDouble()),
+                      );
               }
               final drawerW = _stableDrawerWidth!;
               _dragWidth = drawerW;
@@ -393,10 +400,20 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                         : (0.65 + 0.35 * p).clamp(0.0, 1.0);
                     final drawerDimAlpha = reduced
                         ? 0.0
-                        : ((t.isDark ? 0.32 : 0.12) * (1.0 - p)).clamp(
+                        : ((t.isDark ? 0.30 : 0.14) * (1.0 - p)).clamp(
                             0.0,
                             1.0,
                           );
+                    // Cast edge shadow from the sliding main surface onto the
+                    // stationary sidebar underneath: lifts in smoothly at the
+                    // start of the gesture and progressively fades down to 0
+                    // as the sidebar opens to full visibility.
+                    final mainShadowAlpha = (!reduced && p > 0.002 && p < 0.998)
+                        ? ((t.isDark ? 0.42 : 0.18) *
+                                  math.min(1.0, p / 0.08) *
+                                  (1.0 - p))
+                              .clamp(0.0, 1.0)
+                        : 0.0;
                     final cornerR = (!reduced && p > 0.002)
                         ? widget.contentCornerRadius.clamp(0.0, 200.0)
                         : 0.0;
@@ -414,119 +431,130 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                     final drawerScaleAlignment = isLeft
                         ? Alignment.centerLeft
                         : Alignment.centerRight;
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        // Full-bleed unscaled drawer backdrop: spans every
-                        // screen edge so scaling the drawer never leaks a
-                        // contrasting strip at top, bottom, or side bezels.
-                        Positioned.fill(
-                          child: p > 0.002
-                              ? (widget.drawerBackdropBuilder?.call(
-                                      context,
-                                      drawerScale,
-                                    ) ??
-                                    ColoredBox(color: t.bgSurface))
-                              : const SizedBox.shrink(),
-                        ),
-                        // Stationary sidebar underneath: anchored flush to the
-                        // outer bezel while scaling smoothly up from its
-                        // recessed state as the main surface slides aside.
-                        Positioned(
-                          top: 0,
-                          bottom: 0,
-                          left: isLeft ? 0 : null,
-                          right: isLeft ? null : 0,
-                          width: drawerW,
-                          child: SizedBox(
+                    return ClipRect(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          // Full-bleed unscaled drawer backdrop: spans every
+                          // screen edge so scaling the drawer never leaks a
+                          // contrasting strip at top, bottom, or side bezels.
+                          Positioned.fill(
+                            child: p > 0.002
+                                ? (widget.drawerBackdropBuilder?.call(
+                                        context,
+                                        drawerScale,
+                                      ) ??
+                                      ColoredBox(color: t.bgSurface))
+                                : const SizedBox.shrink(),
+                          ),
+                          // Stationary sidebar underneath: anchored flush to the
+                          // outer bezel while scaling smoothly up from its
+                          // recessed state as the main surface slides aside.
+                          Positioned(
+                            top: 0,
+                            bottom: 0,
+                            left: isLeft ? 0 : null,
+                            right: isLeft ? null : 0,
                             width: drawerW,
-                            child: Offstage(
-                              offstage: p <= 0.002,
-                              child: TickerMode(
-                                enabled: p > 0.002,
-                                child: AnimatedOpacity(
-                                  duration: reduced
-                                      ? VlMotion.reducedFade
-                                      : Duration.zero,
-                                  opacity: drawerOpacity,
-                                  child: Transform.scale(
-                                    scale: drawerScale,
-                                    alignment: drawerScaleAlignment,
-                                    child: widget.drawerBackdropBuilder != null
-                                        ? cachedDrawer
-                                        : Container(
-                                            color: t.bgSurface,
-                                            child: cachedDrawer,
-                                          ),
+                            child: SizedBox(
+                              width: drawerW,
+                              child: Offstage(
+                                offstage: p <= 0.002,
+                                child: TickerMode(
+                                  enabled: p > 0.002,
+                                  child: AnimatedOpacity(
+                                    duration: reduced
+                                        ? VlMotion.reducedFade
+                                        : Duration.zero,
+                                    opacity: drawerOpacity,
+                                    child: Transform.scale(
+                                      scale: drawerScale,
+                                      alignment: drawerScaleAlignment,
+                                      child: widget.drawerBackdropBuilder != null
+                                          ? cachedDrawer
+                                          : Container(
+                                              color: t.bgSurface,
+                                              child: cachedDrawer,
+                                            ),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        // Full-bleed recessed depth scrim applied across the
-                        // entire viewport underneath the sliding main surface
-                        // so dimming never forms a visible inner rectangle.
-                        if (p > 0.002 && drawerDimAlpha > 0.001)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: ColoredBox(
-                                color: Colors.black.withValues(
-                                  alpha: drawerDimAlpha,
+                          // Full-bleed recessed depth shadow applied across the
+                          // sidebar underneath the sliding main surface, fading
+                          // smoothly down to 0 as p reaches 1.0.
+                          if (p > 0.002 && drawerDimAlpha > 0.001)
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: ColoredBox(
+                                  key: const ValueKey(
+                                    'vl-push-drawer-recessed-shadow',
+                                  ),
+                                  color: Colors.black.withValues(
+                                    alpha: drawerDimAlpha,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          // Main surface sliding cleanly over the stationary
+                          // drawer without dimming the main content.
+                          IgnorePointer(
+                            ignoring: widget.fullScreen && p >= 0.995,
+                            child: ExcludeFocus(
+                              excluding: p > 0.5,
+                              child: Transform.translate(
+                                offset: Offset(shift, 0),
+                                child: DecoratedBox(
+                                  key: const ValueKey(
+                                    'vl-push-drawer-main-shell',
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: hasRoundedEdge
+                                        ? mainEdgeRadius
+                                        : null,
+                                    boxShadow: mainShadowAlpha > 0.001
+                                        ? [
+                                            BoxShadow(
+                                              color: Colors.black.withValues(
+                                                alpha: mainShadowAlpha,
+                                              ),
+                                              blurRadius: 24,
+                                              offset: Offset(
+                                                isLeft ? -4 : 4,
+                                                0,
+                                              ),
+                                            ),
+                                          ]
+                                        : null,
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: mainEdgeRadius,
+                                    clipBehavior: hasRoundedEdge
+                                        ? Clip.antiAlias
+                                        : Clip.none,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        cachedChild,
+                                        if (p > 0.01 &&
+                                            (!widget.fullScreen || p < 0.995))
+                                          GestureDetector(
+                                            behavior: HitTestBehavior.opaque,
+                                            onTap: () =>
+                                                widget.onOpenChanged(false),
+                                            child: const SizedBox.expand(),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        // Main surface sliding over the stationary drawer.
-                        Transform.translate(
-                          offset: Offset(shift, 0),
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              borderRadius: hasRoundedEdge
-                                  ? mainEdgeRadius
-                                  : null,
-                              boxShadow: (!reduced && p > 0.002)
-                                  ? [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: (t.isDark ? 0.44 : 0.16) * p,
-                                        ),
-                                        blurRadius: 24,
-                                        offset: Offset(isLeft ? -4 : 4, 0),
-                                      ),
-                                    ]
-                                  : null,
-                            ),
-                            child: ClipRRect(
-                              borderRadius: mainEdgeRadius,
-                              clipBehavior: hasRoundedEdge
-                                  ? Clip.antiAlias
-                                  : Clip.none,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  cachedChild,
-                                  if (p > 0.01)
-                                    GestureDetector(
-                                      onTap: () => widget.onOpenChanged(false),
-                                      child: AnimatedOpacity(
-                                        duration: reduced
-                                            ? VlMotion.reducedFade
-                                            : Duration.zero,
-                                        opacity: p,
-                                        child: Container(
-                                          color: Colors.black.withValues(
-                                            alpha: 0.24,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     );
                   },
                 ),

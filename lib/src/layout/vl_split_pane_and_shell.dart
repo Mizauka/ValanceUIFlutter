@@ -501,6 +501,7 @@ class VlWorkbenchShell extends StatelessWidget {
     super.key,
     required this.isMobile,
     this.mobileDrawerOpen = false,
+    this.mobileDrawerFullScreen = true,
     this.mobileDrawerDisabled = false,
     this.mobileDrawerCornerRadius = 0.0,
     this.mobileBackProgress,
@@ -534,6 +535,7 @@ class VlWorkbenchShell extends StatelessWidget {
 
   final bool isMobile;
   final bool mobileDrawerOpen;
+  final bool mobileDrawerFullScreen;
   final bool mobileDrawerDisabled;
   final double mobileDrawerCornerRadius;
   final ValueListenable<double>? mobileBackProgress;
@@ -665,6 +667,7 @@ class VlWorkbenchShell extends StatelessWidget {
 
       return VlPushDrawer(
         open: mobileDrawerOpen,
+        fullScreen: mobileDrawerFullScreen,
         disabled: mobileDrawerDisabled,
         contentCornerRadius: mobileDrawerCornerRadius,
         backProgress: mobileBackProgress,

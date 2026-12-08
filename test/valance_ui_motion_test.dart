@@ -1402,6 +1402,34 @@ void main() {
       expect(backdropRect, const Rect.fromLTWH(0, 0, 390, 844));
       expect(observedBackdropScales.last, closeTo(midScale, 0.001));
 
+      // Mid-transition: recessed sidebar shadow and cast edge boxShadow are active
+      // and main surface itself has ZERO black dim overlay.
+      final midMainShell = tester.widget<DecoratedBox>(
+        find.byKey(const ValueKey('vl-push-drawer-main-shell')),
+      );
+      final midMainDec = midMainShell.decoration as BoxDecoration;
+      expect(midMainDec.boxShadow, isNotNull);
+      expect(midMainDec.boxShadow!.first.color.a, greaterThan(0.0));
+      expect(
+        find.byKey(const ValueKey('vl-push-drawer-recessed-shadow')),
+        findsOneWidget,
+      );
+      // Confirm no translucent black dim overlay sits inside the sliding main shell.
+      final blackMainDim = find.descendant(
+        of: find.byKey(const ValueKey('vl-push-drawer-main-shell')),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.color != null &&
+              w.color!.r == 0.0 &&
+              w.color!.g == 0.0 &&
+              w.color!.b == 0.0 &&
+              w.color!.a > 0.0 &&
+              w.color!.a < 1.0,
+        ),
+      );
+      expect(blackMainDim, findsNothing);
+
       await tester.pumpAndSettle();
       final settledTransform = tester.widget<Transform>(
         find
@@ -1413,6 +1441,24 @@ void main() {
       );
       expect(settledTransform.transform.storage[0], closeTo(1.0, 0.005));
       expect(tester.getTopLeft(find.text('STATIONARY_DRAWER')).dx, closeTo(0.0, 0.5));
+      // Full-screen drawer covers 100% viewport width when fully open, and both
+      // sidebar recessed shadow and cast edge shadow have faded all the way to 0.
+      expect(
+        tester.getSize(find.byKey(const ValueKey('test-drawer-backdrop'))).width,
+        closeTo(390.0, 0.5),
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('vl-push-drawer-main-shell'))).dx,
+        closeTo(390.0, 0.5),
+      );
+      final settledMainShell = tester.widget<DecoratedBox>(
+        find.byKey(const ValueKey('vl-push-drawer-main-shell')),
+      );
+      expect((settledMainShell.decoration as BoxDecoration).boxShadow, isNull);
+      expect(
+        find.byKey(const ValueKey('vl-push-drawer-recessed-shadow')),
+        findsNothing,
+      );
 
       // 4. Close drawer and verify interactive drag across open threshold emits
       //    selectionClick haptic.
