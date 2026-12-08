@@ -113,6 +113,7 @@ class VlPushPage extends StatefulWidget {
     this.backProgress,
     this.progressNotifier,
     this.parallaxProgress,
+    this.showScrollDivider = true,
     this.trailing,
     required this.child,
   });
@@ -148,6 +149,10 @@ class VlPushPage extends StatefulWidget {
   /// lockstep with the incoming tertiary page.
   final ValueListenable<double>? parallaxProgress;
 
+  /// Whether to show the scroll-driven hairline divider at the bottom of the
+  /// mobile top bar. Set to `false` when a fixed search box or toolbar sits
+  /// directly below the header.
+  final bool showScrollDivider;
   final Widget? trailing;
   final Widget child;
 
@@ -644,6 +649,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                                 titleOpacity: isFlyingTitle ? 0.0 : 1.0,
                                 controller: _headerCtrl,
                                 safeTop: safeTop,
+                                showScrollDivider: widget.showScrollDivider,
                                 leading: leadingWidget,
                                 trailing: _cachedTrailing,
                               ),

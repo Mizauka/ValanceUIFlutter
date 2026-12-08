@@ -782,6 +782,7 @@ class VlCollapsibleMobileBar extends StatefulWidget {
     this.leftPadding,
     this.rightPadding,
     this.backgroundColor,
+    this.showScrollDivider = true,
     this.expandedExtraHeight = defaultExpandedExtraHeight,
     this.expandedTitleScale = 1.30,
     this.titleKey,
@@ -798,6 +799,12 @@ class VlCollapsibleMobileBar extends StatefulWidget {
   final double? leftPadding;
   final double? rightPadding;
   final Color? backgroundColor;
+
+  /// Whether to reveal the `1px` bottom hairline divider when content scrolls.
+  /// Set to `false` when a fixed element (such as a pinned search input or
+  /// mode bar) sits directly beneath this top bar so the divider never collides
+  /// with that element's top border.
+  final bool showScrollDivider;
   final double expandedExtraHeight;
   final double expandedTitleScale;
   final GlobalKey? titleKey;
@@ -1012,19 +1019,21 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
                   ],
                 ),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  child: AnimatedOpacity(
-                    opacity: scrolled ? 1.0 : 0.0,
-                    duration: VlMotion.fast,
-                    curve: VlMotion.standard,
-                    child: Container(height: 1, color: t.dividerHairline),
+              if (widget.showScrollDivider)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    child: AnimatedOpacity(
+                      key: const ValueKey('vl-mobile-bar-scroll-divider'),
+                      opacity: scrolled ? 1.0 : 0.0,
+                      duration: VlMotion.fast,
+                      curve: VlMotion.standard,
+                      child: Container(height: 1, color: t.dividerHairline),
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         );

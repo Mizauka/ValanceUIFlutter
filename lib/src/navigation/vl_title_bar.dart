@@ -30,6 +30,7 @@ class VlTitleBar extends StatelessWidget {
     this.right,
     this.rightPadding,
     this.transparent = false,
+    this.showScrollDivider = true,
     this.headerController,
   });
 
@@ -51,6 +52,7 @@ class VlTitleBar extends StatelessWidget {
   final Widget? right;
   final double? rightPadding;
   final bool transparent;
+  final bool showScrollDivider;
   final VlExpandableHeaderController? headerController;
 
   @override
@@ -95,6 +97,7 @@ class VlTitleBar extends StatelessWidget {
         controller: headerController,
         safeTop: safeTop,
         rightPadding: rightPadding,
+        showScrollDivider: showScrollDivider,
       );
     }
 
