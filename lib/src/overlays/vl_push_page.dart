@@ -83,9 +83,10 @@ class VlPushPageDelayedContent extends StatelessWidget {
       child: child,
       builder: (context, inner) {
         final v = progress.value.clamp(0.0, 1.0);
-        if (v >= endThreshold) return inner!;
         final span = math.max(0.05, endThreshold - startThreshold);
-        final alpha = ((v - startThreshold) / span).clamp(0.0, 1.0);
+        final alpha = v >= endThreshold
+            ? 1.0
+            : ((v - startThreshold) / span).clamp(0.0, 1.0);
         return Opacity(opacity: alpha, child: inner);
       },
     );

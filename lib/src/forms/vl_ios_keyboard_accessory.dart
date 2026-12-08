@@ -114,73 +114,86 @@ class _VlIosKeyboardAccessoryHostState
         primary.hasFocus &&
         _needsIosDoneBar(_findFocusedEditable(primary));
 
-    if (!showBar) {
-      return widget.child;
-    }
-
-    final t = context.vl;
-    final adjustedMedia = media.copyWith(
-      viewInsets: media.viewInsets.copyWith(
-        bottom: imeBottom + widget.barHeight,
-      ),
-    );
+    // Always keep the Stack -> MediaQuery -> widget.child topology stable so
+    // toggling the iOS keyboard Done bar never reparents/unmounts the subtree
+    // or drops the active EditableText focus and keyboard connection.
+    final effectiveMedia = showBar
+        ? media.copyWith(
+            viewInsets: media.viewInsets.copyWith(
+              bottom: imeBottom + widget.barHeight,
+            ),
+          )
+        : media;
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        MediaQuery(data: adjustedMedia, child: widget.child),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: imeBottom,
-          height: widget.barHeight,
-          child: Material(
-            color: t.bgSurface,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: t.bgSurface,
-                border: Border(
-                  top: BorderSide(color: t.dividerStrong, width: 1.0),
-                  bottom: BorderSide(color: t.dividerHairline, width: 0.5),
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    GestureDetector(
-                      key: const ValueKey('vl-ios-keyboard-done-btn'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _handleDonePressed,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            VlIcon('check', size: 14, color: t.primary.text),
-                            const SizedBox(width: 5),
-                            Text(
-                              widget.doneLabel,
-                              style: TextStyle(
-                                color: t.primary.text,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
+        MediaQuery(data: effectiveMedia, child: widget.child),
+        if (showBar)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: imeBottom,
+            height: widget.barHeight,
+            child: Builder(
+              builder: (context) {
+                final t = context.vl;
+                return Material(
+                  color: t.bgSurface,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: t.bgSurface,
+                      border: Border(
+                        top: BorderSide(color: t.dividerStrong, width: 1.0),
+                        bottom: BorderSide(
+                          color: t.dividerHairline,
+                          width: 0.5,
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          GestureDetector(
+                            key: const ValueKey('vl-ios-keyboard-done-btn'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _handleDonePressed,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  VlIcon(
+                                    'check',
+                                    size: 14,
+                                    color: t.primary.text,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    widget.doneLabel,
+                                    style: TextStyle(
+                                      color: t.primary.text,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
-        ),
       ],
     );
   }

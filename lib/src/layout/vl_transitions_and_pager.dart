@@ -724,8 +724,10 @@ class _VlFlipListTileState extends State<VlFlipListTile>
       builder: (context, child) {
         final t = Curves.easeInOut.transform(_ctrl.value.clamp(0.0, 1.0));
         final dy = _startDeltaY * (1.0 - t);
-        if (dy.abs() < 0.25) return child!;
-        return Transform.translate(offset: Offset(0, dy), child: child);
+        return Transform.translate(
+          offset: dy.abs() < 0.25 ? Offset.zero : Offset(0, dy),
+          child: child,
+        );
       },
     );
   }

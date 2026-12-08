@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -100,6 +101,15 @@ class _VlInputState extends State<VlInput> {
     if (mounted) setState(() => _focused = _focusNode.hasFocus);
   }
 
+  void _handleShellTap() {
+    if (widget.disabled) return;
+    if (!_focusNode.hasFocus) {
+      _focusNode.requestFocus();
+    } else if (!widget.readOnly) {
+      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
+    }
+  }
+
   @override
   void didUpdateWidget(covariant VlInput oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -172,12 +182,6 @@ class _VlInputState extends State<VlInput> {
       duration: VlMotion.fast,
       curve: VlMotion.decel,
       height: h,
-      padding: EdgeInsets.fromLTRB(
-        13.0,
-        1.0,
-        rightPad + 1.0,
-        isPill ? 1.0 : 2.0,
-      ),
       decoration: BoxDecoration(
         color: _focused ? t.bgBase : t.bgElevated,
         borderRadius: isPill ? BorderRadius.circular(h / 2) : null,
@@ -193,75 +197,106 @@ class _VlInputState extends State<VlInput> {
                 bottom: BorderSide(color: bottomColor, width: 2.0),
               ),
       ),
-      child: Row(
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          if (widget.prefix != null) ...[
-            widget.prefix!,
-            const SizedBox(width: 7),
-          ] else if (widget.prefixIcon != null) ...[
-            VlIcon(widget.prefixIcon!, size: 14, color: t.primary.text),
-            const SizedBox(width: 7),
-          ],
-          Expanded(
-            child: TextField(
-              controller: _ctrl,
-              focusNode: _focusNode,
-              enabled: !widget.disabled,
-              readOnly: widget.readOnly,
-              autofocus: widget.autofocus,
-              obscureText: widget.obscureText,
-              textAlign: widget.textAlign,
-              keyboardType: widget.keyboardType,
-              textInputAction: widget.textInputAction ?? TextInputAction.done,
-              inputFormatters: widget.inputFormatters,
-              onChanged: widget.onChanged,
-              onSubmitted: widget.onSubmitted,
-              style: TextStyle(
-                color: t.textPrimary,
-                fontSize: scale.fontMd,
-                height: 1.25,
+          if (!widget.disabled)
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _handleShellTap,
               ),
-              decoration: InputDecoration(
-                isCollapsed: true,
-                border: InputBorder.none,
-                hintText: widget.placeholder,
-                hintStyle: TextStyle(
-                  color: t.textMuted,
-                  fontSize: scale.fontMd,
+            ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              13.0,
+              1.0,
+              rightPad + 1.0,
+              isPill ? 1.0 : 2.0,
+            ),
+            child: Row(
+              children: [
+                if (widget.prefix != null) ...[
+                  widget.prefix!,
+                  const SizedBox(width: 7),
+                ] else if (widget.prefixIcon != null) ...[
+                  IgnorePointer(
+                    child: VlIcon(
+                      widget.prefixIcon!,
+                      size: 14,
+                      color: t.primary.text,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                ],
+                Expanded(
+                  child: TextField(
+                    controller: _ctrl,
+                    focusNode: _focusNode,
+                    enabled: !widget.disabled,
+                    readOnly: widget.readOnly,
+                    autofocus: widget.autofocus,
+                    obscureText: widget.obscureText,
+                    textAlign: widget.textAlign,
+                    keyboardType: widget.keyboardType,
+                    textInputAction:
+                        widget.textInputAction ?? TextInputAction.done,
+                    inputFormatters: widget.inputFormatters,
+                    onChanged: widget.onChanged,
+                    onSubmitted: widget.onSubmitted,
+                    style: TextStyle(
+                      color: t.textPrimary,
+                      fontSize: scale.fontMd,
+                      height: 1.25,
+                    ),
+                    decoration: InputDecoration(
+                      isCollapsed: true,
+                      border: InputBorder.none,
+                      hintText: widget.placeholder,
+                      hintStyle: TextStyle(
+                        color: t.textMuted,
+                        fontSize: scale.fontMd,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                if (widget.clearable &&
+                    _ctrl.text.isNotEmpty &&
+                    !widget.disabled &&
+                    !widget.readOnly) ...[
+                  const SizedBox(width: 4),
+                  GestureDetector(
+                    onTap: () {
+                      _ctrl.clear();
+                      widget.onChanged?.call('');
+                      widget.onClear?.call();
+                      _focusNode.requestFocus();
+                      setState(() {});
+                    },
+                    child: Container(
+                      width: 19,
+                      height: 19,
+                      decoration: BoxDecoration(
+                        color: t.bgChip,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Center(
+                        child: VlIcon(
+                          'close',
+                          size: 10,
+                          color: t.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                if (widget.suffix != null) ...[
+                  const SizedBox(width: 6),
+                  widget.suffix!,
+                ],
+              ],
             ),
           ),
-          if (widget.clearable &&
-              _ctrl.text.isNotEmpty &&
-              !widget.disabled &&
-              !widget.readOnly) ...[
-            const SizedBox(width: 4),
-            GestureDetector(
-              onTap: () {
-                _ctrl.clear();
-                widget.onChanged?.call('');
-                widget.onClear?.call();
-                _focusNode.requestFocus();
-                setState(() {});
-              },
-              child: Container(
-                width: 19,
-                height: 19,
-                decoration: BoxDecoration(
-                  color: t.bgChip,
-                  shape: BoxShape.circle,
-                ),
-                child: Center(
-                  child: VlIcon('close', size: 10, color: t.textSecondary),
-                ),
-              ),
-            ),
-          ],
-          if (widget.suffix != null) ...[
-            const SizedBox(width: 6),
-            widget.suffix!,
-          ],
         ],
       ),
     );
@@ -271,6 +306,7 @@ class _VlInputState extends State<VlInput> {
         enabled: true,
         maxPull: 10.0,
         elevateWhileActive: false,
+        captureDrag: false,
         child: box,
       );
     }

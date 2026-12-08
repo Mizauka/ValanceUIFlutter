@@ -269,6 +269,182 @@ void main() {
   );
 
   testWidgets(
+    'Pill search VlInput preserves EditableTextState, focus, and soft keyboard across multi-frame touch taps, prefix icon taps, and elastic rebound',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final focusNode = FocusNode();
+      final ctrl = TextEditingController();
+      addTearDown(focusNode.dispose);
+      addTearDown(ctrl.dispose);
+
+      await tester.pumpWidget(
+        _host(
+          Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: VlInput(
+                key: const ValueKey('search-pill-kb'),
+                controller: ctrl,
+                focusNode: focusNode,
+                shape: VlInputShape.pill,
+                prefixIcon: 'search',
+                placeholder: 'Search drugs',
+                clearable: true,
+              ),
+            ),
+          ),
+          size: const Size(390, 300),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final pillFinder = find.byKey(const ValueKey('search-pill-kb'));
+      final editableFinder = find.descendant(
+        of: pillFinder,
+        matching: find.byType(EditableText),
+      );
+      final initialEditableState = tester.state<EditableTextState>(
+        editableFinder,
+      );
+
+      // 1. Realistic human touch tap (pointer held across several frames so
+      //    VlElasticPress swell animates mid-tap) must NOT unmount TextField,
+      //    must open the soft keyboard, and must stay open after rebound settles.
+      final tap = await tester.startGesture(tester.getCenter(pillFinder));
+      await tester.pump(const Duration(milliseconds: 64));
+      await tap.up();
+      await tester.pump(const Duration(milliseconds: 16));
+
+      expect(focusNode.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(
+        identical(
+          tester.state<EditableTextState>(editableFinder),
+          initialEditableState,
+        ),
+        isTrue,
+      );
+
+      // Wait for full elastic rebound (>400ms) -> EditableTextState & keyboard
+      // MUST remain mounted and visible (never retracted on rebound finish).
+      await tester.pumpAndSettle();
+      expect(focusNode.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(
+        identical(
+          tester.state<EditableTextState>(editableFinder),
+          initialEditableState,
+        ),
+        isTrue,
+      );
+
+      tester.testTextInput.enterText('fluvoxamine');
+      await tester.pump();
+      expect(ctrl.text, 'fluvoxamine');
+
+      // 2. Unfocus and tap directly on the prefix search icon -> must also focus
+      //    and show the soft keyboard cleanly.
+      focusNode.unfocus();
+      await tester.pumpAndSettle();
+      expect(focusNode.hasFocus, isFalse);
+
+      final iconFinder = find.descendant(
+        of: pillFinder,
+        matching: find.byType(VlIcon),
+      );
+      final iconTap = await tester.startGesture(
+        tester.getCenter(iconFinder.first),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      await iconTap.up();
+      await tester.pumpAndSettle();
+      expect(focusNode.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+    },
+  );
+
+  testWidgets(
+    'VlIosKeyboardAccessoryHost toggles Done bar on iOS without reparenting EditableTextState or dropping keyboard',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+      var imeBottom = 0.0;
+      late StateSetter setHostState;
+
+      final themeCtrl = VlThemeController(
+        defaultTheme: VlThemePreference.light,
+      );
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: themeCtrl.materialTheme.copyWith(platform: TargetPlatform.iOS),
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              setHostState = setState;
+              return MediaQuery(
+                data: MediaQueryData(
+                  size: const Size(390, 844),
+                  viewInsets: EdgeInsets.only(bottom: imeBottom),
+                ),
+                child: VlIosKeyboardAccessoryHost(
+                  doneLabel: '完成',
+                  child: Scaffold(
+                    body: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: VlInput(
+                        key: const ValueKey('ios-num-input'),
+                        focusNode: focusNode,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        placeholder: 'Dose',
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final editableFinder = find.descendant(
+        of: find.byKey(const ValueKey('ios-num-input')),
+        matching: find.byType(EditableText),
+      );
+      final initialState = tester.state<EditableTextState>(editableFinder);
+
+      await tester.tap(find.byKey(const ValueKey('ios-num-input')));
+      await tester.pumpAndSettle();
+      expect(focusNode.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(find.byKey(const ValueKey('vl-ios-keyboard-done-btn')), findsNothing);
+
+      // Simulate iOS keyboard rising -> Done bar appears without unmounting EditableTextState.
+      setHostState(() => imeBottom = 300.0);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('vl-ios-keyboard-done-btn')),
+        findsOneWidget,
+      );
+      expect(focusNode.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(
+        identical(tester.state<EditableTextState>(editableFinder), initialState),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
     'VlBottomDock preserves exact icon-to-label vertical gap between idle and pressed overlay under mismatched parent text height',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 700));

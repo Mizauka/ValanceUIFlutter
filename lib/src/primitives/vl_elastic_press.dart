@@ -41,6 +41,7 @@ class VlElasticPress extends StatefulWidget {
     this.maxPull = 12.0,
     this.applyTransform = true,
     this.elevateWhileActive = true,
+    this.captureDrag = true,
     this.onPressedChanged,
     this.onMotionChanged,
     required this.child,
@@ -64,6 +65,12 @@ class VlElasticPress extends StatefulWidget {
   /// paint over the dragged button.
   final bool elevateWhileActive;
 
+  /// Whether to register a [GestureArena] drag recognizer to claim drags from
+  /// enclosing scrollables. Defaults to `true` for buttons; set to `false` on
+  /// text inputs so press feedback never steals taps, long-presses, or text
+  /// selection drags from [EditableText].
+  final bool captureDrag;
+
   /// Notified when an elastic press-hold begins or ends so morphing buttons can
   /// keep their rounded pressed & brightened state alive while dragged.
   final ValueChanged<bool>? onPressedChanged;
@@ -80,6 +87,8 @@ class VlElasticPress extends StatefulWidget {
 
 class _VlElasticPressState extends State<VlElasticPress>
     with TickerProviderStateMixin {
+  static final Matrix4 _identityMatrix = Matrix4.identity();
+
   static final SpringDescription _pressSpring =
       SpringDescription.withDurationAndBounce(
         duration: const Duration(milliseconds: 280),
@@ -472,24 +481,29 @@ class _VlElasticPressState extends State<VlElasticPress>
         onLayoutSize: _onHostLayout,
         child: widget.child,
       );
-      content = AnimatedBuilder(
-        animation: _motion,
-        child: paintHost,
-        builder: (context, child) {
-          if (!widget.applyTransform) return child!;
-          final s = _swell.value;
-          final tx = _followX.value;
-          final ty = _followY.value;
-          if (s.abs() < 1e-4 && tx.abs() < 0.05 && ty.abs() < 0.05) {
-            return child!;
-          }
-          return Transform(
-            alignment: Alignment.center,
-            transform: _currentMatrix(),
-            child: child,
-          );
-        },
-      );
+      content = widget.applyTransform
+          ? AnimatedBuilder(
+              animation: _motion,
+              child: paintHost,
+              builder: (context, child) {
+                final s = _swell.value;
+                final tx = _followX.value;
+                final ty = _followY.value;
+                final transform =
+                    (s.abs() < 1e-4 && tx.abs() < 0.05 && ty.abs() < 0.05)
+                    ? _identityMatrix
+                    : _currentMatrix();
+                // Always keep the Transform node mounted (with identity at
+                // rest) so animating in/out of swell never reparents or
+                // unmounts stateful children such as EditableText/TextField.
+                return Transform(
+                  alignment: Alignment.center,
+                  transform: transform,
+                  child: child,
+                );
+              },
+            )
+          : paintHost;
     }
 
     final Widget interactive = Listener(
@@ -501,7 +515,7 @@ class _VlElasticPressState extends State<VlElasticPress>
       child: content,
     );
 
-    if (reduced) {
+    if (reduced || !widget.captureDrag) {
       return interactive;
     }
 
