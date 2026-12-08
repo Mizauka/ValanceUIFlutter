@@ -685,7 +685,8 @@ class _CollapsibleHeaderLayoutDelegate extends MultiChildLayoutDelegate {
   @override
   void performLayout(Size size) {
     Size leadingSize = Size.zero;
-    if (hasChild(_HeaderSlot.leading)) {
+    final hasLeading = hasChild(_HeaderSlot.leading);
+    if (hasLeading) {
       leadingSize = layoutChild(
         _HeaderSlot.leading,
         BoxConstraints.loose(Size(size.width, collapsedHeight)),
@@ -702,7 +703,10 @@ class _CollapsibleHeaderLayoutDelegate extends MultiChildLayoutDelegate {
         _HeaderSlot.trailing,
         BoxConstraints.loose(
           Size(
-            math.max(0.0, size.width - leadingSize.width - 16.0),
+            math.max(
+              0.0,
+              size.width - leadingSize.width - (hasLeading ? 16.0 : 0.0),
+            ),
             collapsedHeight,
           ),
         ),
@@ -717,8 +721,10 @@ class _CollapsibleHeaderLayoutDelegate extends MultiChildLayoutDelegate {
     }
 
     if (hasChild(_HeaderSlot.title)) {
-      final collapsedLeft = leadingSize.width + 12.0;
-      const expandedLeft = 4.0;
+      final collapsedLeft = leadingSize.width > 0.5
+          ? leadingSize.width + 12.0
+          : 0.0;
+      final expandedLeft = leadingSize.width > 0.5 ? 4.0 : 0.0;
       final collapsedRight = trailingSize.width > 0
           ? trailingSize.width + 10.0
           : 0.0;
@@ -769,7 +775,7 @@ class VlCollapsibleMobileBar extends StatefulWidget {
   const VlCollapsibleMobileBar({
     super.key,
     required this.title,
-    required this.leading,
+    this.leading,
     this.trailing,
     this.controller,
     this.safeTop,
@@ -785,7 +791,7 @@ class VlCollapsibleMobileBar extends StatefulWidget {
   static const double defaultExpandedExtraHeight = 78.0;
 
   final String title;
-  final Widget leading;
+  final Widget? leading;
   final Widget? trailing;
   final VlExpandableHeaderController? controller;
   final double? safeTop;
@@ -975,7 +981,8 @@ class _VlCollapsibleMobileBarState extends State<VlCollapsibleMobileBar>
                     hasTrailing: widget.trailing != null,
                   ),
                   children: [
-                    LayoutId(id: _HeaderSlot.leading, child: widget.leading),
+                    if (widget.leading != null)
+                      LayoutId(id: _HeaderSlot.leading, child: widget.leading!),
                     LayoutId(
                       id: _HeaderSlot.title,
                       child: Opacity(
