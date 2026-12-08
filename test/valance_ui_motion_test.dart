@@ -1182,6 +1182,7 @@ void main() {
       final themeCtrl = VlThemeController(defaultTheme: VlThemePreference.light);
       var drawerOpen = false;
       var detent = VlDockDetent.full;
+      final observedBackdropScales = <double>[];
       late StateSetter setHostState;
 
       await tester.pumpWidget(
@@ -1198,6 +1199,24 @@ void main() {
                     open: drawerOpen,
                     contentCornerRadius: 42.0,
                     onOpenChanged: (v) => setState(() => drawerOpen = v),
+                    drawerBackdropBuilder: (context, drawerScale) {
+                      observedBackdropScales.add(drawerScale);
+                      return Row(
+                        key: const ValueKey('test-drawer-backdrop'),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            width:
+                                VlActivityBar.resolvedWidth(context.vlScale) *
+                                drawerScale,
+                            child: ColoredBox(color: context.vl.bgActivity),
+                          ),
+                          Expanded(
+                            child: ColoredBox(color: context.vl.bgSurface),
+                          ),
+                        ],
+                      );
+                    },
                     drawer: const SizedBox.expand(
                       child: Align(
                         alignment: Alignment.topLeft,
@@ -1224,7 +1243,17 @@ void main() {
                           onDetentChanged: (d) => setState(() => detent = d),
                           title: 'Record',
                           expandedBottomRadius: 42.0,
-                          child: const SizedBox(height: 200),
+                          child: Center(
+                            child: VlButton(
+                              key: const ValueKey('test-primary-soft-btn'),
+                              size: VlButtonSize.sm,
+                              variant: VlButtonVariant.primarySoft,
+                              shape: VlButtonShape.morph,
+                              icon: 'check',
+                              onPressed: () {},
+                              child: const Text('QuickLog'),
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -1235,6 +1264,46 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
+
+      // 0. VlButtonVariant.primarySoft stays flat 0px soft tint at rest,
+      //    and morphs to pill + solid primary on mouse hover.
+      final softBtnFinder = find.byKey(const ValueKey('test-primary-soft-btn'));
+      expect(softBtnFinder, findsOneWidget);
+      final idleSoftContainer = tester.widget<AnimatedContainer>(
+        find
+            .descendant(
+              of: softBtnFinder,
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      final idleSoftDec = idleSoftContainer.decoration as BoxDecoration;
+      expect(idleSoftDec.color, themeCtrl.tokens.primary.soft);
+      expect(idleSoftDec.borderRadius, BorderRadius.zero);
+
+      final hoverMouse = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+      );
+      await hoverMouse.addPointer(location: Offset.zero);
+      addTearDown(hoverMouse.removePointer);
+      await hoverMouse.moveTo(tester.getCenter(softBtnFinder));
+      await tester.pumpAndSettle();
+      final hoverSoftContainer = tester.widget<AnimatedContainer>(
+        find
+            .descendant(
+              of: softBtnFinder,
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      final hoverSoftDec = hoverSoftContainer.decoration as BoxDecoration;
+      expect(hoverSoftDec.color, themeCtrl.tokens.primary.base);
+      expect(
+        (hoverSoftDec.borderRadius! as BorderRadius).topLeft.x,
+        greaterThan(0),
+      );
+      await hoverMouse.moveTo(Offset.zero);
       await tester.pumpAndSettle();
 
       // 1. Mobile top-bar sidebar button is pure circular even when inactive.
@@ -1318,8 +1387,20 @@ void main() {
       final midScale = midTransform.transform.storage[0];
       expect(midScale, greaterThanOrEqualTo(0.92));
       expect(midScale, lessThan(1.0));
-      // Stationary drawer has zero horizontal translation in its Transform.
+      // Stationary drawer stays anchored flush at x = 0 with zero horizontal pull.
+      expect(midTransform.alignment, Alignment.centerLeft);
       expect(midTransform.transform.storage[12], closeTo(0.0, 0.01));
+      expect(
+        tester.getTopLeft(find.text('STATIONARY_DRAWER')).dx,
+        closeTo(0.0, 0.5),
+      );
+      // Full-bleed backdrop spans the entire viewport edge-to-edge while scaling
+      // so neither top, bottom, nor left edges ever leak a contrasting strip.
+      final backdropFinder = find.byKey(const ValueKey('test-drawer-backdrop'));
+      expect(backdropFinder, findsOneWidget);
+      final backdropRect = tester.getRect(backdropFinder);
+      expect(backdropRect, const Rect.fromLTWH(0, 0, 390, 844));
+      expect(observedBackdropScales.last, closeTo(midScale, 0.001));
 
       await tester.pumpAndSettle();
       final settledTransform = tester.widget<Transform>(

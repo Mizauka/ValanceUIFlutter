@@ -49,6 +49,15 @@ class VlActivityBar extends StatefulWidget {
   final bool expanded;
   final ValueChanged<VlActivityItem> onSelect;
 
+  /// Canonical rail width matching the rendered [VlActivityBar] container so
+  /// full-bleed drawer backdrops align to the exact pixel seam.
+  static double resolvedWidth(
+    VlScaleMetrics scale, {
+    bool expanded = false,
+  }) => expanded
+      ? 156.0
+      : math.max(scale.activityBarWidth, scale.activityBtnSize + 18.0);
+
   @override
   State<VlActivityBar> createState() => _VlActivityBarState();
 }
@@ -268,9 +277,7 @@ class _VlActivityBarState extends State<VlActivityBar>
     final reduced = VlMotion.reducedOf(context);
     final btnSize = scale.activityBtnSize;
     final iconSize = scale.activityIconSize;
-    final w = widget.expanded
-        ? 156.0
-        : math.max(scale.activityBarWidth, btnSize + 18.0);
+    final w = VlActivityBar.resolvedWidth(scale, expanded: widget.expanded);
     final activeItem = _activeItem;
     final activeColor = (activeItem?.secondaryTone ?? false)
         ? t.secondary.base

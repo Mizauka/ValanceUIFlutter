@@ -72,6 +72,7 @@ class VlPushDrawer extends StatefulWidget {
     required this.onOpenChanged,
     required this.drawer,
     required this.child,
+    this.drawerBackdropBuilder,
     this.overlay,
     this.overlayParallaxProgress,
     this.placement = Alignment.centerLeft,
@@ -85,6 +86,14 @@ class VlPushDrawer extends StatefulWidget {
   final ValueChanged<bool> onOpenChanged;
   final Widget drawer;
   final Widget child;
+
+  /// Optional full-bleed edge-to-edge backdrop rendered behind the scaling
+  /// drawer so multi-tone drawers (e.g. a darker left activity rail beside a
+  /// lighter panel) never expose mismatched bands along the top, bottom, or
+  /// outer screen edges while scaled down. Receives the live `drawerScale`
+  /// (`0.92..1.0`).
+  final Widget Function(BuildContext context, double drawerScale)?
+  drawerBackdropBuilder;
   final Widget? overlay;
 
   /// Optional secondary push-page visibility progress (`0..1`). Shifts the
@@ -388,19 +397,6 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                             0.0,
                             1.0,
                           );
-                    final drawerBackdropColor = (!reduced && p > 0.002)
-                        ? (t.isDark
-                              ? Color.lerp(
-                                  t.bgSurface,
-                                  Colors.black,
-                                  0.55 * (1.0 - p),
-                                )!
-                              : Color.lerp(
-                                  t.bgSurface,
-                                  t.bgActivity,
-                                  0.65 * (1.0 - p),
-                                )!)
-                        : t.bgSurface;
                     final cornerR = (!reduced && p > 0.002)
                         ? widget.contentCornerRadius.clamp(0.0, 200.0)
                         : 0.0;
@@ -415,17 +411,27 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                                 : Radius.zero,
                           )
                         : BorderRadius.zero;
+                    final drawerScaleAlignment = isLeft
+                        ? Alignment.centerLeft
+                        : Alignment.centerRight;
                     return Stack(
                       fit: StackFit.expand,
                       children: [
+                        // Full-bleed unscaled drawer backdrop: spans every
+                        // screen edge so scaling the drawer never leaks a
+                        // contrasting strip at top, bottom, or side bezels.
                         Positioned.fill(
                           child: p > 0.002
-                              ? ColoredBox(color: drawerBackdropColor)
+                              ? (widget.drawerBackdropBuilder?.call(
+                                      context,
+                                      drawerScale,
+                                    ) ??
+                                    ColoredBox(color: t.bgSurface))
                               : const SizedBox.shrink(),
                         ),
-                        // Stationary sidebar underneath: starts scaled down &
-                        // recessed and floats smoothly up to full scale as the
-                        // main surface slides aside to reveal it.
+                        // Stationary sidebar underneath: anchored flush to the
+                        // outer bezel while scaling smoothly up from its
+                        // recessed state as the main surface slides aside.
                         Positioned(
                           top: 0,
                           bottom: 0,
@@ -445,30 +451,32 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                                   opacity: drawerOpacity,
                                   child: Transform.scale(
                                     scale: drawerScale,
-                                    alignment: Alignment.center,
-                                    child: Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        Container(
-                                          color: t.bgSurface,
-                                          child: cachedDrawer,
-                                        ),
-                                        if (drawerDimAlpha > 0.001)
-                                          IgnorePointer(
-                                            child: ColoredBox(
-                                              color: Colors.black.withValues(
-                                                alpha: drawerDimAlpha,
-                                              ),
-                                            ),
+                                    alignment: drawerScaleAlignment,
+                                    child: widget.drawerBackdropBuilder != null
+                                        ? cachedDrawer
+                                        : Container(
+                                            color: t.bgSurface,
+                                            child: cachedDrawer,
                                           ),
-                                      ],
-                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
                         ),
+                        // Full-bleed recessed depth scrim applied across the
+                        // entire viewport underneath the sliding main surface
+                        // so dimming never forms a visible inner rectangle.
+                        if (p > 0.002 && drawerDimAlpha > 0.001)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: ColoredBox(
+                                color: Colors.black.withValues(
+                                  alpha: drawerDimAlpha,
+                                ),
+                              ),
+                            ),
+                          ),
                         // Main surface sliding over the stationary drawer.
                         Transform.translate(
                           offset: Offset(shift, 0),

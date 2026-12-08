@@ -524,6 +524,7 @@ class VlWorkbenchShell extends StatelessWidget {
     this.right,
     this.statusbar,
     this.mobileDrawer,
+    this.mobileDrawerBackdropBuilder,
     this.mobileDock,
     this.mobileDockProgress,
     this.mobileOverlay,
@@ -556,6 +557,8 @@ class VlWorkbenchShell extends StatelessWidget {
   final Widget? right;
   final Widget? statusbar;
   final Widget? mobileDrawer;
+  final Widget Function(BuildContext context, double drawerScale)?
+  mobileDrawerBackdropBuilder;
   final Widget? mobileDock;
 
   /// Optional live expansion progress (`0.0` = docked, `1.0` = full) reported
@@ -667,6 +670,7 @@ class VlWorkbenchShell extends StatelessWidget {
         backProgress: mobileBackProgress,
         onOpenChanged: onMobileDrawerChanged ?? (_) {},
         drawer: mobileDrawer ?? const SizedBox.shrink(),
+        drawerBackdropBuilder: mobileDrawerBackdropBuilder,
         overlay: mobileOverlay,
         overlayParallaxProgress: mobileOverlayProgress,
         child: Stack(

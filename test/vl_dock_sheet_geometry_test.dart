@@ -355,6 +355,8 @@ void main() {
           expect(expanded.bottomRadius, closeTo(devR, 0.01));
           // Uniform left/right/top padding
           expect(expanded.headerPadX, closeTo(expanded.headerPadTop, 0.01));
+          // Tightened bottom header padding keeps expanded body close to header
+          expect(expanded.headerPadBottom, closeTo(8.0, 0.01));
           // Exact concentric circle invariant: pad + buttonRadius == topRadius
           expect(
             expanded.headerPadX + expanded.headerButtonSize / 2.0,

@@ -7,7 +7,15 @@ import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 import 'vl_elastic_press.dart';
 
-enum VlButtonVariant { primary, secondary, neutral, outline, ghost, danger }
+enum VlButtonVariant {
+  primary,
+  primarySoft,
+  secondary,
+  neutral,
+  outline,
+  ghost,
+  danger,
+}
 
 enum VlButtonShape { morph, rect, pill, circle }
 
@@ -115,6 +123,12 @@ class _VlButtonState extends State<VlButton> {
           fg: t.primary.ink,
           border: null,
         );
+      case VlButtonVariant.primarySoft:
+        if (active || hovered) {
+          base = (bg: t.primary.base, fg: t.primary.ink, border: null);
+        } else {
+          base = (bg: t.primary.soft, fg: t.primary.text, border: null);
+        }
       case VlButtonVariant.secondary:
         if (active || hovered) {
           base = (bg: t.secondary.base, fg: t.secondary.ink, border: null);

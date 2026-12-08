@@ -46,7 +46,7 @@ class VlDockSheetMetrics {
   });
 
   static const double dockedHeaderHeight = 50.0;
-  static const double expandedHeaderHeight = 60.0;
+  static const double expandedHeaderHeight = 56.0;
   static const double defaultDockedButtonSize = 28.0;
   static const double navFramePad = 6.0;
   static const double navFallbackPad = 12.0;
@@ -107,7 +107,7 @@ class VlDockSheetMetrics {
       buttonSize = 32.0;
       pad = 16.0;
     }
-    const padBottom = 12.0;
+    const padBottom = 8.0;
     return (
       buttonSize: buttonSize,
       pad: pad,
