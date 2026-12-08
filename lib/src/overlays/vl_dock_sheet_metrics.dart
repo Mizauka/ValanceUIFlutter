@@ -35,14 +35,86 @@ class VlDockSheetMetrics {
     required this.halfHeight,
     required this.fullHeight,
     required this.dockRadius,
+    required this.expandedTopRadius,
     required this.expandedBottomRadius,
+    required this.dockedButtonSize,
+    required this.expandedButtonSize,
+    required this.dockedHeaderPad,
+    required this.dockedHeaderPadBottom,
+    required this.expandedHeaderPad,
+    required this.expandedHeaderPadBottom,
   });
 
-  static const double dockedHeaderHeight = 46.0;
-  static const double expandedHeaderHeight = 56.0;
+  static const double dockedHeaderHeight = 50.0;
+  static const double expandedHeaderHeight = 60.0;
+  static const double defaultDockedButtonSize = 28.0;
   static const double navFramePad = 6.0;
   static const double navFallbackPad = 12.0;
   static const double outerBorderWidth = 1.0;
+
+  /// Computes concentric header geometry for the docked capsule so that the
+  /// left/right circular header buttons (`dockedButtonSize`) share the exact
+  /// center of the capsule's top corners (`pad + btnSize / 2 == dockRadius - border`).
+  static ({
+    double dockRadius,
+    double buttonSize,
+    double pad,
+    double padBottom,
+    double headerHeight,
+  })
+  _computeDockedHeaderGeometry({
+    required bool hasNav,
+    required double navHeight,
+  }) {
+    final dockRadius = hasNav
+        ? navHeight / 2 + navFramePad + outerBorderWidth
+        : 28.0;
+    const buttonSize = defaultDockedButtonSize;
+    final innerRadius = math.max(0.0, dockRadius - outerBorderWidth);
+    final pad = (innerRadius - buttonSize / 2).clamp(12.0, 22.0).toDouble();
+    final padBottom = hasNav ? 0.0 : pad;
+    final headerHeight = pad + buttonSize + padBottom;
+    return (
+      dockRadius: dockRadius,
+      buttonSize: buttonSize,
+      pad: pad,
+      padBottom: padBottom,
+      headerHeight: headerHeight,
+    );
+  }
+
+  /// Computes concentric header geometry for the expanded sheet so that when
+  /// the sheet preserves a rounded device top corner radius (`expandedTopRadius`),
+  /// the top, left, and right margins to the circular header buttons satisfy
+  /// `pad + buttonSize / 2 == expandedTopRadius` uniformly on all 3 edges.
+  static ({
+    double buttonSize,
+    double pad,
+    double padBottom,
+    double headerHeight,
+  })
+  _computeExpandedHeaderGeometry(double expandedTopRadius) {
+    final rTop = expandedTopRadius.clamp(0.0, 200.0).toDouble();
+    final double buttonSize;
+    final double pad;
+    if (rTop >= 24.0) {
+      buttonSize = rTop.clamp(28.0, 40.0).toDouble();
+      pad = rTop - buttonSize / 2.0;
+    } else if (rTop > 0.5) {
+      buttonSize = 28.0;
+      pad = math.max(12.0, rTop - buttonSize / 2.0);
+    } else {
+      buttonSize = 32.0;
+      pad = 16.0;
+    }
+    const padBottom = 12.0;
+    return (
+      buttonSize: buttonSize,
+      pad: pad,
+      padBottom: padBottom,
+      headerHeight: pad + buttonSize + padBottom,
+    );
+  }
 
   /// Upper bound for the docked bottom offset when matching the horizontal
   /// inset on iOS / Android so wider displays never float the dock excessively
@@ -93,7 +165,14 @@ class VlDockSheetMetrics {
   final double halfHeight;
   final double fullHeight;
   final double dockRadius;
+  final double expandedTopRadius;
   final double expandedBottomRadius;
+  final double dockedButtonSize;
+  final double expandedButtonSize;
+  final double dockedHeaderPad;
+  final double dockedHeaderPadBottom;
+  final double expandedHeaderPad;
+  final double expandedHeaderPadBottom;
 
   /// Stable bottom safe-area inset that survives IME opening (when Flutter
   /// zeroes `MediaQuery.padding.bottom` while preserving `viewPadding.bottom`).
@@ -187,9 +266,13 @@ class VlDockSheetMetrics {
       imeBottom: imeBottom,
     );
     final navH = hasNav ? dockCapsuleHeight : 0.0;
+    final dockedHeader = _computeDockedHeaderGeometry(
+      hasNav: hasNav,
+      navHeight: navH,
+    );
     final dockedH =
-        dockedHeaderHeight +
-        (hasNav ? navH + navFramePad : 0.0) +
+        dockedHeader.headerHeight +
+        (hasNav ? navH + navFramePad * 2 : 0.0) +
         outerBorderWidth * 2;
     final dockedInsetX = dockedInsetXForWidth(viewportWidth);
     final bottomOffset = computeDockedBottomOffset(
@@ -217,6 +300,7 @@ class VlDockSheetMetrics {
     required double dockFloatingInset,
     double halfRatio = 0.58,
     double fullRatio = 0.88,
+    double? expandedTopRadius,
     double expandedBottomRadius = 0.0,
     int? iosMajorVersion,
   }) {
@@ -248,8 +332,18 @@ class VlDockSheetMetrics {
       iosMajorVersion: iosMajorVersion,
     );
 
+    final dockedHeader = _computeDockedHeaderGeometry(
+      hasNav: hasNav,
+      navHeight: navH,
+    );
+    final resolvedExpandedBottomR = expandedBottomRadius.clamp(0.0, 200.0).toDouble();
+    final resolvedExpandedTopR = (expandedTopRadius ?? resolvedExpandedBottomR)
+        .clamp(0.0, 200.0)
+        .toDouble();
+    final expandedHeader = _computeExpandedHeaderGeometry(resolvedExpandedTopR);
+
     final dockedH =
-        dockedHeaderHeight +
+        dockedHeader.headerHeight +
         (hasNav ? navH + navFramePad * 2 : 0.0) +
         outerBorderWidth * 2;
     final maxAllowedH = math.max(dockedH, hostHeight - safeBottom - safeTop);
@@ -275,9 +369,7 @@ class VlDockSheetMetrics {
     final halfH = imeBottom > 0
         ? (baseHalfH + imeBottom).clamp(baseHalfH, halfCap).toDouble()
         : baseHalfH;
-    final dockRadius = hasNav
-        ? navH / 2 + navFramePad + outerBorderWidth
-        : 28.0;
+    final dockRadius = dockedHeader.dockRadius;
 
     return VlDockSheetMetrics(
       platform: platform,
@@ -297,7 +389,14 @@ class VlDockSheetMetrics {
       halfHeight: halfH,
       fullHeight: fullH,
       dockRadius: dockRadius,
-      expandedBottomRadius: expandedBottomRadius,
+      expandedTopRadius: resolvedExpandedTopR,
+      expandedBottomRadius: resolvedExpandedBottomR,
+      dockedButtonSize: dockedHeader.buttonSize,
+      expandedButtonSize: expandedHeader.buttonSize,
+      dockedHeaderPad: dockedHeader.pad,
+      dockedHeaderPadBottom: dockedHeader.padBottom,
+      expandedHeaderPad: expandedHeader.pad,
+      expandedHeaderPadBottom: expandedHeader.padBottom,
     );
   }
 
@@ -325,7 +424,8 @@ class VlDockSheetMetrics {
 
     final insetX = (1.0 - morphFactor) * dockedInsetX;
     final bottomOffset = (1.0 - morphFactor) * dockedBottomOffset;
-    final topRadius = (1.0 - morphFactor) * dockRadius;
+    final topRadius =
+        dockRadius + (expandedTopRadius - dockRadius) * morphFactor;
     final bottomRadius =
         dockRadius + (expandedBottomRadius - dockRadius) * morphFactor;
     // The card's 1px border is drawn inside its bounds; subtract it from the
@@ -351,12 +451,15 @@ class VlDockSheetMetrics {
     // clear the full keyboard height above `bottomOffset`.
     final bodyKeyboardInset = math.max(0.0, imeBottom - bottomOffset);
 
-    final headerH =
-        dockedHeaderHeight +
-        (expandedHeaderHeight - dockedHeaderHeight) * morphFactor;
-    final headerPadX = 20.0 - 4.0 * morphFactor;
-    final headerPadTop = 16.0 - 4.0 * morphFactor;
-    final headerPadBottom = 14.0 * morphFactor;
+    final headerButtonSize =
+        dockedButtonSize + (expandedButtonSize - dockedButtonSize) * morphFactor;
+    final headerPadX =
+        dockedHeaderPad + (expandedHeaderPad - dockedHeaderPad) * morphFactor;
+    final headerPadTop = headerPadX;
+    final headerPadBottom =
+        dockedHeaderPadBottom +
+        (expandedHeaderPadBottom - dockedHeaderPadBottom) * morphFactor;
+    final headerH = headerPadTop + headerButtonSize + headerPadBottom;
     final positionedHeight = boxH + safePadBottom;
     final bodyAvailH = math.max(0.0, positionedHeight - headerH);
     final bodyLayout = resolveBodyLayout(
@@ -382,6 +485,7 @@ class VlDockSheetMetrics {
       navPadBottom: navPadBottom,
       bodyKeyboardInset: bodyKeyboardInset,
       headerHeight: headerH,
+      headerButtonSize: headerButtonSize,
       headerPadX: headerPadX,
       headerPadTop: headerPadTop,
       headerPadBottom: headerPadBottom,
@@ -435,6 +539,7 @@ class VlDockSheetFrame {
     required this.navPadBottom,
     required this.bodyKeyboardInset,
     required this.headerHeight,
+    this.headerButtonSize = VlDockSheetMetrics.defaultDockedButtonSize,
     required this.headerPadX,
     required this.headerPadTop,
     required this.headerPadBottom,
@@ -462,6 +567,7 @@ class VlDockSheetFrame {
   final double navPadBottom;
   final double bodyKeyboardInset;
   final double headerHeight;
+  final double headerButtonSize;
   final double headerPadX;
   final double headerPadTop;
   final double headerPadBottom;

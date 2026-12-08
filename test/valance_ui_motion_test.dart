@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show MethodCall, SystemChannels;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:valance_ui/valance_ui.dart';
@@ -1151,6 +1152,200 @@ void main() {
       final dock3BtnBottom = tester.getRect(find.byType(VlBottomDock)).bottom;
       expect(dock3BtnBottom, closeTo(844.0 - 12.0 - 48.0 - 6.0, 0.5));
       expect(VlDockSheet.dockedClearance(sheetCtx), greaterThan(170.0));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'VlTitleBar sidebar button is always circular, VlDockSheet expanded header is seamless with device top corners, and VlPushDrawer reveals stationary sunken sidebar with haptics',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final haptics = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall call) async {
+          if (call.method == 'HapticFeedback.vibrate') {
+            haptics.add(call.arguments?.toString() ?? 'default');
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+
+      final themeCtrl = VlThemeController(defaultTheme: VlThemePreference.light);
+      var drawerOpen = false;
+      var detent = VlDockDetent.full;
+      late StateSetter setHostState;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: themeCtrl.materialTheme,
+          home: VlScaleScope(
+            scale: VlScaleMetrics.fromWidth(390),
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                setHostState = setState;
+                return Scaffold(
+                  body: VlPushDrawer(
+                    open: drawerOpen,
+                    contentCornerRadius: 42.0,
+                    onOpenChanged: (v) => setState(() => drawerOpen = v),
+                    drawer: const SizedBox.expand(
+                      child: Align(
+                        alignment: Alignment.topLeft,
+                        child: Text('STATIONARY_DRAWER'),
+                      ),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Column(
+                          children: [
+                            VlTitleBar(
+                              mode: VlTitleBarMode.mobile,
+                              centerText: 'Home',
+                              leftActive: drawerOpen,
+                              onToggleLeft: () =>
+                                  setState(() => drawerOpen = !drawerOpen),
+                            ),
+                            const Expanded(child: SizedBox.expand()),
+                          ],
+                        ),
+                        VlDockSheet(
+                          detent: detent,
+                          onDetentChanged: (d) => setState(() => detent = d),
+                          title: 'Record',
+                          expandedBottomRadius: 42.0,
+                          child: const SizedBox(height: 200),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Mobile top-bar sidebar button is pure circular even when inactive.
+      final sidebarBtnFinder = find.byWidgetPredicate(
+        (w) => w is VlTitleToggleButton && w.icon == 'panel-left',
+      );
+      expect(sidebarBtnFinder, findsOneWidget);
+      final sidebarBtn = tester.widget<VlTitleToggleButton>(sidebarBtnFinder);
+      expect(sidebarBtn.circular, isTrue);
+      final sidebarContainer = tester.widget<AnimatedContainer>(
+        find
+            .descendant(
+              of: sidebarBtnFinder,
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      final sidebarDec = sidebarContainer.decoration as BoxDecoration;
+      expect(
+        sidebarDec.borderRadius,
+        BorderRadius.circular(sidebarBtn.size / 2),
+      );
+
+      // 2. Expanded VlDockSheet retains top device corners (42.0) and matches
+      //    t.bgBase seamlessly (no distinct bgSurface header tint).
+      final sheetClip = tester.widget<ClipRRect>(
+        find
+            .descendant(
+              of: find.byType(VlDockSheet),
+              matching: find.byType(ClipRRect),
+            )
+            .first,
+      );
+      expect(
+        sheetClip.borderRadius,
+        const BorderRadius.vertical(
+          top: Radius.circular(42.0),
+          bottom: Radius.circular(42.0),
+        ),
+      );
+      final sheetSurface = tester.widget<Container>(
+        find
+            .descendant(
+              of: find.byType(VlDockSheet),
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is Container &&
+                    w.decoration is BoxDecoration &&
+                    (w.decoration as BoxDecoration).color ==
+                        themeCtrl.tokens.bgBase,
+              ),
+            )
+            .first,
+      );
+      expect(
+        (sheetSurface.decoration as BoxDecoration).color,
+        themeCtrl.tokens.bgBase,
+      );
+
+      // Collapse sheet so we can open the drawer and inspect reveal-float + haptics.
+      setHostState(() => detent = VlDockDetent.docked);
+      await tester.pumpAndSettle();
+
+      // 3. Open drawer via button -> emits lightImpact haptic, sidebar stays
+      //    stationary while scaling up from recessed (<1.0) to 1.0 as main
+      //    surface slides right.
+      haptics.clear();
+      setHostState(() => drawerOpen = true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(haptics, contains('HapticFeedbackType.lightImpact'));
+
+      final midTransform = tester.widget<Transform>(
+        find
+            .ancestor(
+              of: find.text('STATIONARY_DRAWER'),
+              matching: find.byType(Transform),
+            )
+            .first,
+      );
+      final midScale = midTransform.transform.storage[0];
+      expect(midScale, greaterThanOrEqualTo(0.92));
+      expect(midScale, lessThan(1.0));
+      // Stationary drawer has zero horizontal translation in its Transform.
+      expect(midTransform.transform.storage[12], closeTo(0.0, 0.01));
+
+      await tester.pumpAndSettle();
+      final settledTransform = tester.widget<Transform>(
+        find
+            .ancestor(
+              of: find.text('STATIONARY_DRAWER'),
+              matching: find.byType(Transform),
+            )
+            .first,
+      );
+      expect(settledTransform.transform.storage[0], closeTo(1.0, 0.005));
+      expect(tester.getTopLeft(find.text('STATIONARY_DRAWER')).dx, closeTo(0.0, 0.5));
+
+      // 4. Close drawer and verify interactive drag across open threshold emits
+      //    selectionClick haptic.
+      setHostState(() => drawerOpen = false);
+      await tester.pumpAndSettle();
+      haptics.clear();
+
+      final gesture = await tester.startGesture(const Offset(24, 300));
+      await gesture.moveBy(const Offset(220, 0));
+      await tester.pump();
+      expect(haptics, contains('HapticFeedbackType.selectionClick'));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(drawerOpen, isTrue);
       expect(tester.takeException(), isNull);
     },
   );

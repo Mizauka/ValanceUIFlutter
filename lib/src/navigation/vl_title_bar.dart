@@ -72,6 +72,7 @@ class VlTitleBar extends StatelessWidget {
                   iconSize: iconSize,
                   active: leftActive,
                   secondary: false,
+                  circular: true,
                   onTap: onToggleLeft,
                 )
               : SizedBox(width: btnSize, height: btnSize));
@@ -125,6 +126,7 @@ class VlTitleBar extends StatelessWidget {
                     iconSize: iconSize,
                     active: leftActive,
                     secondary: false,
+                    circular: true,
                     onTap: onToggleLeft,
                   )
                 : SizedBox(width: btnSize)
@@ -256,6 +258,7 @@ class VlTitleBar extends StatelessWidget {
                     iconSize: iconSize,
                     active: leftActive,
                     secondary: false,
+                    circular: true,
                     onTap: onToggleLeft,
                   ),
                   const SizedBox(width: 8),
@@ -289,6 +292,7 @@ class VlTitleToggleButton extends StatefulWidget {
     required this.iconSize,
     this.active = false,
     this.secondary = false,
+    this.circular = false,
     this.onTap,
   });
 
@@ -297,6 +301,7 @@ class VlTitleToggleButton extends StatefulWidget {
   final double iconSize;
   final bool active;
   final bool secondary;
+  final bool circular;
   final VoidCallback? onTap;
 
   @override
@@ -319,7 +324,7 @@ class _VlTitleToggleButtonState extends State<VlTitleToggleButton> {
     final fg = widget.active
         ? (widget.secondary ? t.secondary.ink : t.primary.ink)
         : (_hover || activePress ? t.textPrimary : t.textSecondary);
-    final round = widget.active || activePress;
+    final round = widget.circular || widget.active || activePress;
 
     final radius = round ? widget.size / 2 : 0.0;
 

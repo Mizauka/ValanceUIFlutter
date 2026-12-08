@@ -1,7 +1,9 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
 import '../primitives/vl_motion_overlay.dart';
@@ -59,7 +61,10 @@ class VlGestureIgnoreZone extends StatelessWidget {
   }
 }
 
-/// Bidirectional mobile push-drawer (left or right placement) pushing main surface cleanly.
+/// Bidirectional mobile reveal-drawer: the drawer stays stationary underneath
+/// in a subtly scaled-down recessed state and floats smoothly up into focus as
+/// the main surface slides aside with gesture or button trigger, with tactile
+/// haptic feedback on open and swipe-detent crossings.
 class VlPushDrawer extends StatefulWidget {
   const VlPushDrawer({
     super.key,
@@ -73,6 +78,7 @@ class VlPushDrawer extends StatefulWidget {
     this.disabled = false,
     this.contentCornerRadius = 0.0,
     this.backProgress,
+    this.enableHaptics = true,
   });
 
   final bool open;
@@ -94,6 +100,10 @@ class VlPushDrawer extends StatefulWidget {
   /// step with the system back gesture.
   final ValueListenable<double>? backProgress;
 
+  /// Whether to emit native haptic feedback when opening/closing the drawer or
+  /// crossing the swipe commit detent.
+  final bool enableHaptics;
+
   @override
   State<VlPushDrawer> createState() => _VlPushDrawerState();
 }
@@ -106,15 +116,30 @@ class _VlPushDrawerState extends State<VlPushDrawer>
   final FocusScopeNode _drawerFocusScope = FocusScopeNode(
     debugLabel: 'VlPushDrawerScope',
   );
+  static const double _openThreshold = 0.38;
+  static const double _closeHysteresisThreshold = 0.32;
+  static const double _sunkenScale = 0.92;
+
   double _dragWidth = 300;
   double? _stableDrawerWidth;
   double? _stableHostWidth;
   bool _dragging = false;
+  bool _crossedOpenThreshold = false;
   int? _activePointer;
   Offset _startPos = Offset.zero;
   double _startProgress = 0.0;
   String _lock = 'none';
   VelocityTracker? _velocityTracker;
+
+  void _triggerOpenHaptic() {
+    if (!widget.enableHaptics) return;
+    unawaited(HapticFeedback.lightImpact());
+  }
+
+  void _triggerDetentHaptic() {
+    if (!widget.enableHaptics) return;
+    unawaited(HapticFeedback.selectionClick());
+  }
 
   @override
   void didUpdateWidget(covariant VlPushDrawer oldWidget) {
@@ -139,6 +164,11 @@ class _VlPushDrawerState extends State<VlPushDrawer>
       }
     }
     if (oldWidget.open != widget.open && !_dragging) {
+      if (widget.open) {
+        _triggerOpenHaptic();
+      } else {
+        _triggerDetentHaptic();
+      }
       final target = widget.open ? 1.0 : 0.0;
       if (mounted && VlMotion.reducedOf(context)) {
         _progress.jumpTo(target);
@@ -188,6 +218,7 @@ class _VlPushDrawerState extends State<VlPushDrawer>
     _activePointer = e.pointer;
     _startPos = e.position;
     _startProgress = _progress.value;
+    _crossedOpenThreshold = _startProgress >= _openThreshold;
     _lock = 'none';
     _velocityTracker = VelocityTracker.withKind(e.kind)
       ..addPosition(e.timeStamp, e.position);
@@ -235,6 +266,14 @@ class _VlPushDrawerState extends State<VlPushDrawer>
       final signedDx = isLeft ? dx : -dx;
       final targetP = (_startProgress + signedDx / math.max(1.0, _dragWidth))
           .clamp(0.0, 1.0);
+      if (!_crossedOpenThreshold && targetP >= _openThreshold) {
+        _crossedOpenThreshold = true;
+        _triggerDetentHaptic();
+      } else if (_crossedOpenThreshold &&
+          targetP < _closeHysteresisThreshold) {
+        _crossedOpenThreshold = false;
+        _triggerDetentHaptic();
+      }
       _progress.jumpTo(targetP);
     }
   }
@@ -247,6 +286,7 @@ class _VlPushDrawerState extends State<VlPushDrawer>
     _ignoreRegistry.releasePointer(pointer);
     if (pointer != _activePointer) return;
     final wasHorizontal = _lock == 'horizontal';
+    final crossedBeforeRelease = _crossedOpenThreshold;
     final vx = canceled
         ? 0.0
         : (_velocityTracker?.getVelocity().pixelsPerSecond.dx ?? 0.0) *
@@ -257,7 +297,15 @@ class _VlPushDrawerState extends State<VlPushDrawer>
     final normV = (vx / math.max(1.0, _dragWidth)).clamp(-3.2, 3.2);
     final fingerProgress = _progress.value;
     final projected = fingerProgress + 0.28 * normV;
-    final shouldOpen = projected >= 0.38;
+    final shouldOpen = projected >= _openThreshold;
+
+    if (shouldOpen != widget.open) {
+      if (shouldOpen && !crossedBeforeRelease) {
+        _triggerOpenHaptic();
+      } else if (!shouldOpen && crossedBeforeRelease) {
+        _triggerDetentHaptic();
+      }
+    }
 
     if (mounted && VlMotion.reducedOf(context)) {
       _progress.jumpTo(shouldOpen ? 1.0 : 0.0);
@@ -327,58 +375,57 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                   builder: (context, _) {
                     final bp = widget.backProgress?.value ?? 0.0;
                     final p = (_progress.value * (1.0 - bp)).clamp(0.0, 1.0);
-                    final shift = reduced ? 0.0 : drawerW * p * (isLeft ? 1 : -1);
+                    final shift = drawerW * p * (isLeft ? 1 : -1);
+                    final drawerScale = reduced
+                        ? 1.0
+                        : (_sunkenScale + (1.0 - _sunkenScale) * p);
+                    final drawerOpacity = reduced
+                        ? (widget.open ? 1.0 : 0.0)
+                        : (0.65 + 0.35 * p).clamp(0.0, 1.0);
+                    final drawerDimAlpha = reduced
+                        ? 0.0
+                        : ((t.isDark ? 0.32 : 0.12) * (1.0 - p)).clamp(
+                            0.0,
+                            1.0,
+                          );
+                    final drawerBackdropColor = (!reduced && p > 0.002)
+                        ? (t.isDark
+                              ? Color.lerp(
+                                  t.bgSurface,
+                                  Colors.black,
+                                  0.55 * (1.0 - p),
+                                )!
+                              : Color.lerp(
+                                  t.bgSurface,
+                                  t.bgActivity,
+                                  0.65 * (1.0 - p),
+                                )!)
+                        : t.bgSurface;
                     final cornerR = (!reduced && p > 0.002)
                         ? widget.contentCornerRadius.clamp(0.0, 200.0)
                         : 0.0;
                     final hasRoundedEdge = cornerR > 0.5;
+                    final mainEdgeRadius = hasRoundedEdge
+                        ? BorderRadius.horizontal(
+                            left: isLeft
+                                ? Radius.circular(cornerR)
+                                : Radius.zero,
+                            right: !isLeft
+                                ? Radius.circular(cornerR)
+                                : Radius.zero,
+                          )
+                        : BorderRadius.zero;
                     return Stack(
                       fit: StackFit.expand,
                       children: [
                         Positioned.fill(
                           child: p > 0.002
-                              ? ColoredBox(color: t.bgSurface)
+                              ? ColoredBox(color: drawerBackdropColor)
                               : const SizedBox.shrink(),
                         ),
-                        Transform.translate(
-                          offset: Offset(shift, 0),
-                          child: ClipRRect(
-                            borderRadius: hasRoundedEdge
-                                ? BorderRadius.horizontal(
-                                    left: isLeft
-                                        ? Radius.circular(cornerR)
-                                        : Radius.zero,
-                                    right: !isLeft
-                                        ? Radius.circular(cornerR)
-                                        : Radius.zero,
-                                  )
-                                : BorderRadius.zero,
-                            clipBehavior: hasRoundedEdge
-                                ? Clip.antiAlias
-                                : Clip.none,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                cachedChild,
-                                if (p > 0.01)
-                                  GestureDetector(
-                                    onTap: () => widget.onOpenChanged(false),
-                                    child: AnimatedOpacity(
-                                      duration: reduced
-                                          ? VlMotion.reducedFade
-                                          : Duration.zero,
-                                      opacity: p,
-                                      child: Container(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.24,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
+                        // Stationary sidebar underneath: starts scaled down &
+                        // recessed and floats smoothly up to full scale as the
+                        // main surface slides aside to reveal it.
                         Positioned(
                           top: 0,
                           bottom: 0,
@@ -395,24 +442,78 @@ class _VlPushDrawerState extends State<VlPushDrawer>
                                   duration: reduced
                                       ? VlMotion.reducedFade
                                       : Duration.zero,
-                                  opacity: reduced
-                                      ? (widget.open ? 1.0 : 0.0)
-                                      : 1.0,
-                                  child: Transform.translate(
-                                    offset: Offset(
-                                      reduced
-                                          ? 0.0
-                                          : (isLeft ? -1.0 : 1.0) *
-                                                drawerW *
-                                                (1.0 - p),
-                                      0,
-                                    ),
-                                    child: Container(
-                                      color: t.bgSurface,
-                                      child: cachedDrawer,
+                                  opacity: drawerOpacity,
+                                  child: Transform.scale(
+                                    scale: drawerScale,
+                                    alignment: Alignment.center,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        Container(
+                                          color: t.bgSurface,
+                                          child: cachedDrawer,
+                                        ),
+                                        if (drawerDimAlpha > 0.001)
+                                          IgnorePointer(
+                                            child: ColoredBox(
+                                              color: Colors.black.withValues(
+                                                alpha: drawerDimAlpha,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   ),
                                 ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Main surface sliding over the stationary drawer.
+                        Transform.translate(
+                          offset: Offset(shift, 0),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              borderRadius: hasRoundedEdge
+                                  ? mainEdgeRadius
+                                  : null,
+                              boxShadow: (!reduced && p > 0.002)
+                                  ? [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: (t.isDark ? 0.44 : 0.16) * p,
+                                        ),
+                                        blurRadius: 24,
+                                        offset: Offset(isLeft ? -4 : 4, 0),
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                            child: ClipRRect(
+                              borderRadius: mainEdgeRadius,
+                              clipBehavior: hasRoundedEdge
+                                  ? Clip.antiAlias
+                                  : Clip.none,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  cachedChild,
+                                  if (p > 0.01)
+                                    GestureDetector(
+                                      onTap: () => widget.onOpenChanged(false),
+                                      child: AnimatedOpacity(
+                                        duration: reduced
+                                            ? VlMotion.reducedFade
+                                            : Duration.zero,
+                                        opacity: p,
+                                        child: Container(
+                                          color: Colors.black.withValues(
+                                            alpha: 0.24,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                           ),

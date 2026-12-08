@@ -331,5 +331,49 @@ void main() {
         expect(openFrame.bodyBottomY, closeTo(852.0 - 376.0, 0.5));
       },
     );
+
+    test(
+      'expanded sheet preserves device corner radius on top and enforces exact concentric header margins',
+      () {
+        for (final devR in const [28.0, 32.0, 36.0, 40.0, 44.0, 55.0]) {
+          final metrics = VlDockSheetMetrics.compute(
+            platform: TargetPlatform.android,
+            hostWidth: 390,
+            hostHeight: 844,
+            paddingTop: 32,
+            viewPaddingTop: 32,
+            paddingBottom: 24,
+            viewPaddingBottom: 24,
+            imeBottom: 0,
+            hasNav: true,
+            dockCapsuleHeight: 60,
+            dockFloatingInset: 12,
+            expandedBottomRadius: devR,
+          );
+          final expanded = metrics.frameForHeight(metrics.fullHeight);
+          expect(expanded.topRadius, closeTo(devR, 0.01));
+          expect(expanded.bottomRadius, closeTo(devR, 0.01));
+          // Uniform left/right/top padding
+          expect(expanded.headerPadX, closeTo(expanded.headerPadTop, 0.01));
+          // Exact concentric circle invariant: pad + buttonRadius == topRadius
+          expect(
+            expanded.headerPadX + expanded.headerButtonSize / 2.0,
+            closeTo(devR, 0.01),
+            reason: 'Non-concentric header at device radius $devR',
+          );
+
+          // Docked floating capsule also enforces concentric top corners
+          final docked = metrics.frameForHeight(metrics.dockedHeight);
+          expect(docked.headerPadX, closeTo(docked.headerPadTop, 0.01));
+          expect(
+            docked.headerPadX + docked.headerButtonSize / 2.0,
+            closeTo(
+              metrics.dockRadius - VlDockSheetMetrics.outerBorderWidth,
+              0.01,
+            ),
+          );
+        }
+      },
+    );
   });
 }

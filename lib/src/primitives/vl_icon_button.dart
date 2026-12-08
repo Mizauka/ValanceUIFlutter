@@ -21,6 +21,7 @@ class VlIconButton extends StatefulWidget {
     this.tone = VlIconButtonTone.primary,
     this.active = false,
     this.morphOnHover = false,
+    this.circular = false,
     this.surface = VlIconButtonSurface.chip,
     this.disabled = false,
     this.tooltip,
@@ -35,6 +36,7 @@ class VlIconButton extends StatefulWidget {
   final VlIconButtonTone tone;
   final bool active;
   final bool morphOnHover;
+  final bool circular;
   final VlIconButtonSurface surface;
   final bool disabled;
   final String? tooltip;
@@ -113,11 +115,12 @@ class _VlIconButtonState extends State<VlIconButton> {
     final s = _boxSize(scale);
     final colors = _colors(t);
     final isCircle =
-        !_isDisabled &&
-        (widget.active ||
-            _pressing ||
-            _elasticPressing ||
-            (_hovering && widget.morphOnHover));
+        widget.circular ||
+        (!_isDisabled &&
+            (widget.active ||
+                _pressing ||
+                _elasticPressing ||
+                (_hovering && widget.morphOnHover)));
 
     final pressed = !_isDisabled && (_pressing || _elasticPressing);
     final radius = isCircle ? s / 2.0 : 0.0;
