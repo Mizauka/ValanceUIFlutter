@@ -348,7 +348,7 @@ void main() {
     );
 
     test(
-      'expanded sheet preserves device corner radius on top and enforces exact concentric header margins',
+      'expanded sheet preserves device corner radius on top and aligns header padding uniformly at 16px with body content',
       () {
         for (final devR in const [28.0, 32.0, 36.0, 40.0, 44.0, 55.0]) {
           final metrics = VlDockSheetMetrics.compute(
@@ -368,18 +368,13 @@ void main() {
           final expanded = metrics.frameForHeight(metrics.fullHeight);
           expect(expanded.topRadius, closeTo(devR, 0.01));
           expect(expanded.bottomRadius, closeTo(devR, 0.01));
-          // Uniform left/right/top padding
-          expect(expanded.headerPadX, closeTo(expanded.headerPadTop, 0.01));
+          // Uniform 16px left/right/top padding aligns header icons flush with 16px sheet body content
+          expect(expanded.headerPadX, closeTo(16.0, 0.01));
+          expect(expanded.headerPadTop, closeTo(16.0, 0.01));
           // Tightened bottom header padding keeps expanded body close to header
           expect(expanded.headerPadBottom, closeTo(8.0, 0.01));
-          // Exact concentric circle invariant: pad + buttonRadius == topRadius
-          expect(
-            expanded.headerPadX + expanded.headerButtonSize / 2.0,
-            closeTo(devR, 0.01),
-            reason: 'Non-concentric header at device radius $devR',
-          );
 
-          // Docked floating capsule also enforces concentric top corners
+          // Docked floating capsule still enforces exact concentric top corners
           final docked = metrics.frameForHeight(metrics.dockedHeight);
           expect(docked.headerPadX, closeTo(docked.headerPadTop, 0.01));
           expect(
@@ -438,6 +433,61 @@ void main() {
             }
           }
         }
+      },
+    );
+    test(
+      'expanded sheet header padding aligns uniformly at 16px across corner radii and flush clearance honors extraGap: 0',
+      () {
+        for (final cornerR in const [0.0, 28.0, 42.0, 55.0]) {
+          final metrics = VlDockSheetMetrics.compute(
+            style: VlDockStyle.floating,
+            platform: TargetPlatform.iOS,
+            hostWidth: 393,
+            hostHeight: 852,
+            paddingTop: 59,
+            viewPaddingTop: 59,
+            paddingBottom: 34,
+            viewPaddingBottom: 34,
+            imeBottom: 0,
+            hasNav: true,
+            dockCapsuleHeight: 72,
+            dockFloatingInset: 12,
+            expandedBottomRadius: cornerR,
+          );
+          expect(metrics.expandedHeaderPad, closeTo(16.0, 0.01));
+          final halfFrame = metrics.frameForHeight(metrics.halfHeight);
+          expect(halfFrame.headerPadX, closeTo(16.0, 0.01));
+        }
+
+        final flushMetrics = VlDockSheetMetrics.compute(
+          style: VlDockStyle.flush,
+          platform: TargetPlatform.android,
+          hostWidth: 412,
+          hostHeight: 915,
+          paddingTop: 32,
+          viewPaddingTop: 32,
+          paddingBottom: 24,
+          viewPaddingBottom: 24,
+          imeBottom: 0,
+          hasNav: true,
+          dockCapsuleHeight: 72,
+          dockFloatingInset: 12,
+        );
+        final flushZeroGapClearance = VlDockSheetMetrics.computeDockedClearance(
+          style: VlDockStyle.flush,
+          platform: TargetPlatform.android,
+          viewportWidth: 412,
+          dockCapsuleHeight: 72,
+          dockFloatingInset: 12,
+          paddingBottom: 24,
+          viewPaddingBottom: 24,
+          imeBottom: 0,
+          extraGap: 0.0,
+        );
+        expect(
+          flushZeroGapClearance,
+          closeTo(flushMetrics.dockedHeight + 24.0, 0.01),
+        );
       },
     );
   });

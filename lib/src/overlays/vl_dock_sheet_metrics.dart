@@ -111,10 +111,9 @@ class VlDockSheetMetrics {
     );
   }
 
-  /// Computes concentric header geometry for the expanded sheet so that when
-  /// the sheet preserves a rounded device top corner radius (`expandedTopRadius`),
-  /// the top, left, and right margins to the circular header buttons satisfy
-  /// `pad + buttonSize / 2 == expandedTopRadius` uniformly on all 3 edges.
+  /// Computes expanded header geometry so that the left & right circular header
+  /// buttons align cleanly with the standard `16.0px` sheet body content margin
+  /// across all device corner radii while sizing buttons proportionally.
   static ({
     double buttonSize,
     double pad,
@@ -123,18 +122,10 @@ class VlDockSheetMetrics {
   })
   _computeExpandedHeaderGeometry(double expandedTopRadius) {
     final rTop = expandedTopRadius.clamp(0.0, 200.0).toDouble();
-    final double buttonSize;
-    final double pad;
-    if (rTop >= 24.0) {
-      buttonSize = rTop.clamp(28.0, 40.0).toDouble();
-      pad = rTop - buttonSize / 2.0;
-    } else if (rTop > 0.5) {
-      buttonSize = 28.0;
-      pad = math.max(12.0, rTop - buttonSize / 2.0);
-    } else {
-      buttonSize = 32.0;
-      pad = 16.0;
-    }
+    final double buttonSize = rTop >= 24.0
+        ? rTop.clamp(32.0, 40.0).toDouble()
+        : 32.0;
+    const double pad = 16.0;
     const padBottom = 8.0;
     return (
       buttonSize: buttonSize,
