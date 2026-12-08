@@ -1678,17 +1678,27 @@ void main() {
       );
       expect(badge1Finder, findsOneWidget);
       final badge1MidBox = tester.widget<DecoratedBox>(badge1Finder);
-      final badge1MidCenterY = tester.getCenter(badge1Finder).dy;
+      final badge1MidCenter = tester.getCenter(badge1Finder);
+      final badge1MidScale = tester
+          .widget<Transform>(
+            find
+                .ancestor(of: badge1Finder, matching: find.byType(Transform))
+                .first,
+          )
+          .transform
+          .storage[0];
       final badge1MidRadius =
           ((badge1MidBox.decoration as BoxDecoration).borderRadius!
                   as BorderRadius)
               .topLeft
               .x;
+      expect(badge1MidScale, lessThan(0.95));
       expect(badge1MidRadius, greaterThan(0.0));
       expect(badge1MidRadius, lessThan(badge0RestSize.width / 2.0 - 1.0));
 
-      // Complete drag onto tab 1 and settle: badge rises into its final circle
-      // position and top accent bar returns to 3.0px.
+      // Complete drag onto tab 1 and settle: badge emerges along Z in place
+      // (zero Y translation) into its final 1.0x circle and top accent bar
+      // returns to 3.0px.
       await gesture.moveTo(
         Offset(dockRect.left + cellW * 1.5, dockRect.center.dy),
       );
@@ -1699,13 +1709,23 @@ void main() {
       expect(activeId, 'archive');
       expect(tester.getSize(accentBarFinder).height, closeTo(3.0, 0.05));
       final badge1SettledBox = tester.widget<DecoratedBox>(badge1Finder);
-      final badge1SettledCenterY = tester.getCenter(badge1Finder).dy;
+      final badge1SettledCenter = tester.getCenter(badge1Finder);
+      final badge1SettledScale = tester
+          .widget<Transform>(
+            find
+                .ancestor(of: badge1Finder, matching: find.byType(Transform))
+                .first,
+          )
+          .transform
+          .storage[0];
       final badge1SettledRadius =
           ((badge1SettledBox.decoration as BoxDecoration).borderRadius!
                   as BorderRadius)
               .topLeft
               .x;
-      expect(badge1MidCenterY, greaterThan(badge1SettledCenterY + 3.0));
+      expect(badge1MidCenter.dx, closeTo(badge1SettledCenter.dx, 0.5));
+      expect(badge1MidCenter.dy, closeTo(badge1SettledCenter.dy, 0.5));
+      expect(badge1SettledScale, closeTo(1.0, 0.01));
       expect(badge1SettledRadius, closeTo(badge0RestSize.width / 2.0, 0.1));
       expect(tester.takeException(), isNull);
     },

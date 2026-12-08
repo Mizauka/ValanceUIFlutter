@@ -743,10 +743,6 @@ class _VlBottomDockState extends State<VlBottomDock>
                                         t.textSecondary;
                                     final badgeRadiusT = Curves.easeInOut
                                         .transform(emergeT);
-                                    final badgeRiseOffsetY = reduced
-                                        ? 0.0
-                                        : (1.0 - emergeT) *
-                                              (iconCircleSize * 0.56);
                                     final badgeRadius = reduced
                                         ? iconCircleSize / 2.0
                                         : (iconCircleSize / 2.0) * badgeRadiusT;
@@ -755,7 +751,7 @@ class _VlBottomDockState extends State<VlBottomDock>
                                         : (emergeT / 0.55).clamp(0.0, 1.0);
                                     final badgeScale = reduced
                                         ? 1.0
-                                        : (0.76 + 0.24 * emergeT) *
+                                        : (0.56 + 0.44 * emergeT) *
                                               (1.0 + 0.08 * lift * emergeT);
                                     return Container(
                                       decoration: focused
@@ -779,39 +775,29 @@ class _VlBottomDockState extends State<VlBottomDock>
                                               clipBehavior: Clip.none,
                                               children: [
                                                 if (emergeT > 0.01)
-                                                  Transform.translate(
-                                                    offset: Offset(
-                                                      0,
-                                                      badgeRiseOffsetY,
-                                                    ),
-                                                    child: Transform.scale(
-                                                      scale: badgeScale,
-                                                      child: DecoratedBox(
-                                                        key: ValueKey(
-                                                          'vl-bottom-dock-flush-focus-badge-$i',
+                                                  Transform.scale(
+                                                    scale: badgeScale,
+                                                    child: DecoratedBox(
+                                                      key: ValueKey(
+                                                        'vl-bottom-dock-flush-focus-badge-$i',
+                                                      ),
+                                                      decoration: BoxDecoration(
+                                                        color: vlPressBrighten(
+                                                          t.primary.base,
+                                                          tokens: t,
+                                                          amount:
+                                                              lift * emergeT,
+                                                        ).withValues(
+                                                          alpha: badgeAlpha,
                                                         ),
-                                                        decoration: BoxDecoration(
-                                                          color:
-                                                              vlPressBrighten(
-                                                                t.primary.base,
-                                                                tokens: t,
-                                                                amount:
-                                                                    lift *
-                                                                    emergeT,
-                                                              ).withValues(
-                                                                alpha:
-                                                                    badgeAlpha,
-                                                              ),
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                badgeRadius,
-                                                              ),
-                                                        ),
-                                                        child: SizedBox(
-                                                          width: iconCircleSize,
-                                                          height:
-                                                              iconCircleSize,
-                                                        ),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              badgeRadius,
+                                                            ),
+                                                      ),
+                                                      child: SizedBox(
+                                                        width: iconCircleSize,
+                                                        height: iconCircleSize,
                                                       ),
                                                     ),
                                                   ),
