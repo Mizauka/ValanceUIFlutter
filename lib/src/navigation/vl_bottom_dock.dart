@@ -8,7 +8,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../icons/vl_icon.dart';
 import '../layout/vl_push_drawer.dart' show VlGestureIgnoreZone;
-import '../overlays/vl_dock_sheet.dart' show VlDockSheetNavBridge;
+import '../overlays/vl_dock_sheet.dart'
+    show VlDockSheetNavBridge, VlDockStyle, VlDockStyleScope;
 import '../primitives/vl_focusable.dart';
 import '../primitives/vl_motion_overlay.dart';
 import '../theme/motion.dart';
@@ -36,6 +37,7 @@ class VlBottomDock extends StatefulWidget {
     required this.onSelect,
     this.embedded = false,
     this.embeddedTrackColor,
+    this.style,
   });
 
   final List<VlDockItem> items;
@@ -43,6 +45,10 @@ class VlBottomDock extends StatefulWidget {
   final ValueChanged<String> onSelect;
   final bool embedded;
   final Color? embeddedTrackColor;
+
+  /// Optional explicit dock visual mode (`floating` vs `flush`). When omitted,
+  /// inherits from an enclosing [VlDockSheetNavBridge] or [VlDockStyleScope].
+  final VlDockStyle? style;
 
   @override
   State<VlBottomDock> createState() => _VlBottomDockState();
@@ -65,6 +71,8 @@ class _VlBottomDockState extends State<VlBottomDock>
   bool _hasOverlay = false;
   bool _overlaySyncScheduled = false;
   VlDockSheetNavBridge? _bridge;
+  VlDockStyle _resolvedStyle = VlDockStyle.floating;
+  bool get _isFlush => _resolvedStyle == VlDockStyle.flush;
 
   late final VlSpring _pos;
   late final VlSpring _lift = VlSpring(this, 0.0);
@@ -115,12 +123,19 @@ class _VlBottomDockState extends State<VlBottomDock>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _bridge = VlDockSheetNavBridge.maybeOf(context);
+    _resolvedStyle =
+        widget.style ?? _bridge?.style ?? VlDockStyleScope.of(context);
     _hasOverlay = VlMotionPortal.hasHostOf(context);
   }
 
   @override
   void didUpdateWidget(covariant VlBottomDock oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.style != widget.style) {
+      _resolvedStyle =
+          widget.style ?? _bridge?.style ?? VlDockStyleScope.of(context);
+      _syncOverlayPortal();
+    }
     final idx = _activeIndex;
     if (oldWidget.items.length != widget.items.length) {
       _pos.jumpTo(idx.toDouble());
@@ -177,7 +192,10 @@ class _VlBottomDockState extends State<VlBottomDock>
     if (!mounted) return;
     final reduced = VlMotion.reducedOf(context);
     final wantOverlay =
-        _hasOverlay && !reduced && (_lift.value > 0.002 || _pointer != null);
+        !_isFlush &&
+        _hasOverlay &&
+        !reduced &&
+        (_lift.value > 0.002 || _pointer != null);
     if (wantOverlay == _overlayCtrl.isShowing &&
         wantOverlay == _overlayActive.value) {
       return;
@@ -253,10 +271,14 @@ class _VlBottomDockState extends State<VlBottomDock>
     if (trackBox == null || !trackBox.hasSize || widget.items.isEmpty) {
       return _activeIndex.toDouble();
     }
-    final localDx = trackBox.globalToLocal(globalPosition).dx - 6.0;
-    final innerW = math.max(1.0, trackBox.size.width - 12.0);
+    final padX = _isFlush ? 0.0 : 6.0;
+    final localDx = trackBox.globalToLocal(globalPosition).dx - padX;
+    final innerW = math.max(1.0, trackBox.size.width - padX * 2.0);
     final cellW = innerW / widget.items.length;
     final raw = (localDx / cellW) - 0.5;
+    if (_isFlush) {
+      return raw.clamp(0.0, _lastIndex.toDouble());
+    }
     // Generous edge rubber band lets the enlarged active pill visibly overhang
     // past the capsule ends while dragging, matching liquid-glass dock feel.
     final maxOvershoot = (widget.embedded ? 12.0 : 18.0) / math.max(1.0, cellW);
@@ -344,7 +366,8 @@ class _VlBottomDockState extends State<VlBottomDock>
     var indexVel = 0.0;
     final trackBox = _trackKey.currentContext?.findRenderObject() as RenderBox?;
     if (trackBox != null && trackBox.hasSize && widget.items.isNotEmpty) {
-      final innerW = math.max(1.0, trackBox.size.width - 12.0);
+      final padX = _isFlush ? 0.0 : 6.0;
+      final innerW = math.max(1.0, trackBox.size.width - padX * 2.0);
       final cellW = innerW / widget.items.length;
       final vx = tracker?.getVelocity().pixelsPerSecond.dx ?? 0.0;
       indexVel = vx / cellW;
@@ -570,17 +593,280 @@ class _VlBottomDockState extends State<VlBottomDock>
     );
   }
 
+  Widget _buildFlushDock({
+    required VlThemeTokens t,
+    required VlScaleMetrics scale,
+    required double h,
+    required double w,
+    required double cellW,
+    required double bottomInset,
+  }) {
+    final iconCircleSize = (scale.dockIconSize + 14.0).clamp(32.0, 38.0);
+    return VlGestureIgnoreZone(
+      child: RepaintBoundary(
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: _onPointerDown,
+          onPointerMove: _onPointerMove,
+          onPointerUp: _onPointerUp,
+          onPointerCancel: _onPointerCancel,
+          child: Container(
+            key: _trackKey,
+            width: w,
+            height: h + bottomInset,
+            decoration: BoxDecoration(
+              color: t.bgActivity,
+              border: Border(
+                top: BorderSide(color: t.dividerHairline, width: 1.0),
+              ),
+            ),
+            child: ClipRect(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  AnimatedBuilder(
+                    animation: _pillMotion,
+                    builder: (context, _) {
+                      final reduced = VlMotion.reducedOf(context);
+                      final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.0);
+                      final left = _pos.value * cellW;
+                      final barColor = vlPressBrighten(
+                        t.primary.base,
+                        tokens: t,
+                        amount: lift,
+                      );
+                      return Positioned(
+                        left: left,
+                        top: 0,
+                        bottom: 0,
+                        width: cellW,
+                        child: IgnorePointer(
+                          child: ColoredBox(
+                            key: const ValueKey('vl-bottom-dock-flush-active'),
+                            color: t.bgElevated,
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              child: Container(
+                                key: const ValueKey(
+                                  'vl-bottom-dock-flush-accent-bar',
+                                ),
+                                height: 3.0,
+                                color: barColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  Padding(
+                    padding: EdgeInsets.only(bottom: bottomInset),
+                    child: AnimatedBuilder(
+                      animation: _pillMotion,
+                      builder: (context, _) {
+                        final reduced = VlMotion.reducedOf(context);
+                        final lift = reduced
+                            ? 0.0
+                            : _lift.value.clamp(0.0, 1.0);
+                        return Row(
+                          children: [
+                            for (var i = 0; i < widget.items.length; i++)
+                              Expanded(
+                                child: VlFocusable(
+                                  onActivate: () =>
+                                      widget.onSelect(widget.items[i].id),
+                                  builder: (context, focused) {
+                                    final overlap =
+                                        (1.0 - (_pos.value - i).abs()).clamp(
+                                          0.0,
+                                          1.0,
+                                        );
+                                    final colorT = Curves.easeInOut.transform(
+                                      ((overlap - 0.15) / 0.70).clamp(0.0, 1.0),
+                                    );
+                                    final iconFg =
+                                        Color.lerp(
+                                          t.textMuted,
+                                          t.primary.ink,
+                                          colorT,
+                                        ) ??
+                                        t.textMuted;
+                                    final labelFg =
+                                        Color.lerp(
+                                          t.textMuted,
+                                          t.textPrimary,
+                                          colorT,
+                                        ) ??
+                                        t.textMuted;
+                                    final circleScale =
+                                        (0.84 + 0.16 * colorT) *
+                                        (1.0 + 0.08 * lift * colorT);
+                                    return Container(
+                                      decoration: focused
+                                          ? BoxDecoration(
+                                              border: Border.all(
+                                                color: t.primary.base,
+                                                width: 2,
+                                              ),
+                                            )
+                                          : null,
+                                      padding: const EdgeInsets.only(top: 3.0),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          SizedBox(
+                                            width: iconCircleSize,
+                                            height: iconCircleSize,
+                                            child: Stack(
+                                              alignment: Alignment.center,
+                                              clipBehavior: Clip.none,
+                                              children: [
+                                                if (colorT > 0.01)
+                                                  Transform.scale(
+                                                    scale: circleScale,
+                                                    child: DecoratedBox(
+                                                      decoration: BoxDecoration(
+                                                        color: vlPressBrighten(
+                                                          t.primary.base,
+                                                          tokens: t,
+                                                          amount: lift * colorT,
+                                                        ).withValues(
+                                                          alpha: colorT,
+                                                        ),
+                                                        shape: BoxShape.circle,
+                                                      ),
+                                                      child: SizedBox(
+                                                        width: iconCircleSize,
+                                                        height: iconCircleSize,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                VlIcon(
+                                                  widget.items[i].icon,
+                                                  size: scale.dockIconSize,
+                                                  color: iconFg,
+                                                ),
+                                                if (widget.items[i].badge !=
+                                                    null)
+                                                  Positioned(
+                                                    top: -2,
+                                                    right: -6,
+                                                    child: Container(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 4,
+                                                            vertical: 1,
+                                                          ),
+                                                      decoration:
+                                                          ShapeDecoration(
+                                                            color: t
+                                                                .secondary
+                                                                .base,
+                                                            shape:
+                                                                const StadiumBorder(),
+                                                          ),
+                                                      child: Text(
+                                                        widget.items[i].badge!,
+                                                        style: TextStyle(
+                                                          color:
+                                                              t.secondary.ink,
+                                                          fontSize: 9,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          decoration:
+                                                              TextDecoration
+                                                                  .none,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            widget.items[i].label,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            strutStyle: StrutStyle(
+                                              fontSize: scale.dockLabelSize,
+                                              height: 1.2,
+                                              leadingDistribution:
+                                                  TextLeadingDistribution.even,
+                                              forceStrutHeight: true,
+                                            ),
+                                            textHeightBehavior:
+                                                const TextHeightBehavior(
+                                                  applyHeightToFirstAscent:
+                                                      true,
+                                                  applyHeightToLastDescent:
+                                                      true,
+                                                  leadingDistribution:
+                                                      TextLeadingDistribution
+                                                          .even,
+                                                ),
+                                            style: TextStyle(
+                                              color: labelFg,
+                                              fontSize: scale.dockLabelSize,
+                                              fontWeight: colorT > 0.5
+                                                  ? FontWeight.w700
+                                                  : FontWeight.w600,
+                                              height: 1.2,
+                                              leadingDistribution:
+                                                  TextLeadingDistribution.even,
+                                              decoration: TextDecoration.none,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.vl;
     final scale = context.vlScale;
     final h = scale.dockCapsuleHeight;
     final count = widget.items.length.clamp(1, 8);
+    final isFlush = _isFlush;
+    final flushBottomInset = isFlush
+        ? (_bridge != null
+              ? _bridge!.flushBottomInset
+              : MediaQuery.paddingOf(context).bottom)
+        : 0.0;
     // Uniform aspect-preserving scale that still visibly overhangs the dock frame.
     final pillGrow = widget.embedded ? 0.25 : 0.27;
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        if (isFlush) {
+          final w = constraints.maxWidth;
+          final cellW = math.max(1.0, w) / count;
+          return _buildFlushDock(
+            t: t,
+            scale: scale,
+            h: h,
+            w: w,
+            cellW: cellW,
+            bottomInset: flushBottomInset,
+          );
+        }
         final w = widget.embedded
             ? constraints.maxWidth
             : math.min(scale.dockFloatingMaxWidth, constraints.maxWidth - 24);

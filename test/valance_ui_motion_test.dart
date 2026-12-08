@@ -1476,4 +1476,103 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'VlPushPage back button is circular and VlDockStyle.flush renders full-width edge-to-edge dock sheet and flat bottom nav',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      var detent = VlDockDetent.docked;
+      var activeId = 'curve';
+      var pageOpen = true;
+
+      await tester.pumpWidget(
+        _host(
+          VlDockStyleScope(
+            style: VlDockStyle.flush,
+            child: StatefulBuilder(
+              builder: (context, setState) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  VlDockSheet(
+                    detent: detent,
+                    onDetentChanged: (d) => setState(() => detent = d),
+                    title: '快捷记录',
+                    navBar: VlBottomDock(
+                      embedded: true,
+                      activeId: activeId,
+                      items: const [
+                        VlDockItem(id: 'curve', icon: 'curve', label: '阅读'),
+                        VlDockItem(id: 'archive', icon: 'clock', label: '归档'),
+                        VlDockItem(id: 'about', icon: 'user', label: '关于'),
+                      ],
+                      onSelect: (id) => setState(() => activeId = id),
+                    ),
+                    child: const SizedBox(height: 180),
+                  ),
+                  VlPushPage(
+                    open: pageOpen,
+                    title: '设置',
+                    onClose: () => setState(() => pageOpen = false),
+                    child: const SizedBox.expand(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. VlPushPage back button is pure circular.
+      final backBtnFinder = find.byKey(const ValueKey('vl-push-page-back-btn'));
+      expect(backBtnFinder, findsOneWidget);
+      final backBtn = tester.widget<VlTitleToggleButton>(backBtnFinder);
+      expect(backBtn.circular, isTrue);
+      final backContainer = tester.widget<AnimatedContainer>(
+        find
+            .descendant(
+              of: backBtnFinder,
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      expect(
+        (backContainer.decoration as BoxDecoration).borderRadius,
+        BorderRadius.circular(backBtn.size / 2),
+      );
+
+      // Dismiss push page to inspect flush dock sheet and bottom nav.
+      await tester.tap(backBtnFinder);
+      await tester.pumpAndSettle();
+      expect(pageOpen, isFalse);
+
+      // 2. Flush VlBottomDock spans 100% viewport width flush at bottom (844)
+      //    with the 3px primary top accent bar and drag tab switching.
+      final dockRect = tester.getRect(find.byType(VlBottomDock));
+      expect(dockRect.left, closeTo(0.0, 0.5));
+      expect(dockRect.right, closeTo(390.0, 0.5));
+      expect(dockRect.bottom, closeTo(844.0, 0.5));
+      expect(
+        find.byKey(const ValueKey('vl-bottom-dock-flush-accent-bar')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('关于'));
+      await tester.pumpAndSettle();
+      expect(activeId, 'about');
+
+      // 3. Flush VlDockSheet header spans full width with 0px inset & expands cleanly.
+      final headerRect = tester.getRect(
+        find.byKey(const ValueKey('vl-dock-sheet-header')),
+      );
+      expect(headerRect.left, closeTo(0.0, 0.5));
+      expect(headerRect.right, closeTo(390.0, 0.5));
+      await tester.tap(find.byKey(const ValueKey('vl-dock-detent-btn')));
+      await tester.pumpAndSettle();
+      expect(detent, VlDockDetent.half);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

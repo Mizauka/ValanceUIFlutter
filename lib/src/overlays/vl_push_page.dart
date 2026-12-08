@@ -530,6 +530,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       icon: 'chevron-left',
       size: btnSize,
       iconSize: 18.0,
+      circular: true,
       onTap: () {
         _dismissKeyboard();
         widget.onClose();

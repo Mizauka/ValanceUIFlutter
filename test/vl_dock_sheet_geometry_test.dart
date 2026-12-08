@@ -377,5 +377,53 @@ void main() {
         }
       },
     );
+
+    test(
+      'flush non-floating style stays edge-to-edge with 0px corners and safe keyboard/status clearance across all devices',
+      () {
+        for (final dev in profiles) {
+          final scale = VlScaleMetrics.fromWidth(dev.width);
+          for (final ime in dev.imeHeights) {
+            final padBottom = ime > 0 ? 0.0 : dev.bottom;
+            final metrics = VlDockSheetMetrics.compute(
+              style: VlDockStyle.flush,
+              platform: dev.platform,
+              hostWidth: dev.width,
+              hostHeight: dev.height,
+              paddingTop: dev.top,
+              viewPaddingTop: dev.top,
+              paddingBottom: padBottom,
+              viewPaddingBottom: dev.bottom,
+              imeBottom: ime,
+              hasNav: true,
+              dockCapsuleHeight: scale.dockCapsuleHeight,
+              dockFloatingInset: scale.dockFloatingInset,
+              expandedBottomRadius: 44.0,
+            );
+            expect(metrics.dockedInsetX, 0.0);
+            expect(metrics.dockedBottomOffset, 0.0);
+            expect(metrics.dockRadius, 0.0);
+            expect(metrics.expandedTopRadius, 0.0);
+            expect(metrics.expandedBottomRadius, 0.0);
+
+            for (final detent in VlDockDetent.values) {
+              final frame = metrics.frameForHeight(
+                metrics.targetHeightFor(detent),
+              );
+              expect(frame.insetX, 0.0);
+              expect(frame.bottomOffset, 0.0);
+              expect(frame.topRadius, 0.0);
+              expect(frame.bottomRadius, 0.0);
+              expect(frame.navPadX, 0.0);
+              expect(frame.safePadBottom, closeTo(dev.bottom, 0.01));
+              if (dev.platform == TargetPlatform.iOS &&
+                  detent != VlDockDetent.docked) {
+                expect(frame.sheetTop, greaterThanOrEqualTo(dev.top - 0.5));
+              }
+            }
+          }
+        }
+      },
+    );
   });
 }

@@ -17,28 +17,57 @@ import '../theme/vl_spring.dart';
 import 'vl_dock_sheet_metrics.dart';
 
 export 'vl_dock_sheet_metrics.dart'
-    show VlDockDetent, VlDockSheetFrame, VlDockSheetMetrics;
+    show VlDockDetent, VlDockSheetFrame, VlDockSheetMetrics, VlDockStyle;
+
+/// Inherited configuration propagating the active [VlDockStyle] (`floating` vs
+/// `flush`) to descendant [VlDockSheet], [VlBottomDock], and
+/// [VlDockSheet.dockedClearance] lookups.
+class VlDockStyleScope extends InheritedWidget {
+  const VlDockStyleScope({
+    super.key,
+    required this.style,
+    required super.child,
+  });
+
+  final VlDockStyle style;
+
+  static VlDockStyle of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VlDockStyleScope>()
+          ?.style ??
+      VlDockStyle.floating;
+
+  @override
+  bool updateShouldNotify(VlDockStyleScope oldWidget) => style != oldWidget.style;
+}
 
 typedef VlDockNavMotion = ({bool pressed, bool dragging, Offset follow});
 
 /// Internal Inherited bridge allowing an embedded [VlBottomDock] to report
 /// continuous press and 2D spring-follow offsets to its hosting [VlDockSheet]
-/// without triggering widget rebuilds.
+/// without triggering widget rebuilds, and letting [VlDockSheet] forward its
+/// active [style] and bottom safe-area inset in flush mode.
 class VlDockSheetNavBridge extends InheritedWidget {
   const VlDockSheetNavBridge({
     super.key,
     required this.motion,
+    this.style = VlDockStyle.floating,
+    this.flushBottomInset = 0.0,
     required super.child,
   });
 
   final ValueNotifier<VlDockNavMotion> motion;
+  final VlDockStyle style;
+  final double flushBottomInset;
 
   static VlDockSheetNavBridge? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<VlDockSheetNavBridge>();
 
   @override
   bool updateShouldNotify(VlDockSheetNavBridge oldWidget) =>
-      motion != oldWidget.motion;
+      motion != oldWidget.motion ||
+      style != oldWidget.style ||
+      (flushBottomInset - oldWidget.flushBottomInset).abs() > 0.1;
 }
 
 /// Floating geometric bottom dock sheet with FlClash/UIKit analytical spring
@@ -59,6 +88,7 @@ class VlDockSheet extends StatefulWidget {
     this.fullRatio = 0.88,
     this.expandedTopRadius,
     this.expandedBottomRadius = 0.0,
+    this.style,
     this.backProgress,
     this.expandProgressNotifier,
     this.navBar,
@@ -78,6 +108,10 @@ class VlDockSheet extends StatefulWidget {
   final double? expandedTopRadius;
   final double expandedBottomRadius;
 
+  /// Optional explicit dock visual mode (`floating` vs `flush`). When omitted,
+  /// inherits from the nearest [VlDockStyleScope] (defaulting to `floating`).
+  final VlDockStyle? style;
+
   /// Android predictive-back progress (0..1). Seeks the same height track as
   /// the normal detent spring so the sheet follows the finger directly.
   final ValueListenable<double>? backProgress;
@@ -96,12 +130,14 @@ class VlDockSheet extends StatefulWidget {
   /// lists behind a docked [VlDockSheet] are never obscured.
   static double dockedClearance(
     BuildContext context, {
+    VlDockStyle? style,
     bool hasNav = true,
     double extraGap = 16.0,
   }) {
     final scale = context.vlScale;
     final media = MediaQuery.of(context);
     return VlDockSheetMetrics.computeDockedClearance(
+      style: style ?? VlDockStyleScope.of(context),
       platform: Theme.of(context).platform,
       viewportWidth: media.size.width,
       dockCapsuleHeight: scale.dockCapsuleHeight,
@@ -457,6 +493,8 @@ class _VlDockSheetState extends State<VlDockSheet>
     final media = MediaQuery.of(context);
     final platform = Theme.of(context).platform;
     final reduced = VlMotion.reducedOf(context);
+    final effectiveStyle = widget.style ?? VlDockStyleScope.of(context);
+    final isFlush = effectiveStyle == VlDockStyle.flush;
     final cachedBody = RepaintBoundary(
       child: FocusScope(
         node: _sheetFocusScope,
@@ -468,6 +506,7 @@ class _VlDockSheetState extends State<VlDockSheet>
       builder: (context, constraints) {
         final hasNav = widget.navBar != null;
         final metrics = VlDockSheetMetrics.compute(
+          style: effectiveStyle,
           platform: platform,
           hostWidth: constraints.maxWidth,
           hostHeight: constraints.maxHeight,
@@ -510,7 +549,12 @@ class _VlDockSheetState extends State<VlDockSheet>
         final isExpanded = widget.detent != VlDockDetent.docked;
 
         final navWidget = hasNav
-            ? VlDockSheetNavBridge(motion: _navMotion, child: widget.navBar!)
+            ? VlDockSheetNavBridge(
+                motion: _navMotion,
+                style: effectiveStyle,
+                flushBottomInset: isFlush ? metrics.safeBottom : 0.0,
+                child: widget.navBar!,
+              )
             : null;
 
         return AnimatedBuilder(
@@ -538,7 +582,8 @@ class _VlDockSheetState extends State<VlDockSheet>
             final bodyKeyboardInset = frame.bodyKeyboardInset;
 
             final handleActive = _isDragging || _handleHover.value;
-            final applyNavFollow = hasNav && !isExpanded && !_isDragging;
+            final applyNavFollow =
+                hasNav && !isFlush && !isExpanded && !_isDragging;
 
             // Seamless expanded sheet surface: remove distinct header background
             // fill by transitioning the outer shell directly to `t.bgBase`.
@@ -609,7 +654,14 @@ class _VlDockSheetState extends State<VlDockSheet>
                       decoration: BoxDecoration(
                         color: cardBg,
                         borderRadius: effectiveBorderRadius,
-                        border: isFlushBorder
+                        border: isFlush
+                            ? Border(
+                                top: BorderSide(
+                                  color: t.dividerStrong,
+                                  width: outerBorderW,
+                                ),
+                              )
+                            : isFlushBorder
                             ? Border(
                                 top: BorderSide(
                                   color: t.dividerStrong,
@@ -1010,29 +1062,33 @@ class _VlDockSheetState extends State<VlDockSheet>
                                 Positioned(
                                   left: 0,
                                   right: 0,
-                                  bottom: safePadBottom,
+                                  bottom: isFlush ? 0.0 : safePadBottom,
                                   child: IgnorePointer(
                                     ignoring: morphFactor > 0.05,
                                     child: ExcludeFocus(
                                       excluding: morphFactor > 0.05,
                                       child: DecoratedBox(
                                         decoration: BoxDecoration(
-                                          gradient: LinearGradient(
-                                            begin: Alignment.topCenter,
-                                            end: Alignment.bottomCenter,
-                                            colors: [
-                                              cardBg.withValues(alpha: 0.0),
-                                              cardBg.withValues(
-                                                alpha:
-                                                    0.88 *
-                                                    morphFactor.clamp(
-                                                      0.0,
-                                                      1.0,
-                                                    ) *
-                                                    navFade,
-                                              ),
-                                            ],
-                                          ),
+                                          gradient: isFlush
+                                              ? null
+                                              : LinearGradient(
+                                                  begin: Alignment.topCenter,
+                                                  end: Alignment.bottomCenter,
+                                                  colors: [
+                                                    cardBg.withValues(
+                                                      alpha: 0.0,
+                                                    ),
+                                                    cardBg.withValues(
+                                                      alpha:
+                                                          0.88 *
+                                                          morphFactor.clamp(
+                                                            0.0,
+                                                            1.0,
+                                                          ) *
+                                                          navFade,
+                                                    ),
+                                                  ],
+                                                ),
                                         ),
                                         child: Padding(
                                           padding: EdgeInsets.fromLTRB(
