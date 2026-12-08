@@ -10,6 +10,7 @@ import '../icons/vl_icon.dart';
 import '../layout/vl_push_drawer.dart' show VlGestureIgnoreZone;
 import '../overlays/vl_dock_sheet.dart'
     show VlDockSheetNavBridge, VlDockStyle, VlDockStyleScope;
+import '../overlays/vl_dock_sheet_metrics.dart' show VlDockSheetMetrics;
 import '../primitives/vl_focusable.dart';
 import '../primitives/vl_motion_overlay.dart';
 import '../theme/motion.dart';
@@ -49,6 +50,34 @@ class VlBottomDock extends StatefulWidget {
   /// Optional explicit dock visual mode (`floating` vs `flush`). When omitted,
   /// inherits from an enclosing [VlDockSheetNavBridge] or [VlDockStyleScope].
   final VlDockStyle? style;
+
+  /// Brightened embedded capsule track color used when [VlBottomDock] is
+  /// paired inside a 2-in-1 [VlDockSheet], giving clear luminance separation
+  /// from the sheet header (`t.bgActivity`) while remaining strictly achromatic
+  /// whenever `t.bgElevated` is achromatic (Simple / OLED modes).
+  static Color resolvedEmbeddedTrackColor(VlThemeTokens t) =>
+      Color.lerp(t.bgElevated, Colors.white, t.isDark ? 0.11 : 0.72)!;
+
+  /// Background color for the inactive tabs bar of a flush [VlBottomDock].
+  /// Brightened when [embedded] inside a 2-in-1 [VlDockSheet] so the bottom
+  /// nav visually separates from the sheet header (`t.bgActivity`).
+  static Color resolvedFlushTrackColor(
+    VlThemeTokens t, {
+    required bool embedded,
+  }) {
+    if (!embedded) return t.bgActivity;
+    return t.isDark
+        ? Color.lerp(t.bgElevated, Colors.white, 0.06)!
+        : Color.lerp(t.bgSurface, Colors.white, 0.45)!;
+  }
+
+  /// Background color for the active tab tile of a flush [VlBottomDock].
+  static Color resolvedFlushActiveTileColor(
+    VlThemeTokens t, {
+    required bool embedded,
+  }) => t.isDark
+      ? Color.lerp(t.bgElevated, Colors.white, embedded ? 0.14 : 0.08)!
+      : Color.lerp(t.bgElevated, Colors.white, 0.85)!;
 
   @override
   State<VlBottomDock> createState() => _VlBottomDockState();
@@ -602,6 +631,14 @@ class _VlBottomDockState extends State<VlBottomDock>
     required double bottomInset,
   }) {
     final iconCircleSize = (scale.dockIconSize + 14.0).clamp(32.0, 38.0);
+    final flushBarBg = VlBottomDock.resolvedFlushTrackColor(
+      t,
+      embedded: widget.embedded,
+    );
+    final flushActiveBg = VlBottomDock.resolvedFlushActiveTileColor(
+      t,
+      embedded: widget.embedded,
+    );
     return VlGestureIgnoreZone(
       child: RepaintBoundary(
         child: Listener(
@@ -615,7 +652,7 @@ class _VlBottomDockState extends State<VlBottomDock>
             width: w,
             height: h + bottomInset,
             decoration: BoxDecoration(
-              color: t.bgActivity,
+              color: flushBarBg,
               border: Border(
                 top: BorderSide(color: t.dividerHairline, width: 1.0),
               ),
@@ -628,7 +665,11 @@ class _VlBottomDockState extends State<VlBottomDock>
                     animation: _pillMotion,
                     builder: (context, _) {
                       final reduced = VlMotion.reducedOf(context);
-                      final lift = reduced ? 0.0 : _lift.value.clamp(0.0, 1.0);
+                      final rawLift = reduced
+                          ? 0.0
+                          : _lift.value.clamp(0.0, 1.15);
+                      final lift = rawLift.clamp(0.0, 1.0);
+                      final accentBarHeight = 3.0 + 2.0 * rawLift;
                       final left = _pos.value * cellW;
                       final barColor = vlPressBrighten(
                         t.primary.base,
@@ -643,14 +684,14 @@ class _VlBottomDockState extends State<VlBottomDock>
                         child: IgnorePointer(
                           child: ColoredBox(
                             key: const ValueKey('vl-bottom-dock-flush-active'),
-                            color: t.bgElevated,
+                            color: flushActiveBg,
                             child: Align(
                               alignment: Alignment.topCenter,
                               child: Container(
                                 key: const ValueKey(
                                   'vl-bottom-dock-flush-accent-bar',
                                 ),
-                                height: 3.0,
+                                height: accentBarHeight,
                                 color: barColor,
                               ),
                             ),
@@ -681,26 +722,41 @@ class _VlBottomDockState extends State<VlBottomDock>
                                           0.0,
                                           1.0,
                                         );
+                                    final emergeT = ((overlap - 0.05) / 0.90)
+                                        .clamp(0.0, 1.0);
                                     final colorT = Curves.easeInOut.transform(
                                       ((overlap - 0.15) / 0.70).clamp(0.0, 1.0),
                                     );
                                     final iconFg =
                                         Color.lerp(
-                                          t.textMuted,
+                                          t.textSecondary,
                                           t.primary.ink,
                                           colorT,
                                         ) ??
-                                        t.textMuted;
+                                        t.textSecondary;
                                     final labelFg =
                                         Color.lerp(
-                                          t.textMuted,
+                                          t.textSecondary,
                                           t.textPrimary,
                                           colorT,
                                         ) ??
-                                        t.textMuted;
-                                    final circleScale =
-                                        (0.84 + 0.16 * colorT) *
-                                        (1.0 + 0.08 * lift * colorT);
+                                        t.textSecondary;
+                                    final badgeRadiusT = Curves.easeInOut
+                                        .transform(emergeT);
+                                    final badgeRiseOffsetY = reduced
+                                        ? 0.0
+                                        : (1.0 - emergeT) *
+                                              (iconCircleSize * 0.56);
+                                    final badgeRadius = reduced
+                                        ? iconCircleSize / 2.0
+                                        : (iconCircleSize / 2.0) * badgeRadiusT;
+                                    final badgeAlpha = reduced
+                                        ? colorT
+                                        : (emergeT / 0.55).clamp(0.0, 1.0);
+                                    final badgeScale = reduced
+                                        ? 1.0
+                                        : (0.76 + 0.24 * emergeT) *
+                                              (1.0 + 0.08 * lift * emergeT);
                                     return Container(
                                       decoration: focused
                                           ? BoxDecoration(
@@ -722,23 +778,40 @@ class _VlBottomDockState extends State<VlBottomDock>
                                               alignment: Alignment.center,
                                               clipBehavior: Clip.none,
                                               children: [
-                                                if (colorT > 0.01)
-                                                  Transform.scale(
-                                                    scale: circleScale,
-                                                    child: DecoratedBox(
-                                                      decoration: BoxDecoration(
-                                                        color: vlPressBrighten(
-                                                          t.primary.base,
-                                                          tokens: t,
-                                                          amount: lift * colorT,
-                                                        ).withValues(
-                                                          alpha: colorT,
+                                                if (emergeT > 0.01)
+                                                  Transform.translate(
+                                                    offset: Offset(
+                                                      0,
+                                                      badgeRiseOffsetY,
+                                                    ),
+                                                    child: Transform.scale(
+                                                      scale: badgeScale,
+                                                      child: DecoratedBox(
+                                                        key: ValueKey(
+                                                          'vl-bottom-dock-flush-focus-badge-$i',
                                                         ),
-                                                        shape: BoxShape.circle,
-                                                      ),
-                                                      child: SizedBox(
-                                                        width: iconCircleSize,
-                                                        height: iconCircleSize,
+                                                        decoration: BoxDecoration(
+                                                          color:
+                                                              vlPressBrighten(
+                                                                t.primary.base,
+                                                                tokens: t,
+                                                                amount:
+                                                                    lift *
+                                                                    emergeT,
+                                                              ).withValues(
+                                                                alpha:
+                                                                    badgeAlpha,
+                                                              ),
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                badgeRadius,
+                                                              ),
+                                                        ),
+                                                        child: SizedBox(
+                                                          width: iconCircleSize,
+                                                          height:
+                                                              iconCircleSize,
+                                                        ),
                                                       ),
                                                     ),
                                                   ),
@@ -867,9 +940,16 @@ class _VlBottomDockState extends State<VlBottomDock>
             bottomInset: flushBottomInset,
           );
         }
+        final isIOS = Theme.of(context).platform == TargetPlatform.iOS;
+        final minSideInset = isIOS
+            ? VlDockSheetMetrics.iosMinDockedInset
+            : 12.0;
         final w = widget.embedded
             ? constraints.maxWidth
-            : math.min(scale.dockFloatingMaxWidth, constraints.maxWidth - 24);
+            : math.min(
+                scale.dockFloatingMaxWidth,
+                math.max(220.0, constraints.maxWidth - minSideInset * 2.0),
+              );
         final innerW = math.max(1.0, w - 12.0);
         final innerH = math.max(1.0, h - 12.0);
         final cellW = innerW / count;
@@ -942,12 +1022,19 @@ class _VlBottomDockState extends State<VlBottomDock>
                 padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
                   color: widget.embedded
-                      ? (widget.embeddedTrackColor ?? t.bgElevated)
+                      ? (widget.embeddedTrackColor ??
+                            VlBottomDock.resolvedEmbeddedTrackColor(t))
                       : t.bgActivity,
                   borderRadius: BorderRadius.circular(h / 2),
                   border: Border.all(
                     color: widget.embedded
-                        ? t.dividerHairline
+                        ? (t.isDark
+                              ? Color.lerp(
+                                  t.dividerHairline,
+                                  Colors.white,
+                                  0.12,
+                                )!
+                              : t.dividerHairline)
                         : t.dividerStrong,
                   ),
                 ),

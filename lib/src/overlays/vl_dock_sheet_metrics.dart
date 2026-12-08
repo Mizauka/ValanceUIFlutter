@@ -144,6 +144,10 @@ class VlDockSheetMetrics {
     );
   }
 
+  /// Minimum horizontal and bottom screen-edge clearance for the floating dock
+  /// on iOS so the capsule keeps breathing room away from rounded iPhone bezels.
+  static const double iosMinDockedInset = 20.0;
+
   /// Upper bound for the docked bottom offset when matching the horizontal
   /// inset on iOS / Android so wider displays never float the dock excessively
   /// high.
@@ -225,9 +229,18 @@ class VlDockSheetMetrics {
       ? math.max(0.0, math.max(paddingTop, viewPaddingTop))
       : 0.0;
 
-  static double dockedInsetXForWidth(double hostW) {
-    final targetW = math.min(380.0, math.max(220.0, hostW - 24.0));
-    return math.max(12.0, (hostW - targetW) / 2);
+  static double dockedInsetXForWidth(
+    double hostW, {
+    TargetPlatform? platform,
+  }) {
+    final minInset = platform == TargetPlatform.iOS
+        ? iosMinDockedInset
+        : 12.0;
+    final targetW = math.min(
+      380.0,
+      math.max(220.0, hostW - minInset * 2.0),
+    );
+    return math.max(minInset, (hostW - targetW) / 2);
   }
 
   /// Extra bottom offset added to the floating (docked) capsule on desktop /
@@ -254,24 +267,24 @@ class VlDockSheetMetrics {
     required double safeBottom,
     int? iosMajorVersion,
   }) {
+    final minBottom = platform == TargetPlatform.iOS
+        ? math.max(dockFloatingInset, iosMinDockedInset)
+        : dockFloatingInset;
+    final maxBottom = math.max(minBottom, maxHorizontalMatchedBottomOffset);
     if (platform == TargetPlatform.iOS && isIos26OrLater(iosMajorVersion)) {
-      return dockedInsetX.clamp(
-        dockFloatingInset,
-        maxHorizontalMatchedBottomOffset,
-      );
+      return dockedInsetX.clamp(minBottom, maxBottom);
     }
     if (platform == TargetPlatform.android || platform == TargetPlatform.iOS) {
       if (safeBottom > 36.0) {
         return dockFloatingInset + safeBottom;
       }
       if (safeBottom < dockedInsetX) {
-        final cappedInset = dockedInsetX.clamp(
-          dockFloatingInset,
-          maxHorizontalMatchedBottomOffset,
-        );
+        final cappedInset = dockedInsetX.clamp(minBottom, maxBottom);
         return math.max(safeBottom, cappedInset);
       }
-      return safeBottom;
+      return platform == TargetPlatform.iOS
+          ? math.max(safeBottom, minBottom)
+          : safeBottom;
     }
     return dockFloatingInset + floatingSafeLift(safeBottom);
   }
@@ -310,7 +323,10 @@ class VlDockSheetMetrics {
         dockedHeader.headerHeight +
         (hasNav ? navH + navFramePad * 2 : 0.0) +
         outerBorderWidth * 2;
-    final dockedInsetX = dockedInsetXForWidth(viewportWidth);
+    final dockedInsetX = dockedInsetXForWidth(
+      viewportWidth,
+      platform: platform,
+    );
     final bottomOffset = computeDockedBottomOffset(
       platform: platform,
       dockedInsetX: dockedInsetX,
@@ -363,7 +379,9 @@ class VlDockSheetMetrics {
     // opaque nav bar; those use symmetric fallback padding.
     final hasGestureBar = safeBottom > 0 && safeBottom <= 36;
     final navH = hasNav ? dockCapsuleHeight : 0.0;
-    final dockedInsetX = isFlush ? 0.0 : dockedInsetXForWidth(hostWidth);
+    final dockedInsetX = isFlush
+        ? 0.0
+        : dockedInsetXForWidth(hostWidth, platform: platform);
     final dockedBottomOffset = isFlush
         ? 0.0
         : computeDockedBottomOffset(

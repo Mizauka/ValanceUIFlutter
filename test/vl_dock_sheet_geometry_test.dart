@@ -202,9 +202,9 @@ void main() {
     );
 
     test(
-      'iOS 26+ matches horizontal inset (capped at 22dp), iOS < 26 compares safeBottom vs horizontal inset like Android, and Android 3-button lifts full safeBottom',
+      'iOS enforces 20pt minimum horizontal & bottom margin (capped at 22dp), iOS < 26 clears home bar, and Android 3-button lifts full safeBottom',
       () {
-        // iOS 26+ iPhone 15 Pro (393w): targetW=369 -> insetX=12 -> bottomOffset=12
+        // iOS 26+ iPhone 15 Pro (393w): min iOS inset=20 -> insetX=20 -> bottomOffset=20
         final ios26_393 = VlDockSheetMetrics.compute(
           platform: TargetPlatform.iOS,
           hostWidth: 393,
@@ -218,6 +218,10 @@ void main() {
           dockCapsuleHeight: 60,
           dockFloatingInset: 12,
           iosMajorVersion: 26,
+        );
+        expect(
+          ios26_393.dockedInsetX,
+          closeTo(VlDockSheetMetrics.iosMinDockedInset, 0.01),
         );
         expect(
           ios26_393.dockedBottomOffset,
@@ -244,7 +248,7 @@ void main() {
           closeTo(VlDockSheetMetrics.maxHorizontalMatchedBottomOffset, 0.01),
         );
 
-        // iOS < 26 (e.g. iOS 18, 393w, safeBottom=34 >= insetX=12): clears 34pt home bar
+        // iOS < 26 (e.g. iOS 18, 393w, safeBottom=34 >= insetX=20): clears 34pt home bar
         final ios18_393 = VlDockSheetMetrics.compute(
           platform: TargetPlatform.iOS,
           hostWidth: 393,
@@ -259,9 +263,13 @@ void main() {
           dockFloatingInset: 12,
           iosMajorVersion: 18,
         );
+        expect(
+          ios18_393.dockedInsetX,
+          closeTo(VlDockSheetMetrics.iosMinDockedInset, 0.01),
+        );
         expect(ios18_393.dockedBottomOffset, closeTo(34.0, 0.01));
 
-        // iOS < 26 without home bar (iPhone SE, 375w, safeBottom=0 < insetX=12): matches insetX=12
+        // iOS < 26 without home bar (iPhone SE, 375w, safeBottom=0 < insetX=20): matches iOS min inset=20
         final ios18Se = VlDockSheetMetrics.compute(
           platform: TargetPlatform.iOS,
           hostWidth: 375,
@@ -276,7 +284,14 @@ void main() {
           dockFloatingInset: 12,
           iosMajorVersion: 18,
         );
-        expect(ios18Se.dockedBottomOffset, closeTo(12.0, 0.01));
+        expect(
+          ios18Se.dockedInsetX,
+          closeTo(VlDockSheetMetrics.iosMinDockedInset, 0.01),
+        );
+        expect(
+          ios18Se.dockedBottomOffset,
+          closeTo(VlDockSheetMetrics.iosMinDockedInset, 0.01),
+        );
 
         // Android 3-button nav (48dp > 36dp): full 12 + 48 = 60dp lift
         final android3Btn = VlDockSheetMetrics.compute(

@@ -1176,7 +1176,7 @@ void main() {
         );
         expect(VlDockSheetMetrics.parseIosMajorVersion('17.5.1'), 17);
 
-        // iOS 26+ standard iPhone (390pt): bottom distance to screen edge == left & right.
+        // iOS 26+ standard iPhone (390pt): enforces 20pt minimum left, right, and bottom clearance.
         VlDockSheetMetrics.debugIosMajorVersionOverride = 26;
         final iosStandard = await pumpDocked(
           size: const Size(390, 844),
@@ -1186,6 +1186,7 @@ void main() {
         final stdLeft = iosStandard.left;
         final stdRight = 390.0 - iosStandard.right;
         final stdBottom = 844.0 - iosStandard.bottom;
+        expect(stdLeft, closeTo(VlDockSheetMetrics.iosMinDockedInset + 6.0, 0.5));
         expect(stdLeft, closeTo(stdRight, 0.5));
         expect(stdBottom, closeTo(stdLeft, 0.5));
 
@@ -1200,7 +1201,7 @@ void main() {
         expect(wideBottom, lessThan(wideLeft));
         expect(wideBottom, closeTo(22.0 + 6.0, 0.5));
 
-        // iOS < 26 (e.g. iOS 18, 390pt, dockedInsetX=12, safeBottom=34 >= 12):
+        // iOS < 26 (e.g. iOS 18, 390pt, dockedInsetX=20, safeBottom=34 >= 20):
         // compares safeBottom vs horizontal margin just like Android -> clears 34pt home bar.
         VlDockSheetMetrics.debugIosMajorVersionOverride = 18;
         final ios18HomeBar = await pumpDocked(
@@ -1210,14 +1211,17 @@ void main() {
         );
         expect(844.0 - ios18HomeBar.bottom, closeTo(34.0 + 6.0, 0.5));
 
-        // iOS < 26 without home bar (e.g. iPhone SE, 375pt, dockedInsetX=12, safeBottom=0 < 12):
-        // matches horizontal margin (12 + 6).
+        // iOS < 26 without home bar (e.g. iPhone SE, 375pt, dockedInsetX=20, safeBottom=0 < 20):
+        // matches iOS minimum horizontal margin (20 + 6).
         final ios18NoHomeBar = await pumpDocked(
           size: const Size(375, 667),
           platform: TargetPlatform.iOS,
           safeBottom: 0,
         );
-        expect(667.0 - ios18NoHomeBar.bottom, closeTo(12.0 + 6.0, 0.5));
+        expect(
+          667.0 - ios18NoHomeBar.bottom,
+          closeTo(VlDockSheetMetrics.iosMinDockedInset + 6.0, 0.5),
+        );
 
         // iOS < 26 wide with small safeBottom (440pt, dockedInsetX=30, safeBottom=10 < 30):
         // capped at 22 + 6 just like Android.

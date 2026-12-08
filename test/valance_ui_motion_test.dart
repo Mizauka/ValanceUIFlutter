@@ -1575,4 +1575,139 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Flush VlBottomDock animates focus badge rising with 0->circle radius, thickens top accent bar on drag, and brightens 2-in-1 nav surfaces',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      // Verify embedded 2-in-1 nav colors are strictly brighter than sheet bgActivity
+      // in both light & dark modes (for both floating and flush styles).
+      for (final pref in const [
+        VlThemePreference.light,
+        VlThemePreference.dark,
+      ]) {
+        final ctrl = VlThemeController(defaultTheme: pref);
+        final t = ctrl.tokens;
+        final sheetLum = t.bgActivity.computeLuminance();
+        final floatingNavLum =
+            VlBottomDock.resolvedEmbeddedTrackColor(t).computeLuminance();
+        final flushTrackLum = VlBottomDock.resolvedFlushTrackColor(
+          t,
+          embedded: true,
+        ).computeLuminance();
+        final flushActiveLum = VlBottomDock.resolvedFlushActiveTileColor(
+          t,
+          embedded: true,
+        ).computeLuminance();
+        expect(floatingNavLum, greaterThan(sheetLum));
+        expect(flushTrackLum, greaterThan(sheetLum));
+        expect(flushActiveLum, greaterThan(flushTrackLum));
+      }
+
+      var activeId = 'curve';
+      await tester.pumpWidget(
+        _host(
+          VlDockStyleScope(
+            style: VlDockStyle.flush,
+            child: StatefulBuilder(
+              builder: (context, setState) => VlDockSheet(
+                detent: VlDockDetent.docked,
+                onDetentChanged: (_) {},
+                title: '快捷记录',
+                navBar: VlBottomDock(
+                  embedded: true,
+                  activeId: activeId,
+                  items: const [
+                    VlDockItem(id: 'curve', icon: 'curve', label: '阅读'),
+                    VlDockItem(id: 'archive', icon: 'clock', label: '归档'),
+                    VlDockItem(id: 'about', icon: 'user', label: '关于'),
+                  ],
+                  onSelect: (id) => setState(() => activeId = id),
+                ),
+                child: const SizedBox(height: 180),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final accentBarFinder = find.byKey(
+        const ValueKey('vl-bottom-dock-flush-accent-bar'),
+      );
+      expect(tester.getSize(accentBarFinder).height, closeTo(3.0, 0.05));
+
+      // Active tab 0 focus badge rests as a full circle.
+      final badge0Finder = find.byKey(
+        const ValueKey('vl-bottom-dock-flush-focus-badge-0'),
+      );
+      expect(badge0Finder, findsOneWidget);
+      final badge0RestBox = tester.widget<DecoratedBox>(badge0Finder);
+      final badge0RestSize = tester.getSize(badge0Finder);
+      final badge0RestRadius =
+          ((badge0RestBox.decoration as BoxDecoration).borderRadius!
+                  as BorderRadius)
+              .topLeft
+              .x;
+      expect(badge0RestRadius, closeTo(badge0RestSize.width / 2.0, 0.1));
+
+      // Drag from tab 0 halfway toward tab 1: top accent bar thickens while
+      // dragging, and tab 1's focus badge emerges from below with intermediate
+      // corner radius strictly between 0 and a full circle.
+      final dockRect = tester.getRect(find.byType(VlBottomDock));
+      final cellW = dockRect.width / 3.0;
+      final gesture = await tester.startGesture(
+        Offset(dockRect.left + cellW * 0.5, dockRect.center.dy),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 140));
+      await gesture.moveTo(
+        Offset(dockRect.left + cellW * 1.0, dockRect.center.dy),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 140));
+
+      final dragAccentHeight = tester.getSize(accentBarFinder).height;
+      expect(dragAccentHeight, greaterThan(4.2));
+      expect(dragAccentHeight, lessThanOrEqualTo(5.5));
+
+      final badge1Finder = find.byKey(
+        const ValueKey('vl-bottom-dock-flush-focus-badge-1'),
+      );
+      expect(badge1Finder, findsOneWidget);
+      final badge1MidBox = tester.widget<DecoratedBox>(badge1Finder);
+      final badge1MidCenterY = tester.getCenter(badge1Finder).dy;
+      final badge1MidRadius =
+          ((badge1MidBox.decoration as BoxDecoration).borderRadius!
+                  as BorderRadius)
+              .topLeft
+              .x;
+      expect(badge1MidRadius, greaterThan(0.0));
+      expect(badge1MidRadius, lessThan(badge0RestSize.width / 2.0 - 1.0));
+
+      // Complete drag onto tab 1 and settle: badge rises into its final circle
+      // position and top accent bar returns to 3.0px.
+      await gesture.moveTo(
+        Offset(dockRect.left + cellW * 1.5, dockRect.center.dy),
+      );
+      await tester.pump(const Duration(milliseconds: 80));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(activeId, 'archive');
+      expect(tester.getSize(accentBarFinder).height, closeTo(3.0, 0.05));
+      final badge1SettledBox = tester.widget<DecoratedBox>(badge1Finder);
+      final badge1SettledCenterY = tester.getCenter(badge1Finder).dy;
+      final badge1SettledRadius =
+          ((badge1SettledBox.decoration as BoxDecoration).borderRadius!
+                  as BorderRadius)
+              .topLeft
+              .x;
+      expect(badge1MidCenterY, greaterThan(badge1SettledCenterY + 3.0));
+      expect(badge1SettledRadius, closeTo(badge0RestSize.width / 2.0, 0.1));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
