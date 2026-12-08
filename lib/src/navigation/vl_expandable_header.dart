@@ -5,7 +5,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
-import '../layout/vl_push_drawer.dart' show VlGestureIgnoreScope;
+import '../layout/vl_push_drawer.dart'
+    show
+        VlGestureIgnoreRegistry,
+        VlGestureIgnoreScope,
+        VlHeaderDragIgnoreScope;
 import '../theme/motion.dart';
 import '../theme/valance_theme.dart';
 
@@ -186,6 +190,8 @@ class VlExpandableHeaderController extends ChangeNotifier {
 
   int? _activePointer;
   Offset _pointerStart = Offset.zero;
+  bool _fallbackDragging = false;
+  double _fallbackDragDy = 0.0;
 
   /// Whether the scrollable content has moved away from the top (`pixels > 2`).
   bool get scrolled => _scrolled;
@@ -292,6 +298,8 @@ class VlExpandableHeaderController extends ChangeNotifier {
     _lastPixels = pixels;
     _activePointer = null;
     _sawScrollNotifThisDrag = false;
+    _fallbackDragging = false;
+    _fallbackDragDy = 0.0;
     if (visualProgress.value != 0.0) {
       final phase = SchedulerBinding.instance.schedulerPhase;
       if (phase == SchedulerPhase.persistentCallbacks) {
@@ -315,6 +323,8 @@ class VlExpandableHeaderController extends ChangeNotifier {
   void handleScrollNotification(ScrollNotification n) {
     if (n.metrics.axis != Axis.vertical) return;
     _sawScrollNotifThisDrag = true;
+    _fallbackDragging = false;
+    _fallbackDragDy = 0.0;
     final pixels = n.metrics.pixels;
     _lastPixels = pixels;
 
@@ -474,6 +484,64 @@ class VlExpandableHeaderController extends ChangeNotifier {
     }
   }
 
+  /// Arena-participating vertical drag fallback invoked by
+  /// [VlExpandableHeaderScrollObserver] ONLY when neither a child [Scrollable]
+  /// nor any interactive drag/pan/drawing widget claimed the pointer.
+  void handleFallbackDragStart() {
+    _sawScrollNotifThisDrag = false;
+    _fallbackDragging = true;
+    _fallbackDragDy = 0.0;
+    _expandedDuringCurrentDrag = false;
+    _accumCollapseDrag = 0.0;
+  }
+
+  void handleFallbackDragUpdate(double deltaDy) {
+    if (!_fallbackDragging || _sawScrollNotifThisDrag) return;
+    _fallbackDragDy += deltaDy;
+    if (_fallbackDragDy > 0 && !_scrolled && !_expanded && !_collapsing) {
+      if (_fallbackDragDy >= _expandCommitDistance + 6.0) {
+        _fallbackDragging = false;
+        expand(fromDrag: true);
+      } else {
+        _emit(
+          livePull: (_fallbackDragDy / _expandPullDistance).clamp(0.0, 1.0),
+        );
+      }
+    } else if (_fallbackDragDy < -12.0 && _expanded) {
+      _fallbackDragging = false;
+      collapse();
+    }
+  }
+
+  void handleFallbackDragEnd() {
+    if (!_fallbackDragging) return;
+    _fallbackDragging = false;
+    _fallbackDragDy = 0.0;
+    _expandedDuringCurrentDrag = false;
+    _accumCollapseDrag = 0.0;
+    if (!_sawScrollNotifThisDrag &&
+        !_expanded &&
+        !_collapsing &&
+        _livePull > 0) {
+      if (_livePull >= 0.36) {
+        expand();
+      } else {
+        _emit(livePull: 0.0);
+      }
+    }
+  }
+
+  void handleFallbackDragCancel() {
+    if (!_fallbackDragging) return;
+    _fallbackDragging = false;
+    _fallbackDragDy = 0.0;
+    _expandedDuringCurrentDrag = false;
+    _accumCollapseDrag = 0.0;
+    if (_livePull > 0 && !_expanded && !_collapsing) {
+      _emit(livePull: 0.0);
+    }
+  }
+
   @override
   void dispose() {
     visualProgress.dispose();
@@ -586,10 +654,39 @@ class _VlExpandableHeaderScrollBehavior extends ScrollBehavior {
   }
 }
 
-/// Observes scroll notifications, mouse-wheel overscroll, and touch/mouse pull
-/// on [child], exposes [VlExpandableHeaderScope] for [VlScrollArea] wheel
-/// gating, and installs [_VlExpandableHeaderPhysics] for drag gating.
-class VlExpandableHeaderScrollObserver extends StatelessWidget {
+class _VlHeaderFallbackVerticalDragRecognizer
+    extends VerticalDragGestureRecognizer {
+  _VlHeaderFallbackVerticalDragRecognizer({
+    required this.ignoreRegistry,
+    super.supportedDevices,
+  });
+
+  VlGestureIgnoreRegistry ignoreRegistry;
+
+  @override
+  bool isPointerAllowed(PointerEvent event) {
+    if (ignoreRegistry.isIgnored(event.pointer)) return false;
+    return super.isPointerAllowed(event);
+  }
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind pointerDeviceKind,
+    double? deviceTouchSlop,
+  ) {
+    // Wait past kPanSlop so any descendant GestureDetector(onPanUpdate/
+    // onVerticalDragUpdate/onHorizontalDragUpdate) or Scrollable always wins
+    // the gesture arena before this short-page fallback ever accepts.
+    return globalDistanceMoved.abs() >
+        computePanSlop(pointerDeviceKind, gestureSettings) + 2.0;
+  }
+}
+
+/// Observes scroll notifications, mouse-wheel overscroll, and arena-safe
+/// vertical fallback pulls on short non-scrollable pages while suppressing
+/// header expand/collapse during any non-scroll drag interaction (4-quadrant
+/// canvas drawing, sliders, charts, switches, custom pan/drag widgets).
+class VlExpandableHeaderScrollObserver extends StatefulWidget {
   const VlExpandableHeaderScrollObserver({
     super.key,
     required this.controller,
@@ -600,34 +697,77 @@ class VlExpandableHeaderScrollObserver extends StatelessWidget {
   final Widget child;
 
   @override
+  State<VlExpandableHeaderScrollObserver> createState() =>
+      _VlExpandableHeaderScrollObserverState();
+}
+
+class _VlExpandableHeaderScrollObserverState
+    extends State<VlExpandableHeaderScrollObserver> {
+  final VlGestureIgnoreRegistry _headerIgnoreRegistry =
+      VlGestureIgnoreRegistry();
+
+  @override
+  void dispose() {
+    _headerIgnoreRegistry.clear();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final parentBehavior = ScrollConfiguration.of(context);
     return VlExpandableHeaderScope(
-      controller: controller,
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerSignal: (event) {
-          if (event is PointerScrollEvent) {
-            GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-              controller.handlePointerScroll(event);
-            });
-          }
-        },
-        onPointerDown: controller.handlePointerDown,
-        onPointerMove: controller.handlePointerMove,
-        onPointerUp: controller.handlePointerUpOrCancel,
-        onPointerCancel: controller.handlePointerUpOrCancel,
-        child: NotificationListener<ScrollNotification>(
-          onNotification: (n) {
-            controller.handleScrollNotification(n);
-            return false;
+      controller: widget.controller,
+      child: VlHeaderDragIgnoreScope(
+        registry: _headerIgnoreRegistry,
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerSignal: (event) {
+            if (event is PointerScrollEvent) {
+              GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+                widget.controller.handlePointerScroll(event);
+              });
+            }
           },
-          child: ScrollConfiguration(
-            behavior: _VlExpandableHeaderScrollBehavior(
-              delegate: parentBehavior,
-              controller: controller,
+          child: RawGestureDetector(
+            behavior: HitTestBehavior.translucent,
+            gestures: {
+              _VlHeaderFallbackVerticalDragRecognizer:
+                  GestureRecognizerFactoryWithHandlers<
+                    _VlHeaderFallbackVerticalDragRecognizer
+                  >(
+                    () => _VlHeaderFallbackVerticalDragRecognizer(
+                      ignoreRegistry: _headerIgnoreRegistry,
+                      supportedDevices: parentBehavior.dragDevices,
+                    ),
+                    (instance) {
+                      instance.ignoreRegistry = _headerIgnoreRegistry;
+                      instance.onStart = (_) {
+                        widget.controller.handleFallbackDragStart();
+                      };
+                      instance.onUpdate = (d) {
+                        widget.controller.handleFallbackDragUpdate(d.delta.dy);
+                      };
+                      instance.onEnd = (_) {
+                        widget.controller.handleFallbackDragEnd();
+                      };
+                      instance.onCancel =
+                          widget.controller.handleFallbackDragCancel;
+                    },
+                  ),
+            },
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                widget.controller.handleScrollNotification(n);
+                return false;
+              },
+              child: ScrollConfiguration(
+                behavior: _VlExpandableHeaderScrollBehavior(
+                  delegate: parentBehavior,
+                  controller: widget.controller,
+                ),
+                child: widget.child,
+              ),
             ),
-            child: child,
           ),
         ),
       ),

@@ -670,21 +670,36 @@ class _VlBottomDockState extends State<VlBottomDock>
                           : _lift.value.clamp(0.0, 1.15);
                       final lift = rawLift.clamp(0.0, 1.0);
                       final accentBarHeight = 3.0 + 2.0 * rawLift;
-                      final left = _pos.value * cellW;
+                      final centerX = (_pos.value + 0.5) * cellW;
+                      final sliderHalfW =
+                          (cellW * (1.0 + 0.14 * rawLift)) / 2.0;
+                      final sliderLeft = (centerX - sliderHalfW).clamp(0.0, w);
+                      final sliderRight = (centerX + sliderHalfW).clamp(0.0, w);
+                      final sliderWidth = math.max(
+                        1.0,
+                        sliderRight - sliderLeft,
+                      );
+                      final activeSliderColor =
+                          Color.lerp(
+                            flushActiveBg,
+                            t.primary.soft,
+                            lift * (t.isDark ? 0.35 : 0.45),
+                          ) ??
+                          flushActiveBg;
                       final barColor = vlPressBrighten(
                         t.primary.base,
                         tokens: t,
                         amount: lift,
                       );
                       return Positioned(
-                        left: left,
+                        left: sliderLeft,
                         top: 0,
-                        bottom: 0,
-                        width: cellW,
+                        bottom: bottomInset,
+                        width: sliderWidth,
                         child: IgnorePointer(
                           child: ColoredBox(
                             key: const ValueKey('vl-bottom-dock-flush-active'),
-                            color: flushActiveBg,
+                            color: activeSliderColor,
                             child: Align(
                               alignment: Alignment.topCenter,
                               child: Container(
@@ -706,9 +721,10 @@ class _VlBottomDockState extends State<VlBottomDock>
                       animation: _pillMotion,
                       builder: (context, _) {
                         final reduced = VlMotion.reducedOf(context);
-                        final lift = reduced
+                        final rawLift = reduced
                             ? 0.0
-                            : _lift.value.clamp(0.0, 1.0);
+                            : _lift.value.clamp(0.0, 1.15);
+                        final lift = rawLift.clamp(0.0, 1.0);
                         return Row(
                           children: [
                             for (var i = 0; i < widget.items.length; i++)
@@ -749,10 +765,16 @@ class _VlBottomDockState extends State<VlBottomDock>
                                     final badgeAlpha = reduced
                                         ? colorT
                                         : (emergeT / 0.55).clamp(0.0, 1.0);
+                                    // Z-axis pop strictly above 1.0:
+                                    // - Quick tap / switch: 1.0 -> ~1.20 -> 1.0
+                                    // - Long press / drag hold: holds at ~1.20,
+                                    //   then springs smoothly back to 1.0 on release.
+                                    final travelPop =
+                                        math.sin(math.pi * emergeT) * 0.18;
+                                    final liftPop = 0.20 * rawLift * emergeT;
                                     final badgeScale = reduced
                                         ? 1.0
-                                        : (0.56 + 0.44 * emergeT) *
-                                              (1.0 + 0.08 * lift * emergeT);
+                                        : 1.0 + math.max(liftPop, travelPop);
                                     return Container(
                                       decoration: focused
                                           ? BoxDecoration(
@@ -762,7 +784,7 @@ class _VlBottomDockState extends State<VlBottomDock>
                                               ),
                                             )
                                           : null,
-                                      padding: const EdgeInsets.only(top: 3.0),
+                                      padding: const EdgeInsets.only(top: 4.0),
                                       child: Column(
                                         mainAxisAlignment:
                                             MainAxisAlignment.center,
@@ -843,7 +865,7 @@ class _VlBottomDockState extends State<VlBottomDock>
                                               ],
                                             ),
                                           ),
-                                          const SizedBox(height: 3),
+                                          const SizedBox(height: 6),
                                           Text(
                                             widget.items[i].label,
                                             maxLines: 1,

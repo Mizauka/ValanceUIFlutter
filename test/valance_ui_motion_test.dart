@@ -1577,10 +1577,13 @@ void main() {
   );
 
   testWidgets(
-    'Flush VlBottomDock animates focus badge rising with 0->circle radius, thickens top accent bar on drag, and brightens 2-in-1 nav surfaces',
+    'Flush VlBottomDock widens active slider, pops focus badge 1.0->1.2->1.0 with 0->circle radius, respects bottom safe area, and brightens 2-in-1 surfaces',
     (tester) async {
-      await tester.binding.setSurfaceSize(const Size(390, 844));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.padding = const FakeViewPadding(bottom: 24);
+      tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+      addTearDown(tester.view.reset);
 
       // Verify embedded 2-in-1 nav colors are strictly brighter than sheet bgActivity
       // in both light & dark modes (for both floating and flush styles).
@@ -1634,44 +1637,71 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      final dockRect = tester.getRect(find.byType(VlBottomDock));
+      final cellW = dockRect.width / 3.0;
+      final activeSliderFinder = find.byKey(
+        const ValueKey('vl-bottom-dock-flush-active'),
+      );
       final accentBarFinder = find.byKey(
         const ValueKey('vl-bottom-dock-flush-accent-bar'),
       );
+      expect(dockRect.bottom, closeTo(844.0, 0.5));
+      // Active slider must NOT extend into the 24px bottom home-indicator safe area.
+      final restSliderRect = tester.getRect(activeSliderFinder);
+      expect(restSliderRect.bottom, closeTo(844.0 - 24.0, 0.5));
+      expect(restSliderRect.width, closeTo(cellW, 0.5));
       expect(tester.getSize(accentBarFinder).height, closeTo(3.0, 0.05));
 
-      // Active tab 0 focus badge rests as a full circle.
+      // Active tab 0 focus badge rests as a 1.0x full circle with comfortable
+      // clearance above its label to accommodate 1.2x pop scaling.
       final badge0Finder = find.byKey(
         const ValueKey('vl-bottom-dock-flush-focus-badge-0'),
       );
       expect(badge0Finder, findsOneWidget);
       final badge0RestBox = tester.widget<DecoratedBox>(badge0Finder);
-      final badge0RestSize = tester.getSize(badge0Finder);
+      final badge0RestRect = tester.getRect(badge0Finder);
+      final label0Rect = tester.getRect(find.text('阅读'));
+      expect(label0Rect.top - badge0RestRect.bottom, greaterThanOrEqualTo(5.5));
       final badge0RestRadius =
           ((badge0RestBox.decoration as BoxDecoration).borderRadius!
                   as BorderRadius)
               .topLeft
               .x;
-      expect(badge0RestRadius, closeTo(badge0RestSize.width / 2.0, 0.1));
+      expect(badge0RestRadius, closeTo(badge0RestRect.width / 2.0, 0.1));
 
-      // Drag from tab 0 halfway toward tab 1: top accent bar thickens while
-      // dragging, and tab 1's focus badge emerges from below with intermediate
-      // corner radius strictly between 0 and a full circle.
-      final dockRect = tester.getRect(find.byType(VlBottomDock));
-      final cellW = dockRect.width / 3.0;
+      // Press and hold on tab 0: active slider widens, top accent bar thickens,
+      // and focus badge pops along Z from 1.0 -> ~1.2 (never shrinking below 1.0).
+      final tabCenterY = restSliderRect.center.dy;
       final gesture = await tester.startGesture(
-        Offset(dockRect.left + cellW * 0.5, dockRect.center.dy),
+        Offset(dockRect.left + cellW * 0.5, tabCenterY),
       );
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 140));
-      await gesture.moveTo(
-        Offset(dockRect.left + cellW * 1.0, dockRect.center.dy),
-      );
+      await tester.pump(const Duration(milliseconds: 160));
+
+      final holdSlider0Rect = tester.getRect(activeSliderFinder);
+      expect(holdSlider0Rect.width, greaterThan(cellW + 5.0));
+      expect(holdSlider0Rect.bottom, closeTo(844.0 - 24.0, 0.5));
+      final badge0HoldScale = tester
+          .widget<Transform>(
+            find
+                .ancestor(of: badge0Finder, matching: find.byType(Transform))
+                .first,
+          )
+          .transform
+          .storage[0];
+      expect(badge0HoldScale, greaterThan(1.12));
+
+      // Drag halfway toward middle tab 1: top accent bar stays thickened,
+      // slider widens symmetrically wider than cellW, and tab 1's focus badge
+      // emerges centered in place at scale >= 1.0 while radius morphs 0->circle.
+      await gesture.moveTo(Offset(dockRect.left + cellW * 1.0, tabCenterY));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 140));
 
       final dragAccentHeight = tester.getSize(accentBarFinder).height;
       expect(dragAccentHeight, greaterThan(4.2));
       expect(dragAccentHeight, lessThanOrEqualTo(5.5));
+      expect(tester.getSize(activeSliderFinder).width, greaterThan(cellW + 10.0));
 
       final badge1Finder = find.byKey(
         const ValueKey('vl-bottom-dock-flush-focus-badge-1'),
@@ -1692,21 +1722,23 @@ void main() {
                   as BorderRadius)
               .topLeft
               .x;
-      expect(badge1MidScale, lessThan(0.95));
+      expect(badge1MidScale, greaterThanOrEqualTo(1.0));
+      expect(badge1MidScale, greaterThan(1.08));
       expect(badge1MidRadius, greaterThan(0.0));
-      expect(badge1MidRadius, lessThan(badge0RestSize.width / 2.0 - 1.0));
+      expect(badge1MidRadius, lessThan(badge0RestRect.width / 2.0 - 1.0));
 
-      // Complete drag onto tab 1 and settle: badge emerges along Z in place
-      // (zero Y translation) into its final 1.0x circle and top accent bar
-      // returns to 3.0px.
-      await gesture.moveTo(
-        Offset(dockRect.left + cellW * 1.5, dockRect.center.dy),
-      );
+      // Complete drag onto tab 1 and release: slider returns to cellW above the
+      // safe area, top accent bar returns to 3.0px, and focus badge settles
+      // back from ~1.2 to 1.0x full circle at the exact same XY center.
+      await gesture.moveTo(Offset(dockRect.left + cellW * 1.5, tabCenterY));
       await tester.pump(const Duration(milliseconds: 80));
       await gesture.up();
       await tester.pumpAndSettle();
 
       expect(activeId, 'archive');
+      final settledSliderRect = tester.getRect(activeSliderFinder);
+      expect(settledSliderRect.width, closeTo(cellW, 0.5));
+      expect(settledSliderRect.bottom, closeTo(844.0 - 24.0, 0.5));
       expect(tester.getSize(accentBarFinder).height, closeTo(3.0, 0.05));
       final badge1SettledBox = tester.widget<DecoratedBox>(badge1Finder);
       final badge1SettledCenter = tester.getCenter(badge1Finder);
@@ -1726,7 +1758,122 @@ void main() {
       expect(badge1MidCenter.dx, closeTo(badge1SettledCenter.dx, 0.5));
       expect(badge1MidCenter.dy, closeTo(badge1SettledCenter.dy, 0.5));
       expect(badge1SettledScale, closeTo(1.0, 0.01));
-      expect(badge1SettledRadius, closeTo(badge0RestSize.width / 2.0, 0.1));
+      expect(badge1SettledRadius, closeTo(badge0RestRect.width / 2.0, 0.1));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'VlPushPage suppresses collapsible top-bar expand/collapse during VlQuadrantCanvas sketching and general non-scroll drags',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final strokes = <VlQuadrantStroke>[];
+      var panUpdates = 0;
+
+      await tester.pumpWidget(
+        _host(
+          Stack(
+            fit: StackFit.expand,
+            children: [
+              VlPushPage(
+                open: true,
+                title: '感受详情',
+                onClose: () {},
+                child: VlScrollArea(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: 260,
+                        child: VlQuadrantCanvas(
+                          key: const ValueKey('test-pushpage-quadrant'),
+                          onStrokeAdded: strokes.add,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      GestureDetector(
+                        key: const ValueKey('test-generic-pan-box'),
+                        behavior: HitTestBehavior.opaque,
+                        onPanUpdate: (_) => panUpdates++,
+                        child: const SizedBox(height: 120),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final barFinder = find.byType(VlCollapsibleMobileBar);
+      final canvasFinder = find.byKey(const ValueKey('test-pushpage-quadrant'));
+      final collapsedBarHeight = tester.getSize(barFinder).height;
+      final canvasTopBefore = tester.getRect(canvasFinder).top;
+
+      // 1. Sketch a full vertical+horizontal circle with BOTH touch and mouse
+      //    on VlQuadrantCanvas: header must stay locked collapsed with 0px Y drift.
+      for (final kind in const [
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+      ]) {
+        final rect = tester.getRect(canvasFinder);
+        final g = await tester.startGesture(
+          Offset(rect.center.dx, rect.top + 40),
+          kind: kind,
+        );
+        await g.moveBy(const Offset(0, 110));
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(
+          tester.getSize(barFinder).height,
+          closeTo(collapsedBarHeight, 0.5),
+        );
+        expect(tester.getRect(canvasFinder).top, closeTo(canvasTopBefore, 0.5));
+
+        await g.moveBy(const Offset(80, 0));
+        await tester.pump(const Duration(milliseconds: 40));
+        await g.moveBy(const Offset(0, -110));
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(
+          tester.getSize(barFinder).height,
+          closeTo(collapsedBarHeight, 0.5),
+        );
+        expect(tester.getRect(canvasFinder).top, closeTo(canvasTopBefore, 0.5));
+
+        await g.up();
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(barFinder).height,
+          closeTo(collapsedBarHeight, 0.5),
+        );
+        expect(tester.getRect(canvasFinder).top, closeTo(canvasTopBefore, 0.5));
+      }
+      expect(strokes.length, 2);
+
+      // 2. Drag straight down on a generic non-scroll GestureDetector (no
+      //    VlGestureIgnoreZone) on a short page: Gesture Arena suppresses header expansion.
+      final panRect = tester.getRect(
+        find.byKey(const ValueKey('test-generic-pan-box')),
+      );
+      final panGesture = await tester.startGesture(
+        Offset(panRect.center.dx, panRect.top + 12),
+        kind: PointerDeviceKind.touch,
+      );
+      for (var step = 0; step < 10; step++) {
+        await panGesture.moveBy(const Offset(0, 10));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await panGesture.up();
+      await tester.pumpAndSettle();
+      expect(panUpdates, greaterThan(0));
+      expect(
+        tester.getSize(barFinder).height,
+        closeTo(collapsedBarHeight, 0.5),
+      );
       expect(tester.takeException(), isNull);
     },
   );

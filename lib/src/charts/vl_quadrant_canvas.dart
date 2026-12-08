@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../layout/vl_push_drawer.dart' show VlGestureIgnoreZone;
 import '../theme/valance_theme.dart';
 import 'vl_quadrant_math.dart';
 
@@ -257,31 +258,33 @@ class _VlQuadrantCanvasState extends State<VlQuadrantCanvas> {
 
     if (!widget.interactive) return decorated;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.precise,
-      child: RawGestureDetector(
-        behavior: HitTestBehavior.opaque,
-        gestures: {
-          _EagerQuadrantGestureRecognizer:
-              GestureRecognizerFactoryWithHandlers<
-                _EagerQuadrantGestureRecognizer
-              >(
-                () => _EagerQuadrantGestureRecognizer(
-                  onDown: _handleDown,
-                  onMove: _handleMove,
-                  onUp: _handleUp,
-                  onCancel: _handleCancel,
+    return VlGestureIgnoreZone(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.precise,
+        child: RawGestureDetector(
+          behavior: HitTestBehavior.opaque,
+          gestures: {
+            _EagerQuadrantGestureRecognizer:
+                GestureRecognizerFactoryWithHandlers<
+                  _EagerQuadrantGestureRecognizer
+                >(
+                  () => _EagerQuadrantGestureRecognizer(
+                    onDown: _handleDown,
+                    onMove: _handleMove,
+                    onUp: _handleUp,
+                    onCancel: _handleCancel,
+                  ),
+                  (instance) {
+                    instance
+                      ..onDown = _handleDown
+                      ..onMove = _handleMove
+                      ..onUp = _handleUp
+                      ..onCancel = _handleCancel;
+                  },
                 ),
-                (instance) {
-                  instance
-                    ..onDown = _handleDown
-                    ..onMove = _handleMove
-                    ..onUp = _handleUp
-                    ..onCancel = _handleCancel;
-                },
-              ),
-        },
-        child: decorated,
+          },
+          child: decorated,
+        ),
       ),
     );
   }

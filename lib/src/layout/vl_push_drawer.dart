@@ -44,18 +44,51 @@ class VlGestureIgnoreScope extends InheritedWidget {
       registry != oldWidget.registry;
 }
 
+/// Scoped per-pointer registry provided by [VlExpandableHeaderScrollObserver]
+/// so descendant interactive drag controls (4-quadrant canvas, sliders,
+/// charts, switches, docks, horizontal scrollers) suppress top-bar
+/// expand/collapse without interfering with outer [VlPushDrawer] scopes.
+class VlHeaderDragIgnoreScope extends InheritedWidget {
+  const VlHeaderDragIgnoreScope({
+    super.key,
+    required this.registry,
+    required super.child,
+  });
+
+  final VlGestureIgnoreRegistry registry;
+
+  static VlGestureIgnoreRegistry? maybeRegistryOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VlHeaderDragIgnoreScope>()
+          ?.registry;
+
+  @override
+  bool updateShouldNotify(VlHeaderDragIgnoreScope oldWidget) =>
+      registry != oldWidget.registry;
+}
+
 class VlGestureIgnoreZone extends StatelessWidget {
   const VlGestureIgnoreZone({super.key, required this.child});
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final registry = VlGestureIgnoreScope.maybeRegistryOf(context);
+    final drawerRegistry = VlGestureIgnoreScope.maybeRegistryOf(context);
+    final headerRegistry = VlHeaderDragIgnoreScope.maybeRegistryOf(context);
     return Listener(
       behavior: HitTestBehavior.translucent,
-      onPointerDown: (e) => registry?.ignorePointer(e.pointer),
-      onPointerUp: (e) => registry?.releasePointer(e.pointer),
-      onPointerCancel: (e) => registry?.releasePointer(e.pointer),
+      onPointerDown: (e) {
+        drawerRegistry?.ignorePointer(e.pointer);
+        headerRegistry?.ignorePointer(e.pointer);
+      },
+      onPointerUp: (e) {
+        drawerRegistry?.releasePointer(e.pointer);
+        headerRegistry?.releasePointer(e.pointer);
+      },
+      onPointerCancel: (e) {
+        drawerRegistry?.releasePointer(e.pointer);
+        headerRegistry?.releasePointer(e.pointer);
+      },
       child: child,
     );
   }
