@@ -1327,8 +1327,9 @@ void main() {
         BorderRadius.circular(sidebarBtn.size / 2),
       );
 
-      // 2. Expanded VlDockSheet retains top device corners (42.0) and matches
-      //    t.bgBase seamlessly (no distinct bgSurface header tint).
+      // 2. Expanded VlDockSheet uses concentric header top corners
+      //    (`16 + 40 / 2 = 36.0`), independent of device bottom corners (42.0),
+      //    and matches t.bgBase seamlessly (no distinct bgSurface header tint).
       final sheetClip = tester.widget<ClipRRect>(
         find
             .descendant(
@@ -1340,7 +1341,7 @@ void main() {
       expect(
         sheetClip.borderRadius,
         const BorderRadius.vertical(
-          top: Radius.circular(42.0),
+          top: Radius.circular(36.0),
           bottom: Radius.circular(42.0),
         ),
       );

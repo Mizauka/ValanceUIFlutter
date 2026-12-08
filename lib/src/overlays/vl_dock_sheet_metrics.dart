@@ -59,6 +59,8 @@ class VlDockSheetMetrics {
   static const double dockedHeaderHeight = 50.0;
   static const double expandedHeaderHeight = 56.0;
   static const double defaultDockedButtonSize = 28.0;
+  static const double defaultExpandedButtonSize = 40.0;
+  static const double flushButtonSize = 32.0;
   static const double navFramePad = 6.0;
   static const double navFallbackPad = 12.0;
   static const double outerBorderWidth = 1.0;
@@ -80,7 +82,7 @@ class VlDockSheetMetrics {
     VlDockStyle style = VlDockStyle.floating,
   }) {
     if (style == VlDockStyle.flush) {
-      const buttonSize = 32.0;
+      const buttonSize = flushButtonSize;
       const pad = 16.0;
       const padTop = 14.0;
       const padBottom = 10.0;
@@ -113,24 +115,26 @@ class VlDockSheetMetrics {
 
   /// Computes expanded header geometry so that the left & right circular header
   /// buttons align cleanly with the standard `16.0px` sheet body content margin
-  /// across all device corner radii while sizing buttons proportionally.
+  /// and, in floating mode, define the exact concentric top corner radius
+  /// (`topRadius == pad + buttonSize / 2`) independently of device corner radius.
   static ({
     double buttonSize,
     double pad,
     double padBottom,
+    double concentricTopRadius,
     double headerHeight,
   })
-  _computeExpandedHeaderGeometry(double expandedTopRadius) {
-    final rTop = expandedTopRadius.clamp(0.0, 200.0).toDouble();
-    final double buttonSize = rTop >= 24.0
-        ? rTop.clamp(32.0, 40.0).toDouble()
-        : 32.0;
+  _computeExpandedHeaderGeometry({VlDockStyle style = VlDockStyle.floating}) {
+    final isFlush = style == VlDockStyle.flush;
+    final buttonSize = isFlush ? flushButtonSize : defaultExpandedButtonSize;
     const double pad = 16.0;
-    const padBottom = 8.0;
+    const double padBottom = 8.0;
+    final concentricTopRadius = isFlush ? 0.0 : pad + buttonSize / 2.0;
     return (
       buttonSize: buttonSize,
       pad: pad,
       padBottom: padBottom,
+      concentricTopRadius: concentricTopRadius,
       headerHeight: pad + buttonSize + padBottom,
     );
   }
@@ -388,15 +392,15 @@ class VlDockSheetMetrics {
       navHeight: navH,
       style: style,
     );
+    final expandedHeader = _computeExpandedHeaderGeometry(style: style);
     final resolvedExpandedBottomR = isFlush
         ? 0.0
         : expandedBottomRadius.clamp(0.0, 200.0).toDouble();
     final resolvedExpandedTopR = isFlush
         ? 0.0
-        : (expandedTopRadius ?? resolvedExpandedBottomR)
+        : (expandedTopRadius ?? expandedHeader.concentricTopRadius)
               .clamp(0.0, 200.0)
               .toDouble();
-    final expandedHeader = _computeExpandedHeaderGeometry(resolvedExpandedTopR);
 
     final dockedH = isFlush
         ? dockedHeader.headerHeight + navH + outerBorderWidth

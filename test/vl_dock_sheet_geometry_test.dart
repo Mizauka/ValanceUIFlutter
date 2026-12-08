@@ -348,9 +348,9 @@ void main() {
     );
 
     test(
-      'expanded sheet preserves device corner radius on top and aligns header padding uniformly at 16px with body content',
+      'expanded floating sheet top corners are concentric with header buttons (independent of device corner radius) and aligned at 16px with body content',
       () {
-        for (final devR in const [28.0, 32.0, 36.0, 40.0, 44.0, 55.0]) {
+        for (final devR in const [0.0, 28.0, 32.0, 36.0, 40.0, 44.0, 55.0]) {
           final metrics = VlDockSheetMetrics.compute(
             platform: TargetPlatform.android,
             hostWidth: 390,
@@ -366,11 +366,30 @@ void main() {
             expandedBottomRadius: devR,
           );
           final expanded = metrics.frameForHeight(metrics.fullHeight);
-          expect(expanded.topRadius, closeTo(devR, 0.01));
-          expect(expanded.bottomRadius, closeTo(devR, 0.01));
           // Uniform 16px left/right/top padding aligns header icons flush with 16px sheet body content
           expect(expanded.headerPadX, closeTo(16.0, 0.01));
           expect(expanded.headerPadTop, closeTo(16.0, 0.01));
+          expect(
+            expanded.headerButtonSize,
+            closeTo(VlDockSheetMetrics.defaultExpandedButtonSize, 0.01),
+          );
+          // Expanded top corner radius is strictly concentric with left/right
+          // circular header buttons (`pad + buttonSize / 2 == 36.0`), NOT `devR`.
+          expect(
+            expanded.topRadius,
+            closeTo(
+              expanded.headerPadX + expanded.headerButtonSize / 2.0,
+              0.01,
+            ),
+          );
+          expect(
+            expanded.topRadius,
+            closeTo(
+              expanded.headerPadTop + expanded.headerButtonSize / 2.0,
+              0.01,
+            ),
+          );
+          expect(expanded.bottomRadius, closeTo(devR, 0.01));
           // Tightened bottom header padding keeps expanded body close to header
           expect(expanded.headerPadBottom, closeTo(8.0, 0.01));
 
