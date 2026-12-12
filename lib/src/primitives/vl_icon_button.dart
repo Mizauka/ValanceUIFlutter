@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -26,6 +28,7 @@ class VlIconButton extends StatefulWidget {
     this.disabled = false,
     this.tooltip,
     this.iconTurns = 0.0,
+    this.hitPadding = EdgeInsets.zero,
     this.onPressed,
     this.onPressedWithOrigin,
     this.child,
@@ -41,6 +44,10 @@ class VlIconButton extends StatefulWidget {
   final bool disabled;
   final String? tooltip;
   final double iconTurns;
+  /// Optional transparent outer hit-target padding that expands hover, click,
+  /// and elastic-press collision bounds (e.g. flush to a window edge) without
+  /// changing the visual button box size or swell center.
+  final EdgeInsetsGeometry hitPadding;
   final VoidCallback? onPressed;
   final void Function(Offset globalPosition)? onPressedWithOrigin;
   final Widget? child;
@@ -124,7 +131,18 @@ class _VlIconButtonState extends State<VlIconButton> {
 
     final pressed = !_isDisabled && (_pressing || _elasticPressing);
     final radius = isCircle ? s / 2.0 : 0.0;
-    Widget content = AnimatedContainer(
+    final resolvedHitPad = widget.hitPadding.resolve(Directionality.of(context));
+    final hasHitPadding = resolvedHitPad != EdgeInsets.zero;
+    final totalW = s + resolvedHitPad.horizontal;
+    final totalH = s + resolvedHitPad.vertical;
+    final Alignment transformAlignment = hasHitPadding
+        ? Alignment(
+            ((resolvedHitPad.left + s / 2.0) / totalW) * 2.0 - 1.0,
+            ((resolvedHitPad.top + s / 2.0) / totalH) * 2.0 - 1.0,
+          )
+        : Alignment.center;
+
+    Widget visual = AnimatedContainer(
       duration: pressed ? VlMotion.fast : VlMotion.morph,
       curve: VlMotion.standard,
       clipBehavior: Clip.antiAlias,
@@ -142,52 +160,60 @@ class _VlIconButtonState extends State<VlIconButton> {
               )
             : null,
       ),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: _isDisabled
-            ? null
-            : (d) {
-                _lastTapGlobalPosition = d.globalPosition;
-                setState(() => _pressing = true);
-              },
-        onTapCancel: () => setState(() => _pressing = false),
-        onTap: _isDisabled
-            ? null
-            : () {
-                if (mounted && _pressing) setState(() => _pressing = false);
-                final pos = _lastTapGlobalPosition;
-                if (pos != null) widget.onPressedWithOrigin?.call(pos);
-                widget.onPressed?.call();
-              },
-        child: Center(
-          child: TweenAnimationBuilder<Color?>(
-            tween: ColorTween(end: colors.fg),
-            duration: VlMotion.morph,
-            curve: VlMotion.standard,
-            builder: (context, animatedFg, _) {
-              final fg = animatedFg ?? colors.fg;
-              final inner = widget.child != null
-                  ? IconTheme.merge(
-                      data: IconThemeData(color: fg, size: _iconSize()),
-                      child: widget.child!,
-                    )
-                  : (widget.icon != null
-                      ? VlIcon(widget.icon!, size: _iconSize(), color: fg)
-                      : const SizedBox.shrink());
-              return AnimatedRotation(
-                turns: widget.iconTurns,
-                duration: VlMotion.medium,
-                curve: VlMotion.decel,
-                child: inner,
-              );
-            },
-          ),
+      child: Center(
+        child: TweenAnimationBuilder<Color?>(
+          tween: ColorTween(end: colors.fg),
+          duration: VlMotion.morph,
+          curve: VlMotion.standard,
+          builder: (context, animatedFg, _) {
+            final fg = animatedFg ?? colors.fg;
+            final inner = widget.child != null
+                ? IconTheme.merge(
+                    data: IconThemeData(color: fg, size: _iconSize()),
+                    child: widget.child!,
+                  )
+                : (widget.icon != null
+                    ? VlIcon(widget.icon!, size: _iconSize(), color: fg)
+                    : const SizedBox.shrink());
+            return AnimatedRotation(
+              turns: widget.iconTurns,
+              duration: VlMotion.medium,
+              curve: VlMotion.decel,
+              child: inner,
+            );
+          },
         ),
       ),
     );
 
+    Widget content = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: _isDisabled
+          ? null
+          : (d) {
+              _lastTapGlobalPosition = d.globalPosition;
+              setState(() => _pressing = true);
+            },
+      onTapCancel: () => setState(() => _pressing = false),
+      onTap: _isDisabled
+          ? null
+          : () {
+              if (mounted && _pressing) setState(() => _pressing = false);
+              final pos = _lastTapGlobalPosition;
+              if (pos != null) widget.onPressedWithOrigin?.call(pos);
+              widget.onPressed?.call();
+            },
+      child: hasHitPadding
+          ? Padding(padding: resolvedHitPad, child: visual)
+          : visual,
+    );
+
     content = VlElasticPress(
       enabled: !_isDisabled,
+      maxSwell: hasHitPadding
+          ? (7.5 / math.max(38.0, s)).clamp(0.03, 0.18)
+          : null,
+      transformAlignment: transformAlignment,
       onPressedChanged: (active) {
         if (mounted && _elasticPressing != active) {
           setState(() => _elasticPressing = active);

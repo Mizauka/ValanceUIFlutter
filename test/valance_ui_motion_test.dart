@@ -969,6 +969,104 @@ void main() {
   );
 
   testWidgets(
+    'VlWindowControls flush edge hit targets reach top/bottom/right edges without altering visual boxes',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(600, 300));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final ctrl = VlThemeController(defaultTheme: VlThemePreference.light);
+      final tokens = ctrl.tokens;
+      var minTaps = 0;
+      var maxTaps = 0;
+      var closeTaps = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: ctrl.materialTheme,
+          home: VlScaleScope(
+            scale: VlScaleMetrics.fromWidth(1000),
+            child: Scaffold(
+              body: Align(
+                alignment: Alignment.topCenter,
+                child: VlTitleBar(
+                  mode: VlTitleBarMode.desktop,
+                  rightPadding: 0,
+                  right: VlWindowControls(
+                    fillHeight: true,
+                    edgeInsetLeft: 3,
+                    edgeInsetRight: 7,
+                    onMinimize: () => minTaps++,
+                    onToggleMaximize: () => maxTaps++,
+                    onClose: () => closeTaps++,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final boxes = find.descendant(
+        of: find.byType(VlWindowControls),
+        matching: find.byType(AnimatedContainer),
+      );
+      expect(boxes, findsNWidgets(3));
+
+      // Visual boxes remain 28x28, 7px from top/bottom/right, 6px apart.
+      final minVisual = tester.getRect(boxes.at(0));
+      final maxVisual = tester.getRect(boxes.at(1));
+      final closeVisual = tester.getRect(boxes.at(2));
+      expect(minVisual.size, const Size(28, 28));
+      expect(maxVisual.size, const Size(28, 28));
+      expect(closeVisual.size, const Size(28, 28));
+      expect(closeVisual.top, closeTo(7.0, 0.01));
+      expect(closeVisual.bottom, closeTo(35.0, 0.01));
+      expect(600.0 - closeVisual.right, closeTo(7.0, 0.01));
+      expect(closeVisual.left - maxVisual.right, closeTo(6.0, 0.01));
+      expect(maxVisual.left - minVisual.right, closeTo(6.0, 0.01));
+
+      // Hovering extreme top-right corner (599.5, 0.5) triggers Close hover morph.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(10, 100));
+      addTearDown(mouse.removePointer);
+
+      await mouse.moveTo(const Offset(599.5, 0.5));
+      await tester.pumpAndSettle();
+      final closeDec =
+          tester.widget<AnimatedContainer>(boxes.at(2)).decoration!
+              as BoxDecoration;
+      expect(closeDec.color, tokens.danger.base);
+      expect(closeDec.borderRadius, BorderRadius.circular(14.0));
+
+      // Tapping extreme top-right corner fires Close; top-edge above Max/Min fires Max/Min.
+      await tester.tapAt(const Offset(599.5, 0.5));
+      await tester.pumpAndSettle();
+      expect(closeTaps, 1);
+
+      await tester.tapAt(Offset(maxVisual.center.dx, 0.5));
+      await tester.pumpAndSettle();
+      expect(maxTaps, 1);
+
+      await tester.tapAt(Offset(minVisual.center.dx, 41.5));
+      await tester.pumpAndSettle();
+      expect(minTaps, 1);
+
+      // Inter-button gap midpoint belongs to adjacent buttons (zero dead gap).
+      await tester.tapAt(Offset(maxVisual.right + 1.0, 21.0));
+      await tester.pumpAndSettle();
+      expect(maxTaps, 2);
+
+      await tester.tapAt(Offset(closeVisual.left - 1.0, 21.0));
+      await tester.pumpAndSettle();
+      expect(closeTaps, 2);
+
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'VlDockSheet floating state and fixed expanded state both keep safeBottom lift and list clearance',
     (tester) async {
       tester.view.devicePixelRatio = 1.0;

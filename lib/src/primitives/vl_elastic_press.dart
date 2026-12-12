@@ -40,6 +40,7 @@ class VlElasticPress extends StatefulWidget {
     this.maxSwell,
     this.maxPull = 12.0,
     this.applyTransform = true,
+    this.transformAlignment = Alignment.center,
     this.elevateWhileActive = true,
     this.captureDrag = true,
     this.onPressedChanged,
@@ -59,6 +60,10 @@ class VlElasticPress extends StatefulWidget {
 
   /// Whether this widget applies the scale/translation [Transform] directly.
   final bool applyTransform;
+
+  /// Origin for the elastic swell scale transform. Useful when the interactive
+  /// hit box carries asymmetric padding around a visual surface.
+  final AlignmentGeometry transformAlignment;
 
   /// Whether to dynamically elevate painting to the topmost [OverlayPortal]
   /// layer while pressed, dragged, or rebounding so neighboring widgets never
@@ -425,7 +430,7 @@ class _VlElasticPressState extends State<VlElasticPress>
                   child: AnimatedBuilder(
                     animation: _motion,
                     builder: (context, mirror) => Transform(
-                      alignment: Alignment.center,
+                      alignment: widget.transformAlignment,
                       transform: _currentMatrix(),
                       child: mirror,
                     ),
@@ -497,7 +502,7 @@ class _VlElasticPressState extends State<VlElasticPress>
                 // rest) so animating in/out of swell never reparents or
                 // unmounts stateful children such as EditableText/TextField.
                 return Transform(
-                  alignment: Alignment.center,
+                  alignment: widget.transformAlignment,
                   transform: transform,
                   child: child,
                 );
