@@ -680,8 +680,8 @@ void main() {
         expect(navRect.right, closeTo(390.0, 0.5));
         expect(navRect.bottom, closeTo(844.0, 0.5));
         // Detached circular FAB floats 16dp above flush nav and 16dp from right edge
-        expect(triggerRect.width, closeTo(56.0, 0.5));
-        expect(triggerRect.height, closeTo(56.0, 0.5));
+        expect(triggerRect.width, closeTo(VlDockSheetMetrics.flushFabSize, 0.5));
+        expect(triggerRect.height, closeTo(VlDockSheetMetrics.flushFabSize, 0.5));
         expect(triggerRect.right, closeTo(390.0 - 16.0, 0.5));
         expect(navRect.top - triggerRect.bottom, closeTo(16.0, 0.5));
 
@@ -1322,6 +1322,7 @@ void main() {
                             closeSourceRadius: activeLaunch?.restRadius,
                             sourceColor: activeLaunch?.surfaceColor,
                             sourceBorderColor: activeLaunch?.borderColor,
+                            sourceElevation: activeLaunch?.elevation ?? 0.0,
                             sourceIcon: activeLaunch?.icon,
                             sourceIconColor: activeLaunch?.iconColor,
                             sourceIconSize: activeLaunch?.iconSize ?? 22.0,
@@ -1386,13 +1387,10 @@ void main() {
             await tester.pumpAndSettle();
             expect(pageVisibility.value, closeTo(0.0, 1e-4));
           }
-          final morphCardOpacity = tester.widget<Opacity>(
-            find.descendant(
-              of: find.byKey(const ValueKey('vl-push-page-morph-card')),
-              matching: find.byType(Opacity),
-            ),
+          expect(
+            find.byKey(const ValueKey('vl-push-page-morph-card')),
+            findsNothing,
           );
-          expect(morphCardOpacity.opacity, 0.0);
           final dockedRect = tester.getRect(
             find.byKey(const ValueKey('vl-dock-trigger-btn')),
           );

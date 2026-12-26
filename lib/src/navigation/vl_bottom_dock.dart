@@ -65,10 +65,12 @@ class VlBottomDock extends StatefulWidget {
     VlThemeTokens t, {
     required bool embedded,
   }) {
-    if (!embedded) return t.bgActivity;
-    return t.isDark
-        ? Color.lerp(t.bgElevated, Colors.white, 0.06)!
-        : Color.lerp(t.bgSurface, Colors.white, 0.45)!;
+    if (t.isDark) {
+      return embedded
+          ? Color.lerp(t.bgElevated, Colors.white, 0.06)!
+          : t.bgSurface;
+    }
+    return Color.lerp(t.bgBase, Colors.white, embedded ? 0.85 : 0.72)!;
   }
 
   /// Background color for the active tab tile of a flush [VlBottomDock].
@@ -630,12 +632,16 @@ class _VlBottomDockState extends State<VlBottomDock>
     required double cellW,
     required double bottomInset,
   }) {
-    final iconCircleSize = (scale.dockIconSize + 10.0).clamp(28.0, 32.0);
-    final flushBarBg = VlBottomDock.resolvedFlushTrackColor(
-      t,
-      embedded: widget.embedded,
+    final pillH = (scale.dockIconSize + 8.0).clamp(26.0, 30.0);
+    final basePillW = math.min(
+      math.max(36.0, cellW - 14.0),
+      (pillH * 2.05).clamp(52.0, 62.0),
     );
-    final flushActiveBg = VlBottomDock.resolvedFlushActiveTileColor(
+    const labelGap = 4.0;
+    final labelLineH = scale.dockLabelSize * 1.2;
+    final contentH = pillH + labelGap + labelLineH;
+    final pillTop = math.max(4.0, (h - contentH) / 2.0);
+    final flushBarBg = VlBottomDock.resolvedFlushTrackColor(
       t,
       embedded: widget.embedded,
     );
@@ -657,67 +663,13 @@ class _VlBottomDockState extends State<VlBottomDock>
                 top: BorderSide(color: t.dividerHairline, width: 1.0),
               ),
             ),
-            child: ClipRect(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  AnimatedBuilder(
-                    animation: _pillMotion,
-                    builder: (context, _) {
-                      final reduced = VlMotion.reducedOf(context);
-                      final rawLift = reduced
-                          ? 0.0
-                          : _lift.value.clamp(0.0, 1.15);
-                      final lift = rawLift.clamp(0.0, 1.0);
-                      final accentBarHeight = 3.0 + 2.0 * rawLift;
-                      final centerX = (_pos.value + 0.5) * cellW;
-                      final sliderHalfW =
-                          (cellW * (1.0 + 0.14 * rawLift)) / 2.0;
-                      final sliderLeft = (centerX - sliderHalfW).clamp(0.0, w);
-                      final sliderRight = (centerX + sliderHalfW).clamp(0.0, w);
-                      final sliderWidth = math.max(
-                        1.0,
-                        sliderRight - sliderLeft,
-                      );
-                      final activeSliderColor =
-                          Color.lerp(
-                            flushActiveBg,
-                            t.primary.soft,
-                            lift * (t.isDark ? 0.35 : 0.45),
-                          ) ??
-                          flushActiveBg;
-                      final barColor = vlPressBrighten(
-                        t.primary.base,
-                        tokens: t,
-                        amount: lift,
-                      );
-                      return Positioned(
-                        left: sliderLeft,
-                        top: 0,
-                        bottom: bottomInset,
-                        width: sliderWidth,
-                        child: IgnorePointer(
-                          child: ColoredBox(
-                            key: const ValueKey('vl-bottom-dock-flush-active'),
-                            color: activeSliderColor,
-                            child: Align(
-                              alignment: Alignment.topCenter,
-                              child: Container(
-                                key: const ValueKey(
-                                  'vl-bottom-dock-flush-accent-bar',
-                                ),
-                                height: accentBarHeight,
-                                color: barColor,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  Padding(
-                    padding: EdgeInsets.only(bottom: bottomInset),
-                    child: AnimatedBuilder(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: bottomInset),
+              child: ClipRect(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    AnimatedBuilder(
                       animation: _pillMotion,
                       builder: (context, _) {
                         final reduced = VlMotion.reducedOf(context);
@@ -725,104 +677,102 @@ class _VlBottomDockState extends State<VlBottomDock>
                             ? 0.0
                             : _lift.value.clamp(0.0, 1.15);
                         final lift = rawLift.clamp(0.0, 1.0);
-                        return Row(
-                          children: [
-                            for (var i = 0; i < widget.items.length; i++)
-                              Expanded(
-                                child: VlFocusable(
-                                  onActivate: () =>
-                                      widget.onSelect(widget.items[i].id),
-                                  builder: (context, focused) {
-                                    final overlap =
-                                        (1.0 - (_pos.value - i).abs()).clamp(
-                                          0.0,
-                                          1.0,
-                                        );
-                                    final emergeT = ((overlap - 0.05) / 0.90)
-                                        .clamp(0.0, 1.0);
-                                    final colorT = Curves.easeInOut.transform(
-                                      ((overlap - 0.15) / 0.70).clamp(0.0, 1.0),
-                                    );
-                                    final iconFg =
-                                        Color.lerp(
-                                          t.textSecondary,
-                                          t.primary.ink,
-                                          colorT,
-                                        ) ??
-                                        t.textSecondary;
-                                    final labelFg =
-                                        Color.lerp(
-                                          t.textSecondary,
-                                          t.textPrimary,
-                                          colorT,
-                                        ) ??
-                                        t.textSecondary;
-                                    final badgeRadiusT = Curves.easeInOut
-                                        .transform(emergeT);
-                                    final badgeRadius = reduced
-                                        ? iconCircleSize / 2.0
-                                        : (iconCircleSize / 2.0) * badgeRadiusT;
-                                    final badgeAlpha = reduced
-                                        ? colorT
-                                        : (emergeT / 0.55).clamp(0.0, 1.0);
-                                    // Z-axis pop strictly above 1.0:
-                                    // - Quick tap / switch: 1.0 -> ~1.20 -> 1.0
-                                    // - Long press / drag hold: holds at ~1.20,
-                                    //   then springs smoothly back to 1.0 on release.
-                                    final travelPop =
-                                        math.sin(math.pi * emergeT) * 0.18;
-                                    final liftPop = 0.20 * rawLift * emergeT;
-                                    final badgeScale = reduced
-                                        ? 1.0
-                                        : 1.0 + math.max(liftPop, travelPop);
-                                    return Container(
-                                      decoration: focused
-                                          ? BoxDecoration(
-                                              border: Border.all(
-                                                color: t.primary.base,
-                                                width: 2,
-                                              ),
-                                            )
-                                          : null,
-                                      padding: const EdgeInsets.only(top: 3.0),
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          SizedBox(
-                                            width: iconCircleSize,
-                                            height: iconCircleSize,
+                        final jelly = reduced ? 0.0 : _jelly.value;
+                        final pillW = math.min(
+                          cellW - 4.0,
+                          basePillW *
+                              (1.0 + 0.14 * rawLift) *
+                              (1.0 + jelly * 0.7),
+                        );
+                        final centerX = (_pos.value + 0.5) * cellW;
+                        final pillLeft = (centerX - pillW / 2.0)
+                            .clamp(2.0, math.max(2.0, w - pillW - 2.0))
+                            .toDouble();
+                        final pillColor = vlPressBrighten(
+                          t.primary.base,
+                          tokens: t,
+                          amount: lift,
+                        );
+                        final scaleY = reduced
+                            ? 1.0
+                            : (1.0 + 0.08 * rawLift - jelly * 0.35)
+                                  .clamp(0.90, 1.14)
+                                  .toDouble();
+                        return Positioned(
+                          left: pillLeft,
+                          top: pillTop,
+                          width: pillW,
+                          height: pillH,
+                          child: IgnorePointer(
+                            child: Transform.scale(
+                              scaleX: 1.0,
+                              scaleY: scaleY,
+                              alignment: Alignment.center,
+                              child: DecoratedBox(
+                                key: const ValueKey(
+                                  'vl-bottom-dock-flush-active-pill',
+                                ),
+                                decoration: BoxDecoration(
+                                  color: pillColor,
+                                  borderRadius: BorderRadius.circular(
+                                    pillH / 2.0,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    AnimatedBuilder(
+                      animation: _pos,
+                      builder: (context, _) => Row(
+                        children: [
+                          for (var i = 0; i < widget.items.length; i++)
+                            Expanded(
+                              child: VlFocusable(
+                                onActivate: () =>
+                                    widget.onSelect(widget.items[i].id),
+                                builder: (context, focused) {
+                                  final overlap = (1.0 - (_pos.value - i).abs())
+                                      .clamp(0.0, 1.0);
+                                  final colorT = Curves.easeInOut.transform(
+                                    ((overlap - 0.15) / 0.70).clamp(0.0, 1.0),
+                                  );
+                                  final iconFg =
+                                      Color.lerp(
+                                        t.textSecondary,
+                                        t.primary.ink,
+                                        colorT,
+                                      ) ??
+                                      t.textSecondary;
+                                  final labelFg =
+                                      Color.lerp(
+                                        t.textSecondary,
+                                        t.textPrimary,
+                                        colorT,
+                                      ) ??
+                                      t.textSecondary;
+                                  return Container(
+                                    decoration: focused
+                                        ? BoxDecoration(
+                                            border: Border.all(
+                                              color: t.primary.base,
+                                              width: 2,
+                                            ),
+                                          )
+                                        : null,
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        SizedBox(
+                                          height: pillH,
+                                          child: Center(
                                             child: Stack(
                                               alignment: Alignment.center,
                                               clipBehavior: Clip.none,
                                               children: [
-                                                if (emergeT > 0.01)
-                                                  Transform.scale(
-                                                    scale: badgeScale,
-                                                    child: DecoratedBox(
-                                                      key: ValueKey(
-                                                        'vl-bottom-dock-flush-focus-badge-$i',
-                                                      ),
-                                                      decoration: BoxDecoration(
-                                                        color: vlPressBrighten(
-                                                          t.primary.base,
-                                                          tokens: t,
-                                                          amount:
-                                                              lift * emergeT,
-                                                        ).withValues(
-                                                          alpha: badgeAlpha,
-                                                        ),
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              badgeRadius,
-                                                            ),
-                                                      ),
-                                                      child: SizedBox(
-                                                        width: iconCircleSize,
-                                                        height: iconCircleSize,
-                                                      ),
-                                                    ),
-                                                  ),
                                                 VlIcon(
                                                   widget.items[i].icon,
                                                   size: scale.dockIconSize,
@@ -831,8 +781,8 @@ class _VlBottomDockState extends State<VlBottomDock>
                                                 if (widget.items[i].badge !=
                                                     null)
                                                   Positioned(
-                                                    top: -2,
-                                                    right: -6,
+                                                    top: -4,
+                                                    right: -8,
                                                     child: Container(
                                                       padding:
                                                           const EdgeInsets.symmetric(
@@ -865,52 +815,50 @@ class _VlBottomDockState extends State<VlBottomDock>
                                               ],
                                             ),
                                           ),
-                                          const SizedBox(height: 6),
-                                          Text(
-                                            widget.items[i].label,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            strutStyle: StrutStyle(
-                                              fontSize: scale.dockLabelSize,
-                                              height: 1.2,
-                                              leadingDistribution:
-                                                  TextLeadingDistribution.even,
-                                              forceStrutHeight: true,
-                                            ),
-                                            textHeightBehavior:
-                                                const TextHeightBehavior(
-                                                  applyHeightToFirstAscent:
-                                                      true,
-                                                  applyHeightToLastDescent:
-                                                      true,
-                                                  leadingDistribution:
-                                                      TextLeadingDistribution
-                                                          .even,
-                                                ),
-                                            style: TextStyle(
-                                              color: labelFg,
-                                              fontSize: scale.dockLabelSize,
-                                              fontWeight: colorT > 0.5
-                                                  ? FontWeight.w700
-                                                  : FontWeight.w600,
-                                              height: 1.2,
-                                              leadingDistribution:
-                                                  TextLeadingDistribution.even,
-                                              decoration: TextDecoration.none,
-                                            ),
+                                        ),
+                                        const SizedBox(height: labelGap),
+                                        Text(
+                                          widget.items[i].label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          strutStyle: StrutStyle(
+                                            fontSize: scale.dockLabelSize,
+                                            height: 1.2,
+                                            leadingDistribution:
+                                                TextLeadingDistribution.even,
+                                            forceStrutHeight: true,
                                           ),
-                                        ],
-                                      ),
-                                    );
-                                  },
-                                ),
+                                          textHeightBehavior:
+                                              const TextHeightBehavior(
+                                                applyHeightToFirstAscent: true,
+                                                applyHeightToLastDescent: true,
+                                                leadingDistribution:
+                                                    TextLeadingDistribution
+                                                        .even,
+                                              ),
+                                          style: TextStyle(
+                                            color: labelFg,
+                                            fontSize: scale.dockLabelSize,
+                                            fontWeight: colorT > 0.5
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            height: 1.2,
+                                            leadingDistribution:
+                                                TextLeadingDistribution.even,
+                                            decoration: TextDecoration.none,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
                               ),
-                          ],
-                        );
-                      },
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

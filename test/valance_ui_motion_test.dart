@@ -1653,7 +1653,8 @@ void main() {
       expect(pageOpen, isFalse);
 
       // 2. Flush bottom nav spans 100% viewport width edge-to-edge at bottom
-      //    (844), while the add `+` button floats detached as a 56x56 FAB above it.
+      //    (844), while the add `+` button floats detached as a larger circular
+      //    FAB above it and the active tab renders a horizontal stadium pill.
       final dockRect = tester.getRect(find.byType(VlBottomDock));
       final triggerRect = tester.getRect(
         find.byKey(const ValueKey('vl-dock-trigger-btn')),
@@ -1661,12 +1662,12 @@ void main() {
       expect(dockRect.left, closeTo(0.0, 0.5));
       expect(dockRect.right, closeTo(390.0, 0.5));
       expect(dockRect.bottom, closeTo(844.0, 0.5));
-      expect(triggerRect.width, closeTo(56.0, 0.5));
-      expect(triggerRect.height, closeTo(56.0, 0.5));
+      expect(triggerRect.width, closeTo(VlDockSheetMetrics.flushFabSize, 0.5));
+      expect(triggerRect.height, closeTo(VlDockSheetMetrics.flushFabSize, 0.5));
       expect(triggerRect.right, closeTo(390.0 - 16.0, 0.5));
       expect(dockRect.top - triggerRect.bottom, closeTo(16.0, 0.5));
       expect(
-        find.byKey(const ValueKey('vl-bottom-dock-flush-accent-bar')),
+        find.byKey(const ValueKey('vl-bottom-dock-flush-active-pill')),
         findsOneWidget,
       );
 
@@ -1688,7 +1689,7 @@ void main() {
   );
 
   testWidgets(
-    'Flush VlBottomDock widens active slider, pops focus badge 1.0->1.2->1.0 with 0->circle radius, respects bottom safe area, and brightens 2-in-1 surfaces',
+    'Flush VlBottomDock renders M3 horizontal active icon pill above bottom safe area, widens smoothly on press/drag, and keeps clean bright surface',
     (tester) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(390, 844);
@@ -1696,8 +1697,6 @@ void main() {
       tester.view.viewPadding = const FakeViewPadding(bottom: 24);
       addTearDown(tester.view.reset);
 
-      // Verify embedded 2-in-1 nav colors are strictly brighter than sheet bgActivity
-      // in both light & dark modes (for both floating and flush styles).
       for (final pref in const [
         VlThemePreference.light,
         VlThemePreference.dark,
@@ -1711,13 +1710,8 @@ void main() {
           t,
           embedded: true,
         ).computeLuminance();
-        final flushActiveLum = VlBottomDock.resolvedFlushActiveTileColor(
-          t,
-          embedded: true,
-        ).computeLuminance();
         expect(floatingNavLum, greaterThan(sheetLum));
         expect(flushTrackLum, greaterThan(sheetLum));
-        expect(flushActiveLum, greaterThan(flushTrackLum));
       }
 
       var activeId = 'curve';
@@ -1750,126 +1744,51 @@ void main() {
 
       final dockRect = tester.getRect(find.byType(VlBottomDock));
       final cellW = dockRect.width / 3.0;
-      final activeSliderFinder = find.byKey(
-        const ValueKey('vl-bottom-dock-flush-active'),
-      );
-      final accentBarFinder = find.byKey(
-        const ValueKey('vl-bottom-dock-flush-accent-bar'),
+      final pillFinder = find.byKey(
+        const ValueKey('vl-bottom-dock-flush-active-pill'),
       );
       expect(dockRect.bottom, closeTo(844.0, 0.5));
-      // Active slider must NOT extend into the 24px bottom home-indicator safe area.
-      final restSliderRect = tester.getRect(activeSliderFinder);
-      expect(restSliderRect.bottom, closeTo(844.0 - 24.0, 0.5));
-      expect(restSliderRect.width, closeTo(cellW, 0.5));
-      expect(tester.getSize(accentBarFinder).height, closeTo(3.0, 0.05));
+      expect(pillFinder, findsOneWidget);
 
-      // Active tab 0 focus badge rests as a 1.0x full circle with comfortable
-      // clearance above its label to accommodate 1.2x pop scaling.
-      final badge0Finder = find.byKey(
-        const ValueKey('vl-bottom-dock-flush-focus-badge-0'),
-      );
-      expect(badge0Finder, findsOneWidget);
-      final badge0RestBox = tester.widget<DecoratedBox>(badge0Finder);
-      final badge0RestRect = tester.getRect(badge0Finder);
+      // Horizontal stadium pill (width ~2x height) sits strictly above label
+      // and never intrudes into the 24px bottom home-indicator safe area.
+      final restPillRect = tester.getRect(pillFinder);
       final label0Rect = tester.getRect(find.text('阅读'));
-      expect(label0Rect.top - badge0RestRect.bottom, greaterThanOrEqualTo(5.5));
-      final badge0RestRadius =
-          ((badge0RestBox.decoration as BoxDecoration).borderRadius!
-                  as BorderRadius)
+      expect(restPillRect.width, greaterThan(restPillRect.height * 1.7));
+      expect(restPillRect.center.dx, closeTo(dockRect.left + cellW * 0.5, 1.0));
+      expect(label0Rect.top, greaterThanOrEqualTo(restPillRect.bottom + 2.0));
+      expect(label0Rect.bottom, lessThanOrEqualTo(844.0 - 24.0 + 0.5));
+      final pillBox = tester.widget<DecoratedBox>(pillFinder);
+      final pillRadius =
+          ((pillBox.decoration as BoxDecoration).borderRadius! as BorderRadius)
               .topLeft
               .x;
-      expect(badge0RestRadius, closeTo(badge0RestRect.width / 2.0, 0.1));
+      expect(pillRadius, closeTo(restPillRect.height / 2.0, 0.2));
 
-      // Press and hold on tab 0: active slider widens, top accent bar thickens,
-      // and focus badge pops along Z from 1.0 -> ~1.2 (never shrinking below 1.0).
-      final tabCenterY = restSliderRect.center.dy;
+      // Press and hold on tab 0: pill widens smoothly while staying centered.
+      final tabCenterY = restPillRect.center.dy;
       final gesture = await tester.startGesture(
         Offset(dockRect.left + cellW * 0.5, tabCenterY),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 160));
+      final holdPillRect = tester.getRect(pillFinder);
+      expect(holdPillRect.width, greaterThan(restPillRect.width + 4.0));
 
-      final holdSlider0Rect = tester.getRect(activeSliderFinder);
-      expect(holdSlider0Rect.width, greaterThan(cellW + 5.0));
-      expect(holdSlider0Rect.bottom, closeTo(844.0 - 24.0, 0.5));
-      final badge0HoldScale = tester
-          .widget<Transform>(
-            find
-                .ancestor(of: badge0Finder, matching: find.byType(Transform))
-                .first,
-          )
-          .transform
-          .storage[0];
-      expect(badge0HoldScale, greaterThan(1.12));
-
-      // Drag halfway toward middle tab 1: top accent bar stays thickened,
-      // slider widens symmetrically wider than cellW, and tab 1's focus badge
-      // emerges centered in place at scale >= 1.0 while radius morphs 0->circle.
-      await gesture.moveTo(Offset(dockRect.left + cellW * 1.0, tabCenterY));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 140));
-
-      final dragAccentHeight = tester.getSize(accentBarFinder).height;
-      expect(dragAccentHeight, greaterThan(4.2));
-      expect(dragAccentHeight, lessThanOrEqualTo(5.5));
-      expect(tester.getSize(activeSliderFinder).width, greaterThan(cellW + 10.0));
-
-      final badge1Finder = find.byKey(
-        const ValueKey('vl-bottom-dock-flush-focus-badge-1'),
-      );
-      expect(badge1Finder, findsOneWidget);
-      final badge1MidBox = tester.widget<DecoratedBox>(badge1Finder);
-      final badge1MidCenter = tester.getCenter(badge1Finder);
-      final badge1MidScale = tester
-          .widget<Transform>(
-            find
-                .ancestor(of: badge1Finder, matching: find.byType(Transform))
-                .first,
-          )
-          .transform
-          .storage[0];
-      final badge1MidRadius =
-          ((badge1MidBox.decoration as BoxDecoration).borderRadius!
-                  as BorderRadius)
-              .topLeft
-              .x;
-      expect(badge1MidScale, greaterThanOrEqualTo(1.0));
-      expect(badge1MidScale, greaterThan(1.08));
-      expect(badge1MidRadius, greaterThan(0.0));
-      expect(badge1MidRadius, lessThan(badge0RestRect.width / 2.0 - 1.0));
-
-      // Complete drag onto tab 1 and release: slider returns to cellW above the
-      // safe area, top accent bar returns to 3.0px, and focus badge settles
-      // back from ~1.2 to 1.0x full circle at the exact same XY center.
+      // Drag across to tab 1 and release: pill glides to tab 1 center and
+      // settles back to resting width cleanly.
       await gesture.moveTo(Offset(dockRect.left + cellW * 1.5, tabCenterY));
-      await tester.pump(const Duration(milliseconds: 80));
+      await tester.pump(const Duration(milliseconds: 140));
       await gesture.up();
       await tester.pumpAndSettle();
 
       expect(activeId, 'archive');
-      final settledSliderRect = tester.getRect(activeSliderFinder);
-      expect(settledSliderRect.width, closeTo(cellW, 0.5));
-      expect(settledSliderRect.bottom, closeTo(844.0 - 24.0, 0.5));
-      expect(tester.getSize(accentBarFinder).height, closeTo(3.0, 0.05));
-      final badge1SettledBox = tester.widget<DecoratedBox>(badge1Finder);
-      final badge1SettledCenter = tester.getCenter(badge1Finder);
-      final badge1SettledScale = tester
-          .widget<Transform>(
-            find
-                .ancestor(of: badge1Finder, matching: find.byType(Transform))
-                .first,
-          )
-          .transform
-          .storage[0];
-      final badge1SettledRadius =
-          ((badge1SettledBox.decoration as BoxDecoration).borderRadius!
-                  as BorderRadius)
-              .topLeft
-              .x;
-      expect(badge1MidCenter.dx, closeTo(badge1SettledCenter.dx, 0.5));
-      expect(badge1MidCenter.dy, closeTo(badge1SettledCenter.dy, 0.5));
-      expect(badge1SettledScale, closeTo(1.0, 0.01));
-      expect(badge1SettledRadius, closeTo(badge0RestRect.width / 2.0, 0.1));
+      final settledPillRect = tester.getRect(pillFinder);
+      expect(
+        settledPillRect.center.dx,
+        closeTo(dockRect.left + cellW * 1.5, 1.0),
+      );
+      expect(settledPillRect.width, closeTo(restPillRect.width, 0.5));
       expect(tester.takeException(), isNull);
     },
   );

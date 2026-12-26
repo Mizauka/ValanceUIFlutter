@@ -74,7 +74,7 @@ class VlDockSheetMetrics {
   static const double defaultSplitGap = 12.0;
   static const double compactSplitGap = 10.0;
   static const double standaloneTriggerSize = 56.0;
-  static const double flushFabSize = 56.0;
+  static const double flushFabSize = 68.0;
   static const double flushFabMargin = 16.0;
 
   /// Horizontal gap between the left floating navigation capsule and the

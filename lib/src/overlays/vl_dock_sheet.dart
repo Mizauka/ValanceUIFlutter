@@ -35,6 +35,7 @@ class VlDockTriggerLaunch {
     required this.restRadius,
     required this.surfaceColor,
     this.borderColor,
+    this.elevation = 0.0,
     this.icon = 'plus',
     this.iconColor,
     this.iconSize = 22.0,
@@ -60,6 +61,11 @@ class VlDockTriggerLaunch {
 
   /// Optional 1px border color of the `+` trigger (floating capsule mode).
   final Color? borderColor;
+
+  /// Starting shadow elevation of the trigger (e.g. `6.0` for the detached
+  /// flush FAB, `0.0` for the flat floating capsule trigger) so [VlPushPage]
+  /// hands off elevation seamlessly on frame 0 without shadow flicker.
+  final double elevation;
 
   /// Icon name centered inside the `+` trigger for seamless crossfade.
   final String icon;
@@ -837,7 +843,7 @@ class _VlDockSheetState extends State<VlDockSheet>
               : VlBottomDock.resolvedEmbeddedTrackColor(t);
           final borderColor = isFlush ? null : t.dividerStrong;
           final iconColor = isFlush ? t.primary.ink : t.textPrimary;
-          final iconSize = (metrics.actionTriggerSize * 0.36).clamp(20.0, 24.0);
+          final iconSize = (metrics.actionTriggerSize * 0.40).clamp(22.0, 28.0);
           return VlDockTriggerLaunch(
             liveRect: liveGlobal,
             restRect: restGlobal,
@@ -845,6 +851,7 @@ class _VlDockSheetState extends State<VlDockSheet>
             restRadius: restGlobal.width * 0.5,
             surfaceColor: surfaceColor,
             borderColor: borderColor,
+            elevation: isFlush ? 6.0 : 0.0,
             icon: widget.actionIcon,
             iconColor: iconColor,
             iconSize: iconSize,
@@ -1571,9 +1578,9 @@ class _VlDockSheetState extends State<VlDockSheet>
             final headerH = frame.headerHeight;
             final headerBtnSize = frame.headerButtonSize;
             final headerIconSize = (headerBtnSize * 0.44).clamp(13.0, 17.0);
-            final triggerIconSize = (metrics.actionTriggerSize * 0.36).clamp(
-              20.0,
-              24.0,
+            final triggerIconSize = (metrics.actionTriggerSize * 0.40).clamp(
+              22.0,
+              28.0,
             );
             final triggerIconColor = isFlush ? t.primary.ink : t.textPrimary;
             final headerPadX = frame.headerPadX;
@@ -1890,35 +1897,21 @@ class _VlDockSheetState extends State<VlDockSheet>
             );
 
             final zLiftShadow = math.max(morphFactor, preZ * 0.72);
-            final cardContainer = DecoratedBox(
+            final cardElevation = reduced
+                ? 0.0
+                : isFlush
+                ? (6.0 + 3.0 * preZ + 4.0 * morphFactor)
+                : (zLiftShadow > 0.02 ? 8.0 * zLiftShadow : 0.0);
+            final cardShadowColor = Colors.black.withValues(
+              alpha: t.isDark ? 0.52 : 0.28,
+            );
+            final cardContainer = PhysicalModel(
               key: _triggerSurfaceKey,
-              decoration: BoxDecoration(
-                borderRadius: effectiveBorderRadius,
-                boxShadow: (!reduced && (zLiftShadow > 0.02 || isFlush))
-                    ? [
-                        BoxShadow(
-                          color: Colors.black.withValues(
-                            alpha: isFlush
-                                ? ((t.isDark ? 0.36 : 0.16) *
-                                          (1.0 - morphFactor) *
-                                          (1.0 + preZ * 0.35) +
-                                      (t.isDark ? 0.36 : 0.14) * morphFactor)
-                                : (t.isDark ? 0.36 : 0.14) * zLiftShadow,
-                          ),
-                          blurRadius: isFlush
-                              ? (14.0 + 8.0 * preZ + 10.0 * morphFactor)
-                              : (10.0 + 14.0 * zLiftShadow),
-                          offset: Offset(
-                            0,
-                            isFlush
-                                ? (4.0 + 3.0 * preZ - 8.0 * morphFactor)
-                                : (6.0 * (1.0 - morphFactor) -
-                                      4.0 * morphFactor),
-                          ),
-                        ),
-                      ]
-                    : null,
-              ),
+              color: cardBg,
+              shadowColor: cardShadowColor,
+              elevation: cardElevation,
+              borderRadius: effectiveBorderRadius ?? BorderRadius.zero,
+              clipBehavior: Clip.none,
               child: ClipRRect(
                 borderRadius: effectiveBorderRadius ?? BorderRadius.zero,
                 clipBehavior: effectiveBorderRadius != null

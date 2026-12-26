@@ -116,6 +116,7 @@ class VlPushPage extends StatefulWidget {
     this.closeSourceRadius,
     this.sourceColor,
     this.sourceBorderColor,
+    this.sourceElevation = 0.0,
     this.sourceIcon,
     this.sourceIconColor,
     this.sourceIconSize = 22.0,
@@ -164,6 +165,10 @@ class VlPushPage extends StatefulWidget {
   /// Optional 1px border color matching the source circular trigger so frame 0
   /// is pixel-identical to the docked button.
   final Color? sourceBorderColor;
+
+  /// Starting shadow elevation matching the source trigger (e.g. `6.0` for the
+  /// flush detached FAB) so frame 0 hands off elevation with zero shadow jump.
+  final double sourceElevation;
 
   /// Optional icon rendered centered inside the morphing source circle and
   /// crossfaded out (`0 -> 0.22`) on open / back in on close.
@@ -274,6 +279,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
   double? _cachedCloseSourceRadius;
   Color? _cachedSourceColor;
   Color? _cachedSourceBorderColor;
+  double _cachedSourceElevation = 0.0;
   String? _cachedSourceIcon;
   Color? _cachedSourceIconColor;
   double _cachedSourceIconSize = 22.0;
@@ -294,6 +300,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     _cachedCloseSourceRadius = widget.closeSourceRadius;
     _cachedSourceColor = widget.sourceColor;
     _cachedSourceBorderColor = widget.sourceBorderColor;
+    _cachedSourceElevation = widget.sourceElevation;
     _cachedSourceIcon = widget.sourceIcon;
     _cachedSourceIconColor = widget.sourceIconColor;
     _cachedSourceIconSize = widget.sourceIconSize;
@@ -667,6 +674,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       _cachedCloseSourceRadius = widget.closeSourceRadius;
       _cachedSourceColor = widget.sourceColor;
       _cachedSourceBorderColor = widget.sourceBorderColor;
+      _cachedSourceElevation = widget.sourceElevation;
       _cachedSourceIcon = widget.sourceIcon;
       _cachedSourceIconColor = widget.sourceIconColor;
       _cachedSourceIconSize = widget.sourceIconSize;
@@ -1195,6 +1203,31 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                       );
                     }
 
+                    // Smooth geometric elevation shadow (Canvas.drawShadow)
+                    // instead of BoxShadow MaskFilter.blur: avoids Impeller
+                    // OpenGLES RRect blur shader twitching at near-circular
+                    // radii, matches resting FAB elevation at z = 0 with zero
+                    // blink, and fades cleanly to 0 before settling at full.
+                    final shadowTailFade =
+                        (1.0 - ((z - 0.72) / 0.24).clamp(0.0, 1.0));
+                    final midLiftElev =
+                        math.max(_cachedSourceElevation + 4.0, 9.0) *
+                        (z / 0.28).clamp(0.0, 1.0);
+                    final morphElevation =
+                        ui.lerpDouble(
+                          _cachedSourceElevation,
+                          midLiftElev,
+                          (z / 0.28).clamp(0.0, 1.0),
+                        )! *
+                        shadowTailFade *
+                        containerFade;
+                    final morphShadowColor = Colors.black.withValues(
+                      alpha:
+                          (t.isDark ? 0.52 : 0.28) *
+                          shadowTailFade *
+                          containerFade,
+                    );
+
                     return ClipRect(
                       child: Stack(
                         fit: StackFit.expand,
@@ -1209,31 +1242,23 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                               ),
                             ),
                           ),
-                          if (!isSettled)
+                          if (!isSettled && containerFade > 0.001)
                             Positioned.fromRect(
                               key: const ValueKey('vl-push-page-morph-card'),
                               rect: currentRect.shift(
                                 Offset(parallaxOffset, 0),
                               ),
                               child: IgnorePointer(
-                                child: Opacity(
-                                  opacity: containerFade.clamp(0.0, 1.0),
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: surfaceBg,
-                                      borderRadius: BorderRadius.circular(
-                                        curRadius.clamp(0.0, 200.0),
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black.withValues(
-                                            alpha: 0.16 * visibility,
-                                          ),
-                                          blurRadius: 22,
-                                          offset: const Offset(0, 8),
-                                        ),
-                                      ],
+                                child: CustomPaint(
+                                  painter: _VlMorphShadowPainter(
+                                    radius: curRadius.clamp(0.0, 200.0),
+                                    fillColor: surfaceBg.withValues(
+                                      alpha:
+                                          surfaceBg.a *
+                                          containerFade.clamp(0.0, 1.0),
                                     ),
+                                    shadowColor: morphShadowColor,
+                                    elevation: morphElevation,
                                   ),
                                 ),
                               ),
@@ -1437,4 +1462,39 @@ class _VlRectClipper extends CustomClipper<RRect> {
   @override
   bool shouldReclip(covariant _VlRectClipper oldClipper) =>
       oldClipper.rect != rect || oldClipper.radius != radius;
+}
+
+class _VlMorphShadowPainter extends CustomPainter {
+  const _VlMorphShadowPainter({
+    required this.radius,
+    required this.fillColor,
+    required this.shadowColor,
+    required this.elevation,
+  });
+
+  final double radius;
+  final Color fillColor;
+  final Color shadowColor;
+  final double elevation;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final r = radius.clamp(0.0, math.min(size.width, size.height) * 0.5);
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(r));
+    if (elevation > 0.05 && shadowColor.a > 0.004) {
+      final path = Path()..addRRect(rrect);
+      canvas.drawShadow(path, shadowColor, elevation, false);
+    }
+    if (fillColor.a > 0.004) {
+      canvas.drawRRect(rrect, Paint()..color = fillColor);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _VlMorphShadowPainter oldDelegate) =>
+      oldDelegate.radius != radius ||
+      oldDelegate.fillColor != fillColor ||
+      oldDelegate.shadowColor != shadowColor ||
+      oldDelegate.elevation != elevation;
 }
