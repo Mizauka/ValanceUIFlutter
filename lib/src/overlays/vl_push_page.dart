@@ -229,6 +229,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
 
   late final Ticker _ticker;
   late final AnimationController _reducedFadeCtrl;
+  late final VlSpring _backSpring;
   VlSheetSpring? _spring;
   double _now = 0.0;
   double _start = 0.0;
@@ -283,6 +284,8 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     _cachedSharedTitle = widget.sharedTitle;
     _mountedPage = widget.open;
     _ticker = createTicker(_onTick);
+    _backSpring = VlSpring(this, 0.0, rest: 0.25)
+      ..addListener(_onBackSpringTick);
     _reducedFadeCtrl =
         AnimationController(
             vsync: this,
@@ -345,6 +348,9 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       return;
     }
     _openDriving = true;
+    _backDriving = false;
+    _backBaseX = null;
+    _backSpring.stop();
     _stopSpring();
     _x.value = _lastW * (1.0 - p);
   }
@@ -375,11 +381,29 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     });
   }
 
+  static SpringDescription _backTrackSpring(double normalizedGap) {
+    // Tight 110ms critically-damped follow during continuous 1:1 finger drag,
+    // smoothly lengthening up to 240ms when Android delivers a step jump
+    // (e.g. ENTRY <-> ACTIVE bubble pop or abrupt cancel drop).
+    final t = ((normalizedGap - 0.08) / 0.42).clamp(0.0, 1.0);
+    final ms = ui.lerpDouble(110.0, 240.0, t)!.round();
+    return SpringDescription.withDurationAndBounce(
+      duration: Duration(milliseconds: ms),
+      bounce: 0.0,
+    );
+  }
+
+  void _onBackSpringTick() {
+    if (!_backDriving || !widget.open || _closing) return;
+    _x.value = _backSpring.value.clamp(0.0, _lastW);
+  }
+
   void _onBackProgress() {
     final progress = (widget.backProgress?.value ?? 0.0).clamp(0.0, 1.0);
     if (!widget.open || _closing) {
       _backDriving = false;
       _backBaseX = null;
+      _backSpring.stop();
       return;
     }
     if (mounted && VlMotion.reducedOf(context)) {
@@ -388,34 +412,51 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     }
     if (progress <= 0.0001) {
       final wasDriving = _backDriving;
+      final carryVel = _backSpring.isAnimating ? _backSpring.velocity : null;
       _backDriving = false;
       _backBaseX = null;
-      if ((wasDriving || _x.value.abs() > 0.5) && !_dragging) {
-        _settleX(0.0, closing: false);
+      _backSpring.stop();
+      if ((wasDriving || _x.value.abs() > 0.5) && !_dragging && !_openDriving) {
+        _settleX(0.0, velocity: carryVel, closing: false);
       }
       return;
     }
     if (_dragging) {
       _dragging = false;
     }
+    double? entryVel;
     if (!_backDriving) {
       _backDriving = true;
       _backBaseX = _x.value;
+      entryVel = (_spring != null && _ticker.isActive)
+          ? _spring!.dx(_now - _start)
+          : 0.0;
       _stopSpring();
+      if (_cachedSourceRect != null) {
+        _backSpring.jumpTo(_x.value);
+      }
     }
-    final base = _backBaseX ?? 0.0;
     final target = _lastW;
-    // Android's EdgeBackGestureHandler / BackProgressAnimator asymptotically
-    // plateaus BackEvent.progress around 0.92-0.99 even at maximum edge-to-edge
-    // drag (never reaching literal 1.000 before release). On tall viewports,
-    // even z = 0.01 leaves a circular container-morph trigger ~10dp taller and
-    // shifted above the dock row. Completing container-morph shrink at
-    // progress >= 0.92 guarantees an exact 100% resting button handoff while
-    // keeping standard slide-push predictive back strictly linear.
-    final effectiveProgress = _cachedSourceRect != null
-        ? (progress / 0.92).clamp(0.0, 1.0)
-        : progress;
-    _x.value = (base + (target - base) * effectiveProgress).clamp(0.0, target);
+    if (_cachedSourceRect == null) {
+      final base = _backBaseX ?? 0.0;
+      _x.value = (base + (target - base) * progress).clamp(0.0, target);
+      return;
+    }
+    // Android's EdgeBackGestureHandler asymptotically plateaus BackEvent.progress
+    // around 0.97-0.99 at full drag. Completing at 0.97 guarantees an exact
+    // 100% resting button handoff without creating a wide dead zone, while the
+    // adaptive critically-damped tracking spring keeps continuous drags glued
+    // to the finger and smooths ENTRY <-> ACTIVE threshold jumps cleanly.
+    final effectiveProgress = (progress / 0.97).clamp(0.0, 1.0);
+    final desiredX = (target * effectiveProgress).clamp(0.0, target);
+    final normalizedGap =
+        (desiredX - _backSpring.value).abs() / math.max(1.0, target);
+    _backSpring.springTo(
+      desiredX,
+      _backTrackSpring(normalizedGap),
+      velocity: entryVel,
+      endsOnArrival: true,
+    );
   }
 
   void _stopSpring() {
@@ -490,6 +531,9 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       _closing = false;
       _hasSettledOpen = false;
       _openDriving = false;
+      _backDriving = false;
+      _backBaseX = null;
+      _backSpring.stop();
       _maxOpenVisibility = 0.0;
       _hasXInit = false;
       _measuredTargetTitleRect = null;
@@ -579,6 +623,9 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
         final wasHidden = !_mountedPage;
         _mountedPage = true;
         _hasSettledOpen = false;
+        _backDriving = false;
+        _backBaseX = null;
+        _backSpring.stop();
         _maxOpenVisibility = 0.0;
         _measuredTargetTitleRect = null;
         _headerCtrl.reset();
@@ -618,15 +665,17 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
         _scheduleTitleMeasure();
       }
     } else if (oldWidget.open && !widget.open) {
+      final backVel = _backSpring.isAnimating ? _backSpring.velocity : null;
       _dragging = false;
       _backDriving = false;
       _openDriving = false;
       _backBaseX = null;
+      _backSpring.stop();
       _dismissKeyboard();
       if (!(_closing &&
           _spring != null &&
           (_spring!.to - _lastW).abs() < 0.5)) {
-        _settleX(_lastW, closing: true);
+        _settleX(_lastW, velocity: backVel, closing: true);
       }
     }
   }
@@ -636,6 +685,8 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     widget.openProgress?.removeListener(_onOpenProgress);
     widget.backProgress?.removeListener(_onBackProgress);
     _x.removeListener(_syncProgress);
+    _backSpring.removeListener(_onBackSpringTick);
+    _backSpring.dispose();
     _ticker.dispose();
     _reducedFadeCtrl.dispose();
     _headerCtrl.dispose();
@@ -1007,8 +1058,8 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                           ).transform(z);
                     final contentFade = isCircularSource
                         ? const Interval(
-                            0.20,
-                            0.58,
+                            0.14,
+                            0.48,
                             curve: Curves.easeOut,
                           ).transform(z)
                         : const Interval(
@@ -1017,7 +1068,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                             curve: Curves.easeOut,
                           ).transform(z);
                     final iconFade = _cachedSourceIcon != null
-                        ? (1.0 - (z / 0.24)).clamp(0.0, 1.0)
+                        ? (1.0 - ((z - 0.04) / 0.26)).clamp(0.0, 1.0)
                         : 0.0;
                     final fitScale = isCircularSource
                         ? (currentRect.width / w).clamp(0.01, 1.0)
