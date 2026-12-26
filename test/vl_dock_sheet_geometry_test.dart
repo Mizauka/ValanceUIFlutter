@@ -1213,6 +1213,29 @@ void main() {
             reason: '$style releasing after deliberate pull must commit open',
           );
           expect(pageVisibility.value, closeTo(1.0, 0.01));
+
+          // 6. Left-edge swipe back crossing z = 0.40 (where morph border
+          //    fades back in) must NEVER drop the active GestureDetector or
+          //    freeze mid-screen!
+          final edgeSwipe = await tester.startGesture(const Offset(10, 420));
+          for (var i = 1; i <= 12; i++) {
+            await edgeSwipe.moveBy(
+              const Offset(26, 0),
+              timeStamp: Duration(milliseconds: i * 40),
+            );
+            await tester.pump(const Duration(milliseconds: 40));
+          }
+          // Well past z = 0.40 (after 1st step slop, ~286px on 390w => z ~= 0.27)
+          expect(pageVisibility.value, lessThan(0.35));
+          await edgeSwipe.up(timeStamp: const Duration(milliseconds: 520));
+          await tester.pumpAndSettle();
+          expect(
+            pageOpen,
+            isFalse,
+            reason:
+                '$style left-edge swipe back past z=0.40 must commit close cleanly',
+          );
+          expect(pageVisibility.value, closeTo(0.0, 0.01));
           expect(detentChangedCalls, 0);
           expect(tester.takeException(), isNull);
         }

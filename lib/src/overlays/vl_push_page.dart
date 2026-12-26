@@ -825,6 +825,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
 
                   final edgeSwipeOverlay = enableEdgeSwipe
                       ? Positioned(
+                          key: const ValueKey('vl-push-page-edge-swipe'),
                           top: 0,
                           bottom: 0,
                           left: 0,
@@ -1120,6 +1121,9 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                                         borderColor != null &&
                                         borderColor.a > 0.005)
                                       Positioned.fromRect(
+                                        key: const ValueKey(
+                                          'vl-push-page-morph-border',
+                                        ),
                                         rect: currentRect,
                                         child: IgnorePointer(
                                           child: DecoratedBox(
