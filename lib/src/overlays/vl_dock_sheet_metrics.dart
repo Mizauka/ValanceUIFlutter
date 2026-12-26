@@ -512,12 +512,15 @@ class VlDockSheetMetrics {
   /// Computes per-frame interpolated geometry for a live sheet height
   /// [rawActiveHeight] (including downward rubber-band values `< dockedHeight`).
   ///
-  /// Optional [morphOverride] allows [VlDockSheet] to drive the container morph
-  /// (`0.0` = docked trigger -> `1.0` = expanded sheet) with an independent
-  /// elastic spring instead of binding linearly to vertical drag height.
+  /// - [morphOverride]: independent elastic morph progress (`0.0` = 1:1 orb,
+  ///   `1.0` = full-width sheet).
+  /// - [preDetachGrowth]: pre-detach Z expansion (`0.0..1.0`) that grows the
+  ///   docked `+` trigger strictly 1:1 (`width == height`) before detaching
+  ///   into a sheet.
   VlDockSheetFrame frameForHeight(
     double rawActiveHeight, {
     double? morphOverride,
+    double preDetachGrowth = 0.0,
   }) {
     final isFlush = style == VlDockStyle.flush;
     final rubberDownOffset = (!isFlush && rawActiveHeight < dockedHeight)
@@ -528,26 +531,45 @@ class VlDockSheetMetrics {
     final span = math.max(1.0, fullHeight - dockedHeight);
     final expandRatio = ((boxH - dockedHeight) / span).clamp(0.0, 1.0);
     final morphFactor = (morphOverride ?? (expandRatio / 0.35)).clamp(0.0, 1.0);
+    final preZ = preDetachGrowth.clamp(0.0, 1.0);
 
-    final navFade = (1.0 - morphFactor * 1.45).clamp(0.0, 1.0);
-    final triggerFade = (1.0 - morphFactor * 3.0).clamp(0.0, 1.0);
-    final headerFade = ((morphFactor - 0.50) / 0.45).clamp(0.0, 1.0);
-    final bodyFade = ((morphFactor - 0.52) / 0.48).clamp(0.0, 1.0);
+    // Pre-detach 1:1 orb geometry (width == height == orbSize, radius == orbSize / 2).
+    // Compute orbRight first and derive orbLeft from hostWidth - orbRight - orbSize
+    // so clamping near the right screen edge NEVER squishes the 1:1 aspect ratio.
+    final orbSize = math.min(hostWidth, actionTriggerSize + preZ * 34.0);
+    final orbHalfGrow = (orbSize - actionTriggerSize) * 0.5;
+    final orbRight = math.max(0.0, dockedActionRight - orbHalfGrow);
+    final orbLeft = math.max(0.0, hostWidth - orbRight - orbSize);
+    final orbBottom = math.max(0.0, dockedActionBottomOffset - orbHalfGrow);
+    final orbRadius = orbSize * 0.5;
+
+    final navFade = ((1.0 - morphFactor * 1.55) * (1.0 - preZ * 0.14)).clamp(
+      0.0,
+      1.0,
+    );
+    final triggerFade = (1.0 - morphFactor * 3.5).clamp(0.0, 1.0);
+    // Delay interior reveal until width has expanded past ~62% so header text
+    // is never sliced in half mid-morph. Clamp exact 1.0 to avoid IEEE-754 drift.
+    final headerFade = morphFactor >= 1.0
+        ? 1.0
+        : ((morphFactor - 0.62) / 0.38).clamp(0.0, 1.0);
+    final bodyFade = morphFactor >= 1.0
+        ? 1.0
+        : ((morphFactor - 0.66) / 0.34).clamp(0.0, 1.0);
+    // Keep the left nav pill anchored when only dragging `+` pre-detach.
     final navShrinkScale = isFlush ? 1.0 : (1.0 - 0.08 * morphFactor);
 
     final insetX = isFlush ? 0.0 : (1.0 - morphFactor) * dockedInsetX;
-    final sheetLeft = (1.0 - morphFactor) * dockedActionLeft;
-    final sheetRight = (1.0 - morphFactor) * dockedActionRight;
+    final sheetLeft = (1.0 - morphFactor) * orbLeft;
+    final sheetRight = (1.0 - morphFactor) * orbRight;
     final bottomOffset = isFlush
         ? 0.0
         : (1.0 - morphFactor) * dockedBottomOffset;
-    final sheetBottom = (1.0 - morphFactor) * dockedActionBottomOffset;
-    final topRadius = isFlush
-        ? actionRadius * (1.0 - morphFactor)
-        : dockRadius + (expandedTopRadius - dockRadius) * morphFactor;
-    final bottomRadius = isFlush
-        ? actionRadius * (1.0 - morphFactor)
-        : dockRadius + (expandedBottomRadius - dockRadius) * morphFactor;
+    final sheetBottom = (1.0 - morphFactor) * orbBottom;
+    final topRadius =
+        orbRadius + (expandedTopRadius - orbRadius) * morphFactor;
+    final bottomRadius =
+        orbRadius + (expandedBottomRadius - orbRadius) * morphFactor;
     // In flush mode, keep the bottom safe inset reserved beneath the bar at all
     // times so the nav bar clears home indicators/3-button bars flush to edge.
     final safePadBottom = isFlush
@@ -570,10 +592,17 @@ class VlDockSheetMetrics {
     final headerPadBottom = expandedHeaderPadBottom;
     final headerH = headerPadTop + headerButtonSize + headerPadBottom;
     final expandedPositionedH = boxH + safePadBottom;
-    final positionedHeight = isFlush
-        ? actionTriggerSize +
-              (expandedPositionedH - actionTriggerSize) * morphFactor
-        : expandedPositionedH;
+    // Before detach (`morphFactor <= 0.001`), height strictly equals the 1:1
+    // `orbSize`. Once expanding or closing, follow `boxH` directly (smoothly
+    // adding `safePadBottom * morphFactor` and reconciling any flush FAB vs
+    // bar height delta) so closing never double-shrinks quadratically.
+    final deltaTrigger = dockedHeight - actionTriggerSize;
+    final dynamicH =
+        (boxH - deltaTrigger * (1.0 - morphFactor)) +
+        safePadBottom * morphFactor;
+    final positionedHeight = morphFactor <= 0.001
+        ? orbSize
+        : math.max(orbSize * (1.0 - morphFactor), dynamicH);
     final bodyAvailH = math.max(0.0, expandedPositionedH - headerH);
     final bodyLayout = resolveBodyLayout(
       availHeight: bodyAvailH,

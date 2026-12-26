@@ -690,7 +690,7 @@ void main() {
     );
 
     testWidgets(
-      'XY-Z coupled elastic morph: sudden sideways flick drags expanding sheet out along XY then springs back home (floating & flush)',
+      'predictive-back 3-stage physics: strict 1:1 orb pre-detach, partial burst + XY homing + live finger tracking post-detach, and commit/cancel on release (floating & flush)',
       (tester) async {
         tester.view.devicePixelRatio = 1.0;
         tester.view.physicalSize = const Size(390, 844);
@@ -713,32 +713,65 @@ void main() {
           );
           await tester.pumpAndSettle();
 
+          final restNavRect = tester.getRect(find.byType(VlBottomDock));
           final restTriggerRect = tester.getRect(
             find.byKey(const ValueKey('vl-dock-trigger-btn')),
           );
 
-          // 1. Gentle sub-threshold sideways tug pulls orb slightly left then
-          //    rebounds cleanly to docked without falsely expanding.
+          // 1. Pre-detach sub-threshold 2D pull: ONLY the `+` orb moves in XY
+          //    and grows strictly 1:1 (width == height) along Z; pulling back
+          //    shrinks it smoothly; releasing rebounds cleanly to docked.
           final slowDrag = await tester.startGesture(restTriggerRect.center);
-          await slowDrag.moveBy(
-            const Offset(-10, 0),
-            timeStamp: const Duration(milliseconds: 80),
-          );
-          await tester.pump(const Duration(milliseconds: 80));
-          await slowDrag.moveBy(
-            const Offset(-10, 0),
-            timeStamp: const Duration(milliseconds: 160),
-          );
-          await tester.pump(const Duration(milliseconds: 80));
+          for (var i = 1; i <= 4; i++) {
+            await slowDrag.moveBy(
+              const Offset(-5, -7),
+              timeStamp: Duration(milliseconds: i * 80),
+            );
+            await tester.pump(const Duration(milliseconds: 80));
+          }
+          await tester.pump(const Duration(milliseconds: 120));
+          expect(detent, VlDockDetent.docked);
           final pulledRect = tester.getRect(
             find.byKey(const ValueKey('vl-dock-sheet-surface')),
           );
           expect(
             pulledRect.center.dx,
-            lessThan(restTriggerRect.center.dx - 4.0),
-            reason: '$style orb must follow 2D XY pull elastically',
+            lessThan(restTriggerRect.center.dx - 6.0),
+            reason: '$style orb must track 2D XY pull elastically',
           );
-          await slowDrag.up(timeStamp: const Duration(milliseconds: 240));
+          expect(
+            pulledRect.center.dy,
+            lessThan(restTriggerRect.center.dy - 6.0),
+          );
+          expect(
+            pulledRect.width,
+            greaterThan(restTriggerRect.width + 10.0),
+            reason: '$style pre-detach Z must grow continuously with finger',
+          );
+          expect(
+            (pulledRect.width - pulledRect.height).abs(),
+            lessThan(0.5),
+            reason: '$style orb must stay strictly 1:1 before detach',
+          );
+          // Left navigation bar remains anchored while only `+` is dragged
+          expect(
+            tester.getRect(find.byType(VlBottomDock)).center,
+            restNavRect.center,
+          );
+
+          // Pulling back toward origin shrinks the 1:1 orb smoothly
+          await slowDrag.moveBy(
+            const Offset(12, 16),
+            timeStamp: const Duration(milliseconds: 520),
+          );
+          await tester.pump(const Duration(milliseconds: 180));
+          final retractedRect = tester.getRect(
+            find.byKey(const ValueKey('vl-dock-sheet-surface')),
+          );
+          expect(retractedRect.width, lessThan(pulledRect.width - 3.0));
+          expect((retractedRect.width - retractedRect.height).abs(), lessThan(0.5));
+
+          await slowDrag.up(timeStamp: const Duration(milliseconds: 700));
           await tester.pumpAndSettle();
           expect(detent, VlDockDetent.docked);
           expect(
@@ -749,9 +782,103 @@ void main() {
             closeTo(restTriggerRect.center.dx, 0.8),
           );
 
-          // 2. Sudden sideways acceleration (leftward flick) excites Z open,
-          //    pulls the expanding sheet leftward with momentum, then returns
-          //    XY back to centered 0..390 as Z settles.
+          // 2. Crossing detach threshold while HOLDING pointer down:
+          //    - Morphs 1:1 orb -> full-width sheet
+          //    - Bursts partway up (NOT full height!)
+          //    - Homes XY cleanly back to centered 0..390 while STILL held
+          //    - Continues tracking live finger movement further up to full
+          final holdDrag = await tester.startGesture(restTriggerRect.center);
+          for (var i = 1; i <= 6; i++) {
+            await holdDrag.moveBy(
+              const Offset(-8, -7),
+              timeStamp: Duration(milliseconds: i * 60),
+            );
+            await tester.pump(const Duration(milliseconds: 60));
+          }
+          // Keep pointer down and allow burst + XY homing to settle
+          await tester.pump(const Duration(milliseconds: 420));
+          final burstRect = tester.getRect(
+            find.byKey(const ValueKey('vl-dock-sheet-surface')),
+          );
+          expect(
+            burstRect.width,
+            greaterThan(360.0),
+            reason: '$style must morph from 1:1 orb into full-width sheet on detach',
+          );
+          expect(
+            burstRect.height,
+            greaterThan(restTriggerRect.height + 120.0),
+            reason: '$style detach must trigger a sudden Z burst upward',
+          );
+          expect(
+            burstRect.height,
+            lessThan(440.0),
+            reason: '$style detach burst must open partway, not jump to full height',
+          );
+          expect(
+            burstRect.left,
+            closeTo(0.0, 4.0),
+            reason: '$style XY must home back to center even while finger stays down',
+          );
+          expect(
+            burstRect.right,
+            closeTo(390.0, 4.0),
+            reason: '$style XY must not remain stuck off-edge while finger stays down',
+          );
+
+          // Continue dragging UP while still holding -> live finger tracking
+          for (var i = 1; i <= 5; i++) {
+            await holdDrag.moveBy(
+              const Offset(0, -64),
+              timeStamp: Duration(milliseconds: 780 + i * 50),
+            );
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          await tester.pump(const Duration(milliseconds: 200));
+          final higherRect = tester.getRect(
+            find.byKey(const ValueKey('vl-dock-sheet-surface')),
+          );
+          expect(
+            higherRect.height,
+            greaterThan(burstRect.height + 220.0),
+            reason: '$style post-detach sheet must continue tracking finger live',
+          );
+          await holdDrag.up(timeStamp: const Duration(milliseconds: 1300));
+          await tester.pumpAndSettle();
+          expect(detent, VlDockDetent.full);
+
+          setHostState(() => detent = VlDockDetent.docked);
+          await tester.pumpAndSettle();
+
+          // 3. Detach then pull back down to origin before release -> cancels to docked
+          final cancelDrag = await tester.startGesture(restTriggerRect.center);
+          for (var i = 1; i <= 6; i++) {
+            await cancelDrag.moveBy(
+              const Offset(-8, -7),
+              timeStamp: Duration(milliseconds: i * 60),
+            );
+            await tester.pump(const Duration(milliseconds: 60));
+          }
+          await tester.pump(const Duration(milliseconds: 240));
+          // Pull all the way back to starting origin
+          for (var i = 1; i <= 6; i++) {
+            await cancelDrag.moveBy(
+              const Offset(8, 7),
+              timeStamp: Duration(milliseconds: 600 + i * 60),
+            );
+            await tester.pump(const Duration(milliseconds: 60));
+          }
+          await tester.pump(const Duration(milliseconds: 120));
+          await cancelDrag.up(timeStamp: const Duration(milliseconds: 1120));
+          await tester.pumpAndSettle();
+          expect(
+            detent,
+            VlDockDetent.docked,
+            reason: '$style pulling back to origin after detach must cancel cleanly',
+          );
+
+          // 4. Sudden sideways acceleration (leftward flick) detaches, carries
+          //    brief visible leftward XY throw, commits to half, and homes to 0..390.
           await tester.fling(
             find.byKey(const ValueKey('vl-dock-trigger-btn')),
             const Offset(-72, -6),
@@ -766,7 +893,6 @@ void main() {
           final midRect = tester.getRect(
             find.byKey(const ValueKey('vl-dock-sheet-surface')),
           );
-          // During mid-expand, sheet carries leftward XY momentum (right edge < 390)
           expect(
             midRect.right,
             lessThan(386.0),

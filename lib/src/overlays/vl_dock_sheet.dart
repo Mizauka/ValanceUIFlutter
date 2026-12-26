@@ -4,9 +4,10 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, VelocityTracker, kPrimaryMouseButton;
+import 'package:flutter/physics.dart' show SpringSimulation;
 import 'package:flutter/scheduler.dart'
     show SchedulerBinding, SchedulerPhase, Ticker;
-import 'package:flutter/services.dart' show SystemChannels;
+import 'package:flutter/services.dart' show HapticFeedback, SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
 import '../icons/vl_icon.dart';
@@ -162,28 +163,35 @@ class VlDockSheet extends StatefulWidget {
 
 class _VlDockSheetState extends State<VlDockSheet>
     with TickerProviderStateMixin {
-  // Coupled XY <-> Z elastic spring presets:
-  // - XY tether tracks 2D pulls with lively elasticity
-  // - XY return swings out on throw velocity then snaps cleanly back to center
-  // - Z expand/collapse morphs the container elastically rather than linearly
+  // Coupled XY <-> Z predictive-back elastic spring presets:
+  // - Pre-detach: XY tracks finger tightly while Z (_preZ) grows the 1:1 orb smoothly
+  // - Detach burst: sudden Z speed-up partway into an emerging sheet while XY homes to 0
+  // - Post-detach: buttery live finger follow along Z up to full / back down to cancel
   static final SpringDescription _xyTrackSpring =
-      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 520.0, ratio: 0.78);
+      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 560.0, ratio: 0.80);
   static final SpringDescription _xyReturnSpring =
       SpringDescription.withDurationAndBounce(
-        duration: const Duration(milliseconds: 480),
-        bounce: 0.28,
+        duration: const Duration(milliseconds: 420),
+        bounce: 0.22,
       );
   static final SpringDescription _zPreLiftSpring =
-      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 320.0, ratio: 0.72);
+      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 420.0, ratio: 0.82);
+  static final SpringDescription _zDetachBurstSpring =
+      SpringDescription.withDurationAndBounce(
+        duration: const Duration(milliseconds: 360),
+        bounce: 0.14,
+      );
+  static final SpringDescription _zFollowSpring =
+      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 680.0, ratio: 0.90);
   static final SpringDescription _zExpandSpring =
       SpringDescription.withDurationAndBounce(
-        duration: const Duration(milliseconds: 460),
-        bounce: 0.22,
+        duration: const Duration(milliseconds: 420),
+        bounce: 0.18,
       );
   static final SpringDescription _zCollapseSpring =
       SpringDescription.withDurationAndBounce(
-        duration: const Duration(milliseconds: 390),
-        bounce: 0.14,
+        duration: const Duration(milliseconds: 360),
+        bounce: 0.12,
       );
 
   final ValueNotifier<double> _height = ValueNotifier<double>(58.0);
@@ -198,6 +206,7 @@ class _VlDockSheetState extends State<VlDockSheet>
         follow: Offset.zero,
       ));
   late final VlSpring _navScaleSpring = VlSpring(this, 1.0);
+  late final VlSpring _preZ = VlSpring(this, 0.0, rest: 1e-3);
   late final VlSpring _morph = VlSpring(
     this,
     widget.detent == VlDockDetent.docked ? 0.0 : 1.0,
@@ -207,7 +216,8 @@ class _VlDockSheetState extends State<VlDockSheet>
   late final VlSpring _dragY = VlSpring(this, 0.0, rest: 0.25);
 
   late final Ticker _ticker;
-  VlSheetSpring? _spring;
+  Simulation? _spring;
+  double _springTarget = 58.0;
   double _now = 0.0;
   double _start = 0.0;
   bool _firstTick = false;
@@ -215,7 +225,7 @@ class _VlDockSheetState extends State<VlDockSheet>
   bool _hasHeightInit = false;
   bool _headerDragging = false;
   bool _triggerDragging = false;
-  bool _didPopOpenDuringDrag = false;
+  bool _detached = false;
   bool get _isDragging => _headerDragging || _triggerDragging;
 
   double _dragStartGlobalY = 0;
@@ -229,6 +239,10 @@ class _VlDockSheetState extends State<VlDockSheet>
   int? _triggerPointer;
   VelocityTracker? _triggerTracker;
   double _triggerMaxDist = 0.0;
+  Offset _detachFingerGlobal = Offset.zero;
+  double _detachOriginDist = 0.0;
+  double _detachBaseH = 0.0;
+  double _detachedFingerTargetH = 0.0;
 
   double _dockedH = 58;
   double _halfH = 420;
@@ -300,6 +314,7 @@ class _VlDockSheetState extends State<VlDockSheet>
       _backDriving = true;
       _backBaseH = _height.value;
       _stopSpring();
+      _preZ.jumpTo(0.0);
       _dragX.jumpTo(0.0);
       _dragY.jumpTo(0.0);
     }
@@ -338,6 +353,7 @@ class _VlDockSheetState extends State<VlDockSheet>
     _navMotion.removeListener(_onNavMotionChanged);
     _ticker.dispose();
     _navScaleSpring.dispose();
+    _preZ.dispose();
     _morph.dispose();
     _dragX.dispose();
     _dragY.dispose();
@@ -362,6 +378,9 @@ class _VlDockSheetState extends State<VlDockSheet>
     VlDockDetent.full => fullH,
   };
 
+  double get _currentHeightVelocity =>
+      (_spring != null && _ticker.isActive) ? _spring!.dx(_now - _start) : 0.0;
+
   void _settleTo(double target, {double? velocity, required bool overshoots}) {
     if (mounted && VlMotion.reducedOf(context)) {
       _stopSpring();
@@ -369,10 +388,7 @@ class _VlDockSheetState extends State<VlDockSheet>
       return;
     }
     final current = _height.value;
-    final currentVel = (_spring != null && _ticker.isActive)
-        ? _spring!.dx(_now - _start)
-        : 0.0;
-    final initVel = velocity ?? currentVel;
+    final initVel = velocity ?? _currentHeightVelocity;
     final distance = target - current;
     if (distance.abs() < vlSheetSettleTolerance.distance &&
         initVel.abs() < vlSheetSettleTolerance.velocity) {
@@ -391,6 +407,48 @@ class _VlDockSheetState extends State<VlDockSheet>
       velocity: launch.velocity,
       ratio: launch.ratio,
     );
+    _springTarget = target;
+    if (_ticker.isActive) {
+      _start = _now;
+      _firstTick = false;
+      return;
+    }
+    _now = 0.0;
+    _start = 0.0;
+    _firstTick = true;
+    _ticker.start();
+  }
+
+  void _followLiveHeight(
+    double target, {
+    double? minVelocity,
+    SpringDescription? springDesc,
+  }) {
+    if (mounted && VlMotion.reducedOf(context)) {
+      _stopSpring();
+      _height.value = target;
+      return;
+    }
+    final current = _height.value;
+    var initVel = _currentHeightVelocity;
+    if (minVelocity != null && initVel < minVelocity) {
+      initVel = minVelocity;
+    }
+    final distance = target - current;
+    if (distance.abs() < vlSheetSettleTolerance.distance &&
+        initVel.abs() < vlSheetSettleTolerance.velocity) {
+      _stopSpring();
+      _height.value = target;
+      return;
+    }
+    _spring = SpringSimulation(
+      springDesc ?? _zFollowSpring,
+      current,
+      target,
+      initVel,
+      tolerance: vlSheetSettleTolerance,
+    );
+    _springTarget = target;
     if (_ticker.isActive) {
       _start = _now;
       _firstTick = false;
@@ -427,7 +485,7 @@ class _VlDockSheetState extends State<VlDockSheet>
     }
     final t = _now - _start;
     if (spring.isDone(t)) {
-      _height.value = spring.to;
+      _height.value = _springTarget;
       _stopSpring();
     } else {
       _height.value = spring.x(t);
@@ -489,22 +547,26 @@ class _VlDockSheetState extends State<VlDockSheet>
         overshoots: nextTarget > _height.value,
       );
       if (reduced) {
+        _preZ.jumpTo(0.0);
         _morph.jumpTo(widget.detent == VlDockDetent.docked ? 0.0 : 1.0);
         _dragX.jumpTo(0.0);
         _dragY.jumpTo(0.0);
       } else if (isOpeningFromDocked) {
+        _preZ.springTo(0.0, _zCollapseSpring);
         _morph.springTo(
           1.0,
           _zExpandSpring,
-          velocity: math.max(_morph.velocity, 1.8),
+          velocity: math.max(_morph.velocity, 2.0),
         );
         _dragX.springTo(0.0, _xyReturnSpring);
         _dragY.springTo(0.0, _xyReturnSpring);
       } else if (isClosingToDocked) {
+        _preZ.springTo(0.0, _zCollapseSpring);
         _morph.springTo(0.0, _zCollapseSpring);
         _dragX.springTo(0.0, _xyReturnSpring);
         _dragY.springTo(0.0, _xyReturnSpring);
       } else {
+        _preZ.springTo(0.0, _zCollapseSpring);
         _morph.springTo(1.0, _zExpandSpring);
       }
     }
@@ -633,12 +695,13 @@ class _VlDockSheetState extends State<VlDockSheet>
             if ((_height.value - detentTarget).abs() > 0.5) {
               _height.value = detentTarget;
             }
-          } else if ((_spring!.to - detentTarget).abs() > 0.5) {
+          } else if ((_springTarget - detentTarget).abs() > 0.5) {
             _settleTo(detentTarget, overshoots: false);
           }
         }
 
         final isExpanded = widget.detent != VlDockDetent.docked;
+        final showAsExpanded = isExpanded || _detached;
 
         final navWidget = hasNav
             ? VlDockSheetNavBridge(
@@ -653,60 +716,65 @@ class _VlDockSheetState extends State<VlDockSheet>
         bool isPureDownwardVector(Offset v, {double minDown = 22.0}) =>
             v.dy > minDown && v.dy.abs() > v.dx.abs() * 1.4;
 
-        void triggerElasticPopOpen({
+        void triggerDetachBurst({
+          required Offset fingerGlobal,
           required Offset velocity,
           required Offset delta,
+          required double dist,
         }) {
-          if (_didPopOpenDuringDrag) return;
-          _didPopOpenDuringDrag = true;
+          if (_detached) return;
+          _detached = true;
+          unawaited(HapticFeedback.mediumImpact());
+          _detachFingerGlobal = fingerGlobal;
+          _detachOriginDist = math.max(dist, 16.0);
+          _detachBaseH = dockedH + (halfH - dockedH) * 0.54;
+          _detachedFingerTargetH = _detachBaseH;
+
           final speed = velocity.distance;
-          final nextDetent = (-velocity.dy > 1100.0 && -delta.dy > 40.0)
-              ? VlDockDetent.full
-              : VlDockDetent.half;
-          final nextTarget = _targetForDetent(nextDetent, dockedH, halfH, fullH);
+          final currentOrbH = math.min(
+            metrics.hostWidth,
+            metrics.actionTriggerSize + _preZ.value.clamp(0.0, 1.0) * 34.0,
+          );
 
           if (reduced) {
-            _height.value = nextTarget;
+            _preZ.jumpTo(0.0);
             _morph.jumpTo(1.0);
             _dragX.jumpTo(0.0);
             _dragY.jumpTo(0.0);
+            _height.value = _detachBaseH;
           } else {
-            // XY -> Z pop-open: launch Z elastically while letting the whole
-            // expanding sheet carry real 2D throw momentum in the drag/flick
-            // direction before Z's restoring spring pulls XY back to center.
-            var throwVx = (velocity.dx * 0.44).clamp(-760.0, 760.0);
-            var throwVy = (velocity.dy * 0.34).clamp(-560.0, 440.0);
-            if (throwVx.abs() < 120.0 && delta.dx.abs() > 14.0) {
-              throwVx = delta.dx.sign * 160.0;
-            }
-            if (throwVy.abs() < 100.0 && delta.dy.abs() > 14.0) {
-              throwVy = delta.dy.sign * 130.0;
-            }
-            _dragX.springTo(0.0, _xyReturnSpring, velocity: throwVx);
-            _dragY.springTo(0.0, _xyReturnSpring, velocity: throwVy);
+            // Sudden Android-Predictive-Back-style Z burst partway into an
+            // emerging sheet while morphing 1:1 orb -> sheet and homing XY -> 0.
+            _height.value = math.max(_height.value, currentOrbH);
+            _followLiveHeight(
+              _detachBaseH,
+              minVelocity: math.max(920.0, speed * 0.72),
+              springDesc: _zDetachBurstSpring,
+            );
             _morph.springTo(
               1.0,
               _zExpandSpring,
-              velocity: (2.2 + speed / 550.0).clamp(2.2, 5.5),
+              velocity: (3.4 + speed / 500.0).clamp(3.4, 5.8),
             );
-            _settleTo(
-              nextTarget,
-              velocity: math.max(560.0, speed * 0.72),
-              overshoots: true,
-            );
-          }
+            _preZ.springTo(0.0, _zCollapseSpring);
 
-          if (nextDetent != widget.detent) {
-            widget.onDetentChanged(nextDetent);
-          } else {
-            setState(() {});
+            // Z -> XY homing: brief bounded throw momentum on fast directional
+            // flicks, then strictly returning to centered 0.0 even while held!
+            final throwVx = (velocity.dx * 0.28).clamp(-420.0, 420.0);
+            final throwVy = (velocity.dy * 0.20).clamp(-320.0, 220.0);
+            _dragX.springTo(0.0, _xyReturnSpring, velocity: throwVx);
+            _dragY.springTo(0.0, _xyReturnSpring, velocity: throwVy);
           }
+          setState(() {});
         }
 
-        // 2D elastic pointer handler on the docked `+` circle / flush FAB:
-        // zero-slop Listener + VelocityTracker (matching VlBottomDock) so pixel-1
-        // XY movement pulls the orb elastically, excites Z pre-lift, and pops
-        // open on distance or sudden directional acceleration with XY momentum.
+        // 3-stage Android-Predictive-Back-style 2D pointer handler on `+`:
+        // 1) Pre-detach: drags ONLY the 1:1 `+` orb in XY while Z (_preZ) grows
+        //    strictly 1:1 (`width == height`) following the finger continuously.
+        // 2) Threshold detach: haptic pop + sudden Z speed burst partway into a
+        //    full-width sheet + immediate Z -> XY homing back to center (0, 0).
+        // 3) Post-detach live follow: finger continues expanding/lowering the
+        //    sheet smoothly; release commits half/full or cancels to docked.
         void onTriggerPointerDown(PointerDownEvent e) {
           if (e.kind == PointerDeviceKind.mouse &&
               e.buttons != kPrimaryMouseButton) {
@@ -721,7 +789,11 @@ class _VlDockSheetState extends State<VlDockSheet>
           _lastPanTime = e.timeStamp;
           _smoothedPanVel = Offset.zero;
           _triggerMaxDist = 0.0;
-          _didPopOpenDuringDrag = false;
+          _detached = false;
+          _detachFingerGlobal = e.position;
+          _detachOriginDist = 0.0;
+          _detachBaseH = dockedH;
+          _detachedFingerTargetH = dockedH;
           _triggerPressing.value = true;
         }
 
@@ -755,62 +827,96 @@ class _VlDockSheetState extends State<VlDockSheet>
             _navScaleSpring.jumpTo(1.0);
           }
 
-          if (_didPopOpenDuringDrag) {
-            // Once Z has popped open, keep XY strongly centered (Z -> XY)
-            // with only gentle damped sway if the finger keeps pulling.
-            if (!reduced) {
-              _dragX.springTo(
-                vlRubberBand(delta.dx * 0.14, 18.0),
-                _xyReturnSpring,
+          if (_detached) {
+            // Stage 3: Post-detach live finger follow along Z while XY stays
+            // strictly homing to 0.0 (never pinned to cumulative delta.dx).
+            final extraUp = _detachFingerGlobal.dy - e.position.dy;
+            double rawTargetH;
+            if (extraUp >= 0.0) {
+              final extraRadial =
+                  math.max(0.0, dist - _detachOriginDist) * 0.40;
+              rawTargetH = _detachBaseH + extraUp * 1.18 + extraRadial;
+            } else {
+              final availDown = math.max(
+                52.0,
+                (_panStartGlobal.dy - _detachFingerGlobal.dy) + 32.0,
               );
-              _dragY.springTo(
-                vlRubberBand(delta.dy * 0.10, 14.0),
-                _xyReturnSpring,
+              final downGain = ((_detachBaseH - dockedH) / availDown).clamp(
+                2.2,
+                4.2,
               );
+              rawTargetH = _detachBaseH + extraUp * downGain;
             }
+
+            // Sliding back toward the starting `+` origin previews cancel just
+            // like Android predictive back returning to the screen edge.
+            if (extraUp <= 8.0 && dist < _detachOriginDist * 0.65) {
+              final returnRatio =
+                  (1.0 - dist / (_detachOriginDist * 0.65)).clamp(0.0, 1.0);
+              final cancelPreviewH = dockedH + 24.0;
+              rawTargetH =
+                  rawTargetH + (cancelPreviewH - rawTargetH) * returnRatio;
+            }
+
+            final fingerTargetH = _applyRubberBand(rawTargetH, dockedH, fullH);
+            _detachedFingerTargetH = fingerTargetH;
+            _followLiveHeight(fingerTargetH, springDesc: _zFollowSpring);
             return;
           }
 
-          if (reduced) {
-            if (!isPureDownwardVector(delta) &&
-                (dist >= 44.0 || -delta.dy >= 34.0)) {
-              triggerElasticPopOpen(velocity: _smoothedPanVel, delta: delta);
-            }
-            return;
-          }
-
+          // Stage 1: Pre-detach live 1:1 orb tracking in XY + Z
           final pureDown = isPureDownwardVector(delta);
+          if (reduced) {
+            if (!pureDown && (dist >= 48.0 || -delta.dy >= 38.0)) {
+              triggerDetachBurst(
+                fingerGlobal: e.position,
+                velocity: _smoothedPanVel,
+                delta: delta,
+                dist: dist,
+              );
+            }
+            return;
+          }
+
           final tx = vlRubberBand(
-            delta.dx * (pureDown ? 0.45 : 0.88),
-            pureDown ? 24.0 : 56.0,
+            delta.dx * (pureDown ? 0.42 : 0.78),
+            pureDown ? 22.0 : 52.0,
           );
           final ty = vlRubberBand(
-            delta.dy * (pureDown ? 0.68 : 0.88),
-            pureDown ? 42.0 : 60.0,
+            delta.dy * (pureDown ? 0.62 : 0.78),
+            pureDown ? 38.0 : 56.0,
           );
           _dragX.springTo(tx, _xyTrackSpring);
           _dragY.springTo(ty, _xyTrackSpring);
 
           if (pureDown) {
+            _preZ.springTo(0.0, _zPreLiftSpring);
             _morph.springTo(0.0, _zPreLiftSpring);
             return;
           }
 
-          // XY -> Z pre-lift coupling: 2D pull tension lifts & swells Z
-          // before crossing the snap-open threshold.
-          final xyEnergy =
-              ((dist / 50.0) + (speed / 1400.0) * 0.45).clamp(0.0, 1.0);
-          _morph.springTo(0.18 * xyEnergy, _zPreLiftSpring);
+          // Continuous 1:1 Z expansion following pull distance (reversible if
+          // finger pulls back toward origin before threshold).
+          final pullProgress = math
+              .max(dist / 58.0, (-delta.dy) / 48.0)
+              .clamp(0.0, 1.0);
+          _preZ.springTo(pullProgress, _zPreLiftSpring);
 
-          final crossedDistance = dist >= 44.0 || -delta.dy >= 34.0;
+          // Stage 2: Detach threshold (distance OR sudden directional accel)
+          final crossedDistance = dist >= 58.0 || -delta.dy >= 48.0;
           final suddenAccel =
-              (speed >= 500.0 && dist >= 16.0) ||
-              (accel >= 2400.0 && speed >= 320.0 && dist >= 12.0);
+              (speed >= 620.0 && dist >= 24.0) ||
+              (accel >= 2800.0 && speed >= 380.0 && dist >= 18.0);
           if (crossedDistance || suddenAccel) {
             final launchVel = instVel.distance >= _smoothedPanVel.distance
                 ? instVel
                 : _smoothedPanVel;
-            triggerElasticPopOpen(velocity: launchVel, delta: delta);
+            triggerDetachBurst(
+              fingerGlobal: e.position,
+              velocity: launchVel,
+              delta: delta,
+              dist: dist,
+            );
           }
         }
 
@@ -820,12 +926,13 @@ class _VlDockSheetState extends State<VlDockSheet>
               _triggerTracker?.getVelocity().pixelsPerSecond ?? _smoothedPanVel;
           final totalDelta = e.position - _panStartGlobal;
           final wasDragging = _triggerDragging;
-          final wasPopped = _didPopOpenDuringDrag;
+          final wasDetached = _detached;
           final maxDist = _triggerMaxDist;
+          final liveFingerTargetH = _detachedFingerTargetH;
           _triggerPointer = null;
           _triggerTracker = null;
           _triggerDragging = false;
-          _didPopOpenDuringDrag = false;
+          _detached = false;
           if (_triggerPressing.value) _triggerPressing.value = false;
 
           if (!wasDragging && maxDist < 8.0) {
@@ -833,29 +940,80 @@ class _VlDockSheetState extends State<VlDockSheet>
             return;
           }
 
-          if (!wasPopped) {
+          if (!wasDetached) {
+            // Fast non-downward flick before crossing distance threshold still
+            // commits to half with brief XY throw momentum -> center homing.
             final fastNonDownFlick =
-                releaseVel.distance >= 320.0 &&
+                releaseVel.distance >= 380.0 &&
                 !isPureDownwardVector(releaseVel, minDown: 180.0);
             if (fastNonDownFlick) {
-              triggerElasticPopOpen(velocity: releaseVel, delta: totalDelta);
+              final nextDetent =
+                  (-releaseVel.dy > 1100.0 && -totalDelta.dy > 32.0)
+                  ? VlDockDetent.full
+                  : VlDockDetent.half;
+              final nextTarget = _targetForDetent(
+                nextDetent,
+                dockedH,
+                halfH,
+                fullH,
+              );
+              if (reduced) {
+                _preZ.jumpTo(0.0);
+                _morph.jumpTo(1.0);
+                _dragX.jumpTo(0.0);
+                _dragY.jumpTo(0.0);
+                _height.value = nextTarget;
+              } else {
+                final currentOrbH = math.min(
+                  metrics.hostWidth,
+                  metrics.actionTriggerSize +
+                      _preZ.value.clamp(0.0, 1.0) * 34.0,
+                );
+                _height.value = math.max(_height.value, currentOrbH);
+                _settleTo(
+                  nextTarget,
+                  velocity: math.max(640.0, releaseVel.distance * 0.65),
+                  overshoots: true,
+                );
+                _morph.springTo(
+                  1.0,
+                  _zExpandSpring,
+                  velocity: (3.0 + releaseVel.distance / 520.0).clamp(3.0, 5.5),
+                );
+                _preZ.springTo(0.0, _zCollapseSpring);
+                _dragX.springTo(
+                  0.0,
+                  _xyReturnSpring,
+                  velocity: (releaseVel.dx * 0.28).clamp(-420.0, 420.0),
+                );
+                _dragY.springTo(
+                  0.0,
+                  _xyReturnSpring,
+                  velocity: (releaseVel.dy * 0.20).clamp(-320.0, 220.0),
+                );
+              }
+              widget.onDetentChanged(nextDetent);
               return;
             }
+
+            // Released before detach -> smoothly shrink 1:1 orb back to docked
             if (reduced) {
+              _preZ.jumpTo(0.0);
               _dragX.jumpTo(0.0);
               _dragY.jumpTo(0.0);
               _morph.jumpTo(0.0);
               _height.value = dockedH;
             } else {
+              _preZ.springTo(0.0, _zCollapseSpring);
               _dragX.springTo(
                 0.0,
                 _xyReturnSpring,
-                velocity: (releaseVel.dx * 0.28).clamp(-420.0, 420.0),
+                velocity: (releaseVel.dx * 0.24).clamp(-360.0, 360.0),
               );
               _dragY.springTo(
                 0.0,
                 _xyReturnSpring,
-                velocity: (releaseVel.dy * 0.28).clamp(-420.0, 420.0),
+                velocity: (releaseVel.dy * 0.24).clamp(-360.0, 360.0),
               );
               _morph.springTo(0.0, _zCollapseSpring);
               _settleTo(dockedH, overshoots: false);
@@ -864,36 +1022,89 @@ class _VlDockSheetState extends State<VlDockSheet>
             return;
           }
 
-          if (!reduced) {
+          // Post-detach release: commit to half / full or cancel back to docked
+          final cancelThreshold = dockedH + (halfH - dockedH) * 0.30;
+          final strongDownFlick =
+              releaseVel.dy > 420.0 &&
+              releaseVel.dy > releaseVel.dx.abs() * 1.1;
+          final strongUpFlick =
+              -releaseVel.dy > 680.0 &&
+              -releaseVel.dy > releaseVel.dx.abs() * 1.1;
+          final projectedFingerH =
+              liveFingerTargetH + (-releaseVel.dy) * vlSheetProjectionTime;
+
+          final VlDockDetent nextDetent;
+          if (strongDownFlick || projectedFingerH < cancelThreshold) {
+            nextDetent = VlDockDetent.docked;
+          } else if (strongUpFlick ||
+              projectedFingerH > (halfH + fullH) * 0.5) {
+            nextDetent = VlDockDetent.full;
+          } else {
+            nextDetent = VlDockDetent.half;
+          }
+
+          final nextTarget = _targetForDetent(
+            nextDetent,
+            dockedH,
+            halfH,
+            fullH,
+          );
+          if (reduced) {
+            _preZ.jumpTo(0.0);
+            _morph.jumpTo(nextDetent == VlDockDetent.docked ? 0.0 : 1.0);
+            _dragX.jumpTo(0.0);
+            _dragY.jumpTo(0.0);
+            _height.value = nextTarget;
+          } else {
+            final curVel = _currentHeightVelocity;
+            final launchVel = nextDetent == VlDockDetent.docked
+                ? math.min(curVel, -releaseVel.dy)
+                : math.max(curVel, -releaseVel.dy);
+            _settleTo(
+              nextTarget,
+              velocity: launchVel,
+              overshoots: nextDetent != VlDockDetent.docked,
+            );
+            _preZ.springTo(0.0, _zCollapseSpring);
+            _morph.springTo(
+              nextDetent == VlDockDetent.docked ? 0.0 : 1.0,
+              nextDetent == VlDockDetent.docked
+                  ? _zCollapseSpring
+                  : _zExpandSpring,
+            );
             _dragX.springTo(0.0, _xyReturnSpring);
             _dragY.springTo(0.0, _xyReturnSpring);
           }
-          setState(() {});
+
+          if (nextDetent != widget.detent) {
+            widget.onDetentChanged(nextDetent);
+          } else {
+            setState(() {});
+          }
         }
 
         void onTriggerPointerCancel(PointerCancelEvent e) {
           if (e.pointer != _triggerPointer) return;
-          final wasPopped = _didPopOpenDuringDrag;
           _triggerPointer = null;
           _triggerTracker = null;
           _triggerDragging = false;
-          _didPopOpenDuringDrag = false;
+          _detached = false;
           if (_triggerPressing.value) _triggerPressing.value = false;
-          if (!wasPopped) {
-            if (reduced) {
-              _dragX.jumpTo(0.0);
-              _dragY.jumpTo(0.0);
-              _morph.jumpTo(0.0);
-              _height.value = dockedH;
-            } else {
-              _dragX.springTo(0.0, _xyReturnSpring);
-              _dragY.springTo(0.0, _xyReturnSpring);
-              _morph.springTo(0.0, _zCollapseSpring);
-              _settleTo(dockedH, overshoots: false);
-            }
-          } else if (!reduced) {
+          if (reduced) {
+            _preZ.jumpTo(0.0);
+            _dragX.jumpTo(0.0);
+            _dragY.jumpTo(0.0);
+            _morph.jumpTo(isExpanded ? 1.0 : 0.0);
+            _height.value = detentTarget;
+          } else {
+            _preZ.springTo(0.0, _zCollapseSpring);
             _dragX.springTo(0.0, _xyReturnSpring);
             _dragY.springTo(0.0, _xyReturnSpring);
+            _morph.springTo(
+              isExpanded ? 1.0 : 0.0,
+              isExpanded ? _zExpandSpring : _zCollapseSpring,
+            );
+            _settleTo(detentTarget, overshoots: false);
           }
           setState(() {});
         }
@@ -917,7 +1128,9 @@ class _VlDockSheetState extends State<VlDockSheet>
           final dx = d.globalPosition.dx - _dragStartGlobalX;
           _dragRawH = _applyRubberBand(_dragStartH - dy, dockedH, fullH);
           _height.value = _dragRawH;
-          final collapseZone = math.max(1.0, (halfH - dockedH) * 0.55);
+          // Keep full sheet width while scrubbing above the lower collapse zone
+          // so dragging down never squishes into a narrow corner column.
+          final collapseZone = math.max(1.0, (halfH - dockedH) * 0.34);
           final targetMorph = ((_dragRawH - dockedH) / collapseZone).clamp(
             0.0,
             1.0,
@@ -926,7 +1139,7 @@ class _VlDockSheetState extends State<VlDockSheet>
             _morph.jumpTo(targetMorph);
           } else {
             _morph.springTo(targetMorph, _xyTrackSpring);
-            _dragX.springTo(vlRubberBand(dx * 0.20, 26.0), _xyTrackSpring);
+            _dragX.springTo(vlRubberBand(dx * 0.16, 20.0), _xyTrackSpring);
           }
         }
 
@@ -950,10 +1163,12 @@ class _VlDockSheetState extends State<VlDockSheet>
             overshoots: next != VlDockDetent.docked,
           );
           if (reduced) {
+            _preZ.jumpTo(0.0);
             _morph.jumpTo(next == VlDockDetent.docked ? 0.0 : 1.0);
             _dragX.jumpTo(0.0);
             _dragY.jumpTo(0.0);
           } else {
+            _preZ.springTo(0.0, _zCollapseSpring);
             _morph.springTo(
               next == VlDockDetent.docked ? 0.0 : 1.0,
               next == VlDockDetent.docked ? _zCollapseSpring : _zExpandSpring,
@@ -989,10 +1204,12 @@ class _VlDockSheetState extends State<VlDockSheet>
           _headerDragging = false;
           _settleTo(detentTarget, overshoots: false);
           if (reduced) {
+            _preZ.jumpTo(0.0);
             _morph.jumpTo(isExpanded ? 1.0 : 0.0);
             _dragX.jumpTo(0.0);
             _dragY.jumpTo(0.0);
           } else {
+            _preZ.springTo(0.0, _zCollapseSpring);
             _morph.springTo(
               isExpanded ? 1.0 : 0.0,
               isExpanded ? _zExpandSpring : _zCollapseSpring,
@@ -1006,6 +1223,7 @@ class _VlDockSheetState extends State<VlDockSheet>
         return AnimatedBuilder(
           animation: Listenable.merge([
             _height,
+            _preZ,
             _morph,
             _dragX,
             _dragY,
@@ -1016,11 +1234,13 @@ class _VlDockSheetState extends State<VlDockSheet>
           builder: (context, bodyChild) {
             final rawActiveH = _headerDragging ? _dragRawH : _height.value;
             final rawMorph = reduced
-                ? (isExpanded ? 1.0 : 0.0)
+                ? (showAsExpanded ? 1.0 : 0.0)
                 : _morph.value;
+            final preZ = reduced ? 0.0 : _preZ.value.clamp(0.0, 1.0);
             final frame = metrics.frameForHeight(
               rawActiveH,
               morphOverride: rawMorph,
+              preDetachGrowth: preZ,
             );
             final rubberDownOffset = frame.rubberDownOffset;
             final expandRatio = frame.expandRatio;
@@ -1029,15 +1249,17 @@ class _VlDockSheetState extends State<VlDockSheet>
                 ? 0.0
                 : (rawMorph - morphFactor).clamp(-0.08, 0.12);
 
-            final navFade = reduced ? (isExpanded ? 0.0 : 1.0) : frame.navFade;
+            final navFade = reduced
+                ? (showAsExpanded ? 0.0 : 1.0)
+                : frame.navFade;
             final triggerFade = reduced
-                ? (isExpanded ? 0.0 : 1.0)
+                ? (showAsExpanded ? 0.0 : 1.0)
                 : frame.triggerFade;
             final headerFade = reduced
-                ? (isExpanded ? 1.0 : 0.0)
+                ? (showAsExpanded ? 1.0 : 0.0)
                 : frame.headerFade;
             final bodyFade = reduced
-                ? (isExpanded ? 1.0 : 0.0)
+                ? (showAsExpanded ? 1.0 : 0.0)
                 : frame.bodyFade;
             final navShrinkScale = reduced ? 1.0 : frame.navShrinkScale;
 
@@ -1123,220 +1345,221 @@ class _VlDockSheetState extends State<VlDockSheet>
             final expandedSheetInterior = Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Opacity(
-                  opacity: headerFade,
-                  child: MouseRegion(
-                    cursor: _isDragging
-                        ? SystemMouseCursors.grabbing
-                        : SystemMouseCursors.grab,
-                    onEnter: (_) => _handleHover.value = true,
-                    onExit: (_) => _handleHover.value = false,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _toggleHeaderDetent,
-                      onPanStart: startHeaderPan,
-                      onPanUpdate: updateHeaderPan,
-                      onPanEnd: endHeaderPan,
-                      onPanCancel: cancelHeaderPan,
-                      child: SizedBox(
-                        key: const ValueKey('vl-dock-sheet-header'),
-                        height: headerH,
-                        child: Stack(
-                          children: [
-                            Positioned(
-                              top: handleTop,
-                              left: 0,
-                              right: 0,
-                              child: Center(
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 220),
-                                  curve: VlMotion.decel,
-                                  width: handleActive
-                                      ? 64
-                                      : (hasNav ? 48 : 38),
-                                  height: handleHeight,
-                                  decoration: BoxDecoration(
-                                    color: (handleActive || hasNav)
-                                        ? t.primary.base
-                                        : t.sashHandle,
-                                    borderRadius: BorderRadius.circular(2),
-                                  ),
+                MouseRegion(
+                  cursor: _isDragging
+                      ? SystemMouseCursors.grabbing
+                      : SystemMouseCursors.grab,
+                  onEnter: (_) => _handleHover.value = true,
+                  onExit: (_) => _handleHover.value = false,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _toggleHeaderDetent,
+                    onPanStart: startHeaderPan,
+                    onPanUpdate: updateHeaderPan,
+                    onPanEnd: endHeaderPan,
+                    onPanCancel: cancelHeaderPan,
+                    child: SizedBox(
+                      key: const ValueKey('vl-dock-sheet-header'),
+                      height: headerH,
+                      child: Stack(
+                        children: [
+                          Positioned(
+                            top: handleTop,
+                            left: 0,
+                            right: 0,
+                            child: Center(
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 220),
+                                curve: VlMotion.decel,
+                                width: handleActive
+                                    ? 64
+                                    : (hasNav ? 48 : 38),
+                                height: handleHeight,
+                                decoration: BoxDecoration(
+                                  color: (handleActive || hasNav)
+                                      ? t.primary.base
+                                      : t.sashHandle,
+                                  borderRadius: BorderRadius.circular(2),
                                 ),
                               ),
                             ),
-                            Positioned.fill(
-                              child: Padding(
-                                padding: EdgeInsets.fromLTRB(
-                                  headerPadX,
-                                  headerPadTop,
-                                  headerPadX,
-                                  headerPadBottom,
-                                ),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Expanded(
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.center,
-                                        children: [
-                                          AnimatedContainer(
-                                            duration: VlMotion.normal,
-                                            curve: VlMotion.decel,
-                                            width: headerBtnSize,
-                                            height: headerBtnSize,
-                                            decoration: BoxDecoration(
-                                              color: isExpanded
-                                                  ? t.secondary.base
-                                                  : t.primary.base,
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: Center(
-                                              child: VlIcon(
-                                                widget.actionIcon,
-                                                size: headerIconSize,
-                                                color: isExpanded
-                                                    ? t.secondary.ink
-                                                    : t.primary.ink,
-                                              ),
+                          ),
+                          Positioned.fill(
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                headerPadX,
+                                headerPadTop,
+                                headerPadX,
+                                headerPadBottom,
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Expanded(
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        AnimatedContainer(
+                                          duration: VlMotion.normal,
+                                          curve: VlMotion.decel,
+                                          width: headerBtnSize,
+                                          height: headerBtnSize,
+                                          decoration: BoxDecoration(
+                                            color: showAsExpanded
+                                                ? t.secondary.base
+                                                : t.primary.base,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: Center(
+                                            child: VlIcon(
+                                              widget.actionIcon,
+                                              size: headerIconSize,
+                                              color: showAsExpanded
+                                                  ? t.secondary.ink
+                                                  : t.primary.ink,
                                             ),
                                           ),
-                                          const SizedBox(width: 9),
-                                          Flexible(
+                                        ),
+                                        const SizedBox(width: 9),
+                                        Flexible(
+                                          child: Text(
+                                            widget.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: t.textPrimary,
+                                              fontSize: scale.fontBase,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                        if (widget.badge != null) ...[
+                                          const SizedBox(width: 8),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 9,
+                                              vertical: 2,
+                                            ),
+                                            decoration: ShapeDecoration(
+                                              color: t.secondary.soft,
+                                              shape: const StadiumBorder(),
+                                            ),
                                             child: Text(
-                                              widget.title,
+                                              widget.badge!,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
-                                                color: t.textPrimary,
-                                                fontSize: scale.fontBase,
-                                                fontWeight: FontWeight.w800,
+                                                color: t.secondary.text,
+                                                fontSize: scale.fontXs,
+                                                fontWeight: FontWeight.w700,
                                               ),
                                             ),
                                           ),
-                                          if (widget.badge != null) ...[
-                                            const SizedBox(width: 8),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 9,
-                                                    vertical: 2,
-                                                  ),
-                                              decoration: ShapeDecoration(
-                                                color: t.secondary.soft,
-                                                shape: const StadiumBorder(),
-                                              ),
-                                              child: Text(
-                                                widget.badge!,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  color: t.secondary.text,
-                                                  fontSize: scale.fontXs,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
                                         ],
-                                      ),
+                                      ],
                                     ),
-                                    const SizedBox(width: 8),
-                                    MouseRegion(
-                                      cursor: SystemMouseCursors.click,
-                                      child: VlElasticPress(
-                                        enabled: !_isDragging,
-                                        onPressedChanged: (active) {
-                                          if (_detentPressing.value != active) {
-                                            _detentPressing.value = active;
-                                          }
-                                        },
-                                        child: GestureDetector(
-                                          behavior: HitTestBehavior.opaque,
-                                          onTap: _cycleDetent,
-                                          child: ValueListenableBuilder<bool>(
-                                            valueListenable: _detentPressing,
-                                            builder: (context, pressing, _) {
-                                              final baseBg = isExpanded
-                                                  ? t.primary.base
-                                                  : t.bgElevated;
-                                              final btnBg = pressing
-                                                  ? vlPressBrighten(
-                                                      baseBg,
-                                                      tokens: t,
-                                                    )
-                                                  : baseBg;
-                                              return AnimatedContainer(
-                                                key: const ValueKey(
-                                                  'vl-dock-detent-btn',
-                                                ),
-                                                duration: pressing
-                                                    ? VlMotion.fast
+                                  ),
+                                  const SizedBox(width: 8),
+                                  MouseRegion(
+                                    cursor: SystemMouseCursors.click,
+                                    child: VlElasticPress(
+                                      enabled: !_isDragging,
+                                      onPressedChanged: (active) {
+                                        if (_detentPressing.value != active) {
+                                          _detentPressing.value = active;
+                                        }
+                                      },
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: _cycleDetent,
+                                        child: ValueListenableBuilder<bool>(
+                                          valueListenable: _detentPressing,
+                                          builder: (context, pressing, _) {
+                                            final baseBg = showAsExpanded
+                                                ? t.primary.base
+                                                : t.bgElevated;
+                                            final btnBg = pressing
+                                                ? vlPressBrighten(
+                                                    baseBg,
+                                                    tokens: t,
+                                                  )
+                                                : baseBg;
+                                            return AnimatedContainer(
+                                              key: const ValueKey(
+                                                'vl-dock-detent-btn',
+                                              ),
+                                              duration: pressing
+                                                  ? VlMotion.fast
+                                                  : VlMotion.normal,
+                                              curve: VlMotion.decel,
+                                              height: headerBtnSize,
+                                              width: headerBtnSize,
+                                              decoration: BoxDecoration(
+                                                color: btnBg,
+                                                shape: BoxShape.circle,
+                                              ),
+                                              alignment: Alignment.center,
+                                              child: AnimatedSwitcher(
+                                                duration: reduced
+                                                    ? VlMotion.reducedFade
                                                     : VlMotion.normal,
-                                                curve: VlMotion.decel,
-                                                height: headerBtnSize,
-                                                width: headerBtnSize,
-                                                decoration: BoxDecoration(
-                                                  color: btnBg,
-                                                  shape: BoxShape.circle,
-                                                ),
-                                                alignment: Alignment.center,
-                                                child: AnimatedSwitcher(
-                                                  duration: reduced
-                                                      ? VlMotion.reducedFade
-                                                      : VlMotion.normal,
-                                                  switchInCurve:
-                                                      VlMotion.continuity,
-                                                  switchOutCurve:
-                                                      VlMotion.continuity,
-                                                  transitionBuilder:
-                                                      (child, anim) =>
-                                                          FadeTransition(
-                                                            opacity: anim,
-                                                            child: reduced
-                                                                ? child
-                                                                : ScaleTransition(
-                                                                    scale: Tween<double>(
-                                                                      begin:
-                                                                          0.84,
-                                                                      end: 1.0,
-                                                                    ).animate(
-                                                                      anim,
-                                                                    ),
-                                                                    child:
-                                                                        child,
+                                                switchInCurve:
+                                                    VlMotion.continuity,
+                                                switchOutCurve:
+                                                    VlMotion.continuity,
+                                                transitionBuilder:
+                                                    (child, anim) =>
+                                                        FadeTransition(
+                                                          opacity: anim,
+                                                          child: reduced
+                                                              ? child
+                                                              : ScaleTransition(
+                                                                  scale: Tween<double>(
+                                                                    begin: 0.84,
+                                                                    end: 1.0,
+                                                                  ).animate(
+                                                                    anim,
                                                                   ),
-                                                          ),
-                                                  child: VlIcon(
-                                                    key: ValueKey(
-                                                      widget.detent,
-                                                    ),
-                                                    widget.detent ==
-                                                            VlDockDetent.docked
-                                                        ? 'chevron-up'
-                                                        : (widget.detent ==
+                                                                  child: child,
+                                                                ),
+                                                        ),
+                                                child: VlIcon(
+                                                  key: ValueKey(
+                                                    showAsExpanded
+                                                        ? (widget.detent ==
                                                                   VlDockDetent
-                                                                      .half
-                                                              ? 'expand'
-                                                              : 'chevron-down'),
-                                                    size: headerIconSize,
-                                                    color: isExpanded
-                                                        ? t.primary.ink
-                                                        : t.textPrimary,
+                                                                      .full
+                                                              ? VlDockDetent
+                                                                    .full
+                                                              : VlDockDetent
+                                                                    .half)
+                                                        : VlDockDetent.docked,
                                                   ),
+                                                  !showAsExpanded
+                                                      ? 'chevron-up'
+                                                      : (widget.detent ==
+                                                                VlDockDetent
+                                                                    .full
+                                                            ? 'chevron-down'
+                                                            : 'expand'),
+                                                  size: headerIconSize,
+                                                  color: showAsExpanded
+                                                      ? t.primary.ink
+                                                      : t.textPrimary,
                                                 ),
-                                              );
-                                            },
-                                          ),
+                                              ),
+                                            );
+                                          },
                                         ),
                                       ),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1395,25 +1618,30 @@ class _VlDockSheetState extends State<VlDockSheet>
               ],
             );
 
+            final zLiftShadow = math.max(morphFactor, preZ * 0.72);
             final cardContainer = DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: effectiveBorderRadius,
-                boxShadow: (!reduced && (morphFactor > 0.02 || isFlush))
+                boxShadow: (!reduced && (zLiftShadow > 0.02 || isFlush))
                     ? [
                         BoxShadow(
                           color: Colors.black.withValues(
                             alpha: isFlush
                                 ? ((t.isDark ? 0.36 : 0.16) *
-                                      (1.0 - morphFactor) +
-                                  (t.isDark ? 0.36 : 0.14) * morphFactor)
-                                : (t.isDark ? 0.36 : 0.14) * morphFactor,
+                                          (1.0 - morphFactor) *
+                                          (1.0 + preZ * 0.35) +
+                                      (t.isDark ? 0.36 : 0.14) * morphFactor)
+                                : (t.isDark ? 0.36 : 0.14) * zLiftShadow,
                           ),
                           blurRadius: isFlush
-                              ? (14.0 + 10.0 * morphFactor)
-                              : 24.0,
+                              ? (14.0 + 8.0 * preZ + 10.0 * morphFactor)
+                              : (10.0 + 14.0 * zLiftShadow),
                           offset: Offset(
                             0,
-                            isFlush ? (4.0 - 8.0 * morphFactor) : -4.0,
+                            isFlush
+                                ? (4.0 + 3.0 * preZ - 8.0 * morphFactor)
+                                : (6.0 * (1.0 - morphFactor) -
+                                      4.0 * morphFactor),
                           ),
                         ),
                       ]
@@ -1469,17 +1697,17 @@ class _VlDockSheetState extends State<VlDockSheet>
                               ),
                       ),
                     ),
-                    // Full-width sheet interior revealed smoothly as the
-                    // detached circular `+` trigger morphs into the sheet.
+                    // Full-width sheet interior revealed cleanly once the
+                    // detached circular `+` orb has morphed past 62% width.
                     Positioned.fill(
                       child: ExcludeFocus(
-                        excluding: morphFactor < 0.50,
+                        excluding: morphFactor < 0.62,
                         child: IgnorePointer(
-                          ignoring: morphFactor < 0.50,
+                          ignoring: morphFactor < 0.62 || _triggerDragging,
                           child: Opacity(
-                            opacity: morphFactor.clamp(0.0, 1.0),
+                            opacity: headerFade,
                             child: OverflowBox(
-                              alignment: Alignment.topRight,
+                              alignment: Alignment.topCenter,
                               minWidth: constraints.maxWidth,
                               maxWidth: constraints.maxWidth,
                               minHeight: math.max(
@@ -1503,7 +1731,8 @@ class _VlDockSheetState extends State<VlDockSheet>
                       ),
                     ),
                     // Docked detached circular `+` trigger (or flush FAB) that
-                    // responds to taps and 2D elastic pulls / sideways flicks.
+                    // grows strictly 1:1 pre-detach, bursts partway into the
+                    // sheet at threshold, and keeps tracking live finger height.
                     Positioned.fill(
                       child: ExcludeFocus(
                         excluding: isExpanded,
@@ -1533,7 +1762,8 @@ class _VlDockSheetState extends State<VlDockSheet>
                                     child: Transform.scale(
                                       scale: reduced
                                           ? 1.0
-                                          : (1.0 - 0.18 * morphFactor),
+                                          : ((1.0 + preZ * 0.16) *
+                                                (1.0 - 0.18 * morphFactor)),
                                       child: VlIcon(
                                         widget.actionIcon,
                                         key: const ValueKey(
@@ -1568,34 +1798,18 @@ class _VlDockSheetState extends State<VlDockSheet>
 
             final dxOffset = reduced ? 0.0 : _dragX.value;
             final dyOffset = reduced ? 0.0 : _dragY.value;
-            final pullMag = math.sqrt(
-              dxOffset * dxOffset + dyOffset * dyOffset,
-            );
-            // Coupled XY <-> Z elastic visual deformation:
-            // - Pulling in XY swells & stretches the orb along Z before snap-open
-            // - Expanding Z breathes gently with spring overshoot while centering XY
-            final preZScale = reduced
+            // Strict 1:1 isotropic scale before detach (`morphOvershoot == 0`),
+            // with subtle isotropic spring breath during orb -> sheet pop.
+            final overshootScale = reduced
                 ? 1.0
-                : 1.0 +
-                      (1.0 - morphFactor) *
-                          (0.10 * (pullMag / 48.0).clamp(0.0, 1.0));
-            final overshootScale = 1.0 + morphOvershoot * 0.40;
-            final stretch = reduced
-                ? 0.0
-                : (1.0 - morphFactor * 0.72) *
-                      0.06 *
-                      vlSaturate((dxOffset.abs() - dyOffset.abs()) / 36.0);
-            final elasticSx = (overshootScale * preZScale * (1.0 + stretch))
-                .clamp(0.92, 1.14);
-            final elasticSy = (overshootScale * preZScale * (1.0 - stretch))
-                .clamp(0.92, 1.14);
+                : (1.0 + morphOvershoot * 0.32).clamp(0.95, 1.06);
 
             final sheetCard = VlGestureIgnoreZone(
               child: Transform.translate(
                 offset: Offset(dxOffset, dyOffset + rubberDownOffset),
-                child: Transform(
+                child: Transform.scale(
+                  scale: overshootScale,
                   alignment: Alignment.center,
-                  transform: Matrix4.diagonal3Values(elasticSx, elasticSy, 1.0),
                   child: AnimatedScale(
                     scale: triggerPressScale,
                     duration: VlMotion.fast,
@@ -1637,9 +1851,9 @@ class _VlDockSheetState extends State<VlDockSheet>
                           ? metrics.navHeight + metrics.safeBottom
                           : metrics.navHeight,
                       child: IgnorePointer(
-                        ignoring: morphFactor > 0.05,
+                        ignoring: morphFactor > 0.05 || _detached,
                         child: ExcludeFocus(
-                          excluding: morphFactor > 0.05,
+                          excluding: morphFactor > 0.05 || _detached,
                           child: Opacity(
                             opacity: navFade,
                             child: Transform.scale(
