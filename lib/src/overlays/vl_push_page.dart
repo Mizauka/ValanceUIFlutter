@@ -246,6 +246,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
   bool _backDriving = false;
   double? _backBaseX;
   bool _openDriving = false;
+  double _maxOpenVisibility = 0.0;
 
   late String _cachedTitle;
   late Widget _cachedChild;
@@ -479,6 +480,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       _closing = false;
       _hasSettledOpen = false;
       _openDriving = false;
+      _maxOpenVisibility = 0.0;
       _hasXInit = false;
       _measuredTargetTitleRect = null;
       _writeProgress(_visibility, 0.0);
@@ -552,24 +554,30 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
         final wasHidden = !_mountedPage;
         _mountedPage = true;
         _hasSettledOpen = false;
-        _hasXInit = true;
+        _maxOpenVisibility = 0.0;
         _measuredTargetTitleRect = null;
         _headerCtrl.reset();
         _focusMemory.capture();
-        final initOpen = widget.openProgress?.value.clamp(0.0, 1.0);
-        if (initOpen != null && !VlMotion.reducedOf(context)) {
-          _openDriving = true;
-          _stopSpring();
-          _x.value = _lastW * (1.0 - initOpen);
+        if (wasHidden) {
+          // Let LayoutBuilder measure the exact live viewport width `w` on
+          // this frame before launching `_settleX` (avoids stale `_lastW`).
+          _hasXInit = false;
+          _openDriving = false;
+          _reducedFadeCtrl.value = 0.0;
           _scheduleTitleMeasure();
         } else {
-          _openDriving = false;
-          if (wasHidden) {
-            _x.value = _lastW;
-            _reducedFadeCtrl.value = 0.0;
+          _hasXInit = true;
+          final initOpen = widget.openProgress?.value.clamp(0.0, 1.0);
+          if (initOpen != null && !VlMotion.reducedOf(context)) {
+            _openDriving = true;
+            _stopSpring();
+            _x.value = _lastW * (1.0 - initOpen);
+            _scheduleTitleMeasure();
+          } else {
+            _openDriving = false;
+            _scheduleTitleMeasure();
+            _settleX(0.0, closing: false);
           }
-          _scheduleTitleMeasure();
-          _settleX(0.0, closing: false);
         }
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && widget.open && !_pageFocusScope.hasFocus) {
@@ -715,17 +723,17 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
             _x.value = 0.0;
           }
 
-          final useCloseSource = _hasSettledOpen || _closing;
-          final activeGlobalSourceRect = useCloseSource
-              ? (_cachedCloseSourceRect ?? _cachedSourceRect)
-              : _cachedSourceRect;
-          final activeSourceRadius = useCloseSource
-              ? (_cachedCloseSourceRadius ?? _cachedSourceRadius ?? 10.0)
-              : (_cachedSourceRadius ?? 10.0);
-          final localSourceRect = _localRectOfGlobal(
-            activeGlobalSourceRect,
+          final localOpenSourceRect = _localRectOfGlobal(
+            _cachedSourceRect,
             Size(w, h),
           );
+          final localCloseSourceRect = _localRectOfGlobal(
+            _cachedCloseSourceRect ?? _cachedSourceRect,
+            Size(w, h),
+          );
+          final openSourceRadius = _cachedSourceRadius ?? 10.0;
+          final closeSourceRadius =
+              _cachedCloseSourceRadius ?? _cachedSourceRadius ?? 10.0;
           final localSharedTitleRect = _cachedSharedTitle != null
               ? _localRectOfGlobal(_cachedSharedTitle!.rect, Size(w, h))
               : null;
@@ -875,38 +883,68 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                     );
                   }
 
-                  // Mode b/e: Continuous aspect-preserving container morph from
-                  // sourceRect (e.g. circular `+` trigger -> full-screen page):
-                  // - Width opens slightly ahead of height so circles expand
-                  //   into balanced cards instead of narrow vertical bars.
-                  // - Page interior scales isotropically by `currentRect.width / w`
-                  //   so left & right edges always stay aligned inside the clip
-                  //   with zero chopped text or aspect distortion.
-                  if (localSourceRect != null) {
-                    final fullRect = Offset.zero & Size(w, h);
+                  // Mode b/e: Center-based 3D kinematic container morph from
+                  // sourceRect -> full screen:
+                  // - Origin (0, 0) is screen center (w / 2, h / 2).
+                  // - Center (x, y) travels to (0, 0) at rate k, reaching dead
+                  //   center cleanly by z = 3/5 (0.60).
+                  // - Size z expands 0 -> 1 at rate (3/5) k, so the container
+                  //   arrives at screen center as a balanced 60% card and then
+                  //   blooms symmetrically from center to full screen.
+                  // - Page interior scales isotropically by `curW / w` so
+                  //   left/right edges always fit with zero clipped text.
+                  if (localOpenSourceRect != null &&
+                      localCloseSourceRect != null) {
+                    if (visibility > _maxOpenVisibility) {
+                      _maxOpenVisibility = visibility;
+                    }
+                    final anchorBlend = (_hasSettledOpen || _closing)
+                        ? 1.0
+                        : (_maxOpenVisibility / 0.34).clamp(0.0, 1.0);
+                    final activeLocalSourceRect = Rect.lerp(
+                      localOpenSourceRect,
+                      localCloseSourceRect,
+                      anchorBlend,
+                    )!;
+                    final activeSourceRadius = ui.lerpDouble(
+                      openSourceRadius,
+                      closeSourceRadius,
+                      anchorBlend,
+                    )!;
+
+                    final z = visibility.clamp(0.0, 1.0);
                     final isCircularSource =
                         _cachedSourceColor != null || activeSourceRadius > 16.0;
-                    final tX = isCircularSource
-                        ? (1.0 - math.pow(1.0 - visibility, 2.2).toDouble())
-                        : visibility;
-                    final tY = isCircularSource
-                        ? (1.0 - math.pow(1.0 - visibility, 1.4).toDouble())
-                        : visibility;
-                    final currentRect = Rect.fromLTRB(
-                      ui.lerpDouble(localSourceRect.left, fullRect.left, tX)!,
-                      ui.lerpDouble(localSourceRect.top, fullRect.top, tY)!,
-                      ui.lerpDouble(localSourceRect.right, fullRect.right, tX)!,
-                      ui.lerpDouble(
-                        localSourceRect.bottom,
-                        fullRect.bottom,
-                        tY,
-                      )!,
+                    // Exact k vs (3/5)k rate ratio:
+                    // x & y reach screen center (0, 0) when z reaches 3/5 = 0.60
+                    // with smooth C1 harmonic arrival (sin(u * pi / 2)).
+                    final xyLinear = (z / 0.60).clamp(0.0, 1.0);
+                    final xyT = isCircularSource
+                        ? math.sin(xyLinear * math.pi * 0.5)
+                        : z;
+                    final srcCenter = activeLocalSourceRect.center;
+                    final cx = ui.lerpDouble(srcCenter.dx, w * 0.5, xyT)!;
+                    final cy = ui.lerpDouble(srcCenter.dy, h * 0.5, xyT)!;
+                    final curW = ui.lerpDouble(
+                      activeLocalSourceRect.width,
+                      w,
+                      z,
+                    )!;
+                    final curH = ui.lerpDouble(
+                      activeLocalSourceRect.height,
+                      h,
+                      z,
+                    )!;
+                    final currentRect = Rect.fromCenter(
+                      center: Offset(cx, cy),
+                      width: curW,
+                      height: curH,
                     );
                     final maxAllowedR =
                         math.min(currentRect.width, currentRect.height) * 0.5;
                     final radiusT = isCircularSource
-                        ? math.pow(visibility, 0.78).toDouble()
-                        : visibility;
+                        ? math.pow(z, 0.85).toDouble()
+                        : z;
                     final curRadius =
                         ui
                             .lerpDouble(activeSourceRadius, cornerR, radiusT)!
@@ -916,7 +954,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                         ? (Color.lerp(
                                 _cachedSourceColor,
                                 t.bgBase,
-                                (visibility / 0.35).clamp(0.0, 1.0),
+                                (z / 0.34).clamp(0.0, 1.0),
                               ) ??
                               t.bgBase)
                         : t.bgBase;
@@ -924,37 +962,37 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                         ? Color.lerp(
                             _cachedSourceBorderColor,
                             _cachedSourceBorderColor!.withValues(alpha: 0.0),
-                            (visibility / 0.42).clamp(0.0, 1.0),
+                            (z / 0.40).clamp(0.0, 1.0),
                           )
                         : null;
                     // Mutually exclusive handoff at 0.001 with VlDockSheet's
                     // hideTriggerProgress so there is NEVER a 2-object overlap
                     // or a translucent ghost fading over the docked button!
                     final containerFade = hasSourceColor
-                        ? (visibility > 0.001 ? 1.0 : 0.0)
+                        ? (z > 0.001 ? 1.0 : 0.0)
                         : const Interval(
                             0.0,
                             0.22,
                             curve: Curves.easeOut,
-                          ).transform(visibility);
+                          ).transform(z);
                     final contentFade = isCircularSource
                         ? const Interval(
-                            0.18,
+                            0.20,
                             0.58,
                             curve: Curves.easeOut,
-                          ).transform(visibility)
+                          ).transform(z)
                         : const Interval(
                             0.14,
                             0.56,
                             curve: Curves.easeOut,
-                          ).transform(visibility);
+                          ).transform(z);
                     final iconFade = _cachedSourceIcon != null
-                        ? (1.0 - (visibility / 0.22)).clamp(0.0, 1.0)
+                        ? (1.0 - (z / 0.24)).clamp(0.0, 1.0)
                         : 0.0;
                     final fitScale = isCircularSource
                         ? (currentRect.width / w).clamp(0.01, 1.0)
-                        : ui.lerpDouble(0.94, 1.0, visibility)!;
-                    final isSettled = visibility >= 0.995;
+                        : ui.lerpDouble(0.94, 1.0, z)!;
+                    final isSettled = z >= 0.995;
 
                     Widget innerSurface = isSettled
                         ? pageBody
@@ -1037,6 +1075,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                           ),
                           if (!isSettled)
                             Positioned.fromRect(
+                              key: const ValueKey('vl-push-page-morph-card'),
                               rect: currentRect.shift(
                                 Offset(parallaxOffset, 0),
                               ),

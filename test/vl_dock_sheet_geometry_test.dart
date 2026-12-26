@@ -1028,9 +1028,34 @@ void main() {
             find.byKey(const ValueKey('vl-dock-trigger-btn')),
           );
 
-          // 1. Tap `+` opens VlPushPage directly (no sheet); docked trigger hides
-          //    while page is visible so never two overlapping objects.
+          // 1. Tap `+` opens VlPushPage directly (no sheet) with center-based
+          //    k vs (3/5)k kinematics: by z >= 0.60 the container center has
+          //    already arrived at dead screen center (195, 42 + 401 = 443) while
+          //    z continues expanding 0.60 -> 1.00 symmetrically to full screen!
           await tester.tap(find.byKey(const ValueKey('vl-dock-trigger-btn')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 16));
+          await tester.pump(const Duration(milliseconds: 120));
+          expect(pageVisibility.value, greaterThanOrEqualTo(0.60));
+          expect(pageVisibility.value, lessThan(0.95));
+          final morphRect = tester.getRect(
+            find.byKey(const ValueKey('vl-push-page-morph-card')),
+          );
+          expect(
+            morphRect.center.dx,
+            closeTo(195.0, 1.0),
+            reason: '$style x must reach center (0) by z = 3/5',
+          );
+          expect(
+            morphRect.center.dy,
+            closeTo(42.0 + (844.0 - 42.0) * 0.5, 1.0),
+            reason: '$style y must reach center (0) by z = 3/5',
+          );
+          expect(
+            morphRect.width,
+            lessThan(375.0),
+            reason: '$style z must still be expanding after x,y arrive at center',
+          );
           await tester.pumpAndSettle();
           expect(launches.length, 1);
           expect(pageOpen, isTrue);
