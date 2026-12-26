@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1028,33 +1030,40 @@ void main() {
             find.byKey(const ValueKey('vl-dock-trigger-btn')),
           );
 
-          // 1. Tap `+` opens VlPushPage directly (no sheet) with center-based
-          //    k vs (3/5)k kinematics: by z >= 0.60 the container center has
-          //    already arrived at dead screen center (195, 42 + 401 = 443) while
-          //    z continues expanding 0.60 -> 1.00 symmetrically to full screen!
+          // 1. Tap `+` opens VlPushPage directly (no sheet) following the exact
+          //    ODE x(z) = x0*(1-z)^(5/3), y(z) = y0*(1-z)^(5/3): at mid-open
+          //    center advances smoothly faster than z without early teleport.
           await tester.tap(find.byKey(const ValueKey('vl-dock-trigger-btn')));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 16));
-          await tester.pump(const Duration(milliseconds: 120));
-          expect(pageVisibility.value, greaterThanOrEqualTo(0.60));
-          expect(pageVisibility.value, lessThan(0.95));
+          await tester.pump(const Duration(milliseconds: 100));
+          final zSample = pageVisibility.value;
+          expect(zSample, greaterThan(0.35));
+          expect(zSample, lessThan(0.92));
           final morphRect = tester.getRect(
             find.byKey(const ValueKey('vl-push-page-morph-card')),
           );
+          final expectedXyT =
+              1.0 - math.pow(1.0 - zSample, 5.0 / 3.0).toDouble();
+          const screenCenterX = 195.0;
+          const screenCenterY = 42.0 + (844.0 - 42.0) * 0.5;
           expect(
             morphRect.center.dx,
-            closeTo(195.0, 1.0),
-            reason: '$style x must reach center (0) by z = 3/5',
+            closeTo(
+              restTriggerRect.center.dx +
+                  (screenCenterX - restTriggerRect.center.dx) * expectedXyT,
+              2.5,
+            ),
+            reason: '$style x must follow exact (1-z)^(5/3) rate ratio',
           );
           expect(
             morphRect.center.dy,
-            closeTo(42.0 + (844.0 - 42.0) * 0.5, 1.0),
-            reason: '$style y must reach center (0) by z = 3/5',
-          );
-          expect(
-            morphRect.width,
-            lessThan(375.0),
-            reason: '$style z must still be expanding after x,y arrive at center',
+            closeTo(
+              restTriggerRect.center.dy +
+                  (screenCenterY - restTriggerRect.center.dy) * expectedXyT,
+              2.5,
+            ),
+            reason: '$style y must follow exact (1-z)^(5/3) rate ratio',
           );
           await tester.pumpAndSettle();
           expect(launches.length, 1);
@@ -1078,8 +1087,9 @@ void main() {
           expect(pageOpen, isFalse);
           expect(pageVisibility.value, closeTo(0.0, 0.01));
 
-          // 2. Sub-threshold drag follows finger tightly in 1:1 circle without
-          //    prematurely opening the page.
+          // 2. Short gentle drag (30px) tracks continuously from z=0 WITHOUT
+          //    any burst jump (z stays proportional ~0.09) and cancels cleanly
+          //    back to docked when released early!
           final shortDrag = await tester.startGesture(restTriggerRect.center);
           for (var i = 1; i <= 3; i++) {
             await shortDrag.moveBy(
@@ -1088,25 +1098,25 @@ void main() {
             );
             await tester.pump(const Duration(milliseconds: 60));
           }
-          final pulledRect = tester.getRect(
-            find.byKey(const ValueKey('vl-dock-sheet-surface')),
-          );
-          expect((pulledRect.width - pulledRect.height).abs(), lessThan(0.5));
-          expect(pulledRect.width, greaterThan(restTriggerRect.width + 8.0));
+          await tester.pump(const Duration(milliseconds: 120));
+          expect(pageOpen, isTrue);
           expect(
-            pulledRect.center.dx,
-            lessThan(restTriggerRect.center.dx - 14.0),
+            pageVisibility.value,
+            lessThan(0.16),
+            reason: '$style gentle drag must stay smooth with ZERO burst jump',
           );
-          expect(pageOpen, isFalse);
-          await shortDrag.up(timeStamp: const Duration(milliseconds: 240));
+          expect(pageVisibility.value, greaterThan(0.04));
+          await shortDrag.up(timeStamp: const Duration(milliseconds: 300));
           await tester.pumpAndSettle();
-          expect(pageOpen, isFalse);
-          expect(launches.length, 1);
+          expect(
+            pageOpen,
+            isFalse,
+            reason: '$style releasing short gentle drag must cancel cleanly',
+          );
+          expect(pageVisibility.value, closeTo(0.0, 0.01));
 
-          // 3. Continuous interactive drag past threshold while HOLDING pointer:
-          //    - Bursts partway open (NOT slammed to 1.0 immediately!)
-          //    - Pulling further UP live-scrubs visibility higher
-          //    - Releasing commits smoothly to 1.0!
+          // 3. Continuous drag up-left smoothly scrubs z 0 -> 0.8+ live with
+          //    the finger (zero burst!) and commits smoothly to 1.0 on release.
           final interactiveDrag = await tester.startGesture(
             restTriggerRect.center,
           );
@@ -1117,37 +1127,33 @@ void main() {
             );
             await tester.pump(const Duration(milliseconds: 60));
           }
-          await tester.pump(const Duration(milliseconds: 260));
+          await tester.pump(const Duration(milliseconds: 180));
           expect(pageOpen, isTrue);
           expect(activeOpenProgress, isNotNull);
           final midVis = pageVisibility.value;
           expect(
             midVis,
-            greaterThan(0.20),
-            reason: '$style detach must burst partway into emerging page',
-          );
-          expect(
-            midVis,
-            lessThan(0.75),
-            reason: '$style interactive open must stay finger-tracked, not jump to 1.0',
+            closeTo(63.8 / 320.0, 0.08),
+            reason:
+                '$style continuous drag tracks pull/320 smoothly without burst',
           );
 
           // Continue dragging UP while still holding -> visibility tracks higher live
           for (var i = 1; i <= 4; i++) {
             await interactiveDrag.moveBy(
               const Offset(0, -45),
-              timeStamp: Duration(milliseconds: 620 + i * 50),
+              timeStamp: Duration(milliseconds: 540 + i * 50),
             );
             await tester.pump(const Duration(milliseconds: 50));
           }
           await tester.pump(const Duration(milliseconds: 160));
           expect(
             pageVisibility.value,
-            greaterThan(midVis + 0.25),
-            reason: '$style pulling further up must advance page open progress live',
+            greaterThan(midVis + 0.40),
+            reason: '$style pulling further up must advance z live',
           );
           await interactiveDrag.up(
-            timeStamp: const Duration(milliseconds: 1020),
+            timeStamp: const Duration(milliseconds: 940),
           );
           await tester.pumpAndSettle();
           expect(pageOpen, isTrue);
@@ -1160,8 +1166,8 @@ void main() {
           expect(pageOpen, isFalse);
           expect(pageVisibility.value, closeTo(0.0, 0.01));
 
-          // 4. Drag past threshold then pull BACK DOWN to origin before release ->
-          //    cancels cleanly back to docked!
+          // 4. Drag out then pull BACK DOWN to origin before release ->
+          //    smoothly returns to z=0.002 and cancels cleanly back to docked!
           final cancelDrag = await tester.startGesture(restTriggerRect.center);
           for (var i = 1; i <= 6; i++) {
             await cancelDrag.moveBy(
@@ -1170,25 +1176,27 @@ void main() {
             );
             await tester.pump(const Duration(milliseconds: 60));
           }
-          await tester.pump(const Duration(milliseconds: 200));
+          await tester.pump(const Duration(milliseconds: 160));
           expect(pageOpen, isTrue);
           for (var i = 1; i <= 6; i++) {
             await cancelDrag.moveBy(
               const Offset(8, 7),
-              timeStamp: Duration(milliseconds: 560 + i * 60),
+              timeStamp: Duration(milliseconds: 520 + i * 60),
             );
             await tester.pump(const Duration(milliseconds: 60));
           }
           await tester.pump(const Duration(milliseconds: 140));
-          await cancelDrag.up(timeStamp: const Duration(milliseconds: 1100));
+          expect(pageVisibility.value, lessThan(0.05));
+          await cancelDrag.up(timeStamp: const Duration(milliseconds: 1060));
           await tester.pumpAndSettle();
           expect(
             pageOpen,
             isFalse,
-            reason: '$style pulling back to origin must cancel open cleanly',
+            reason: '$style pulling back to origin must cancel cleanly',
           );
-          // 5. Drag past threshold and release immediately (60ms after cross) ->
-          //    commits cleanly to 1.0 instead of canceling mid-burst!
+          expect(pageVisibility.value, closeTo(0.0, 0.01));
+
+          // 5. Drag ~64px up-left and release immediately -> commits cleanly to 1.0!
           final quickDrag = await tester.startGesture(restTriggerRect.center);
           for (var i = 1; i <= 6; i++) {
             await quickDrag.moveBy(
@@ -1202,8 +1210,7 @@ void main() {
           expect(
             pageOpen,
             isTrue,
-            reason:
-                '$style releasing immediately after crossing detach threshold must commit open',
+            reason: '$style releasing after deliberate pull must commit open',
           );
           expect(pageVisibility.value, closeTo(1.0, 0.01));
           expect(detentChangedCalls, 0);

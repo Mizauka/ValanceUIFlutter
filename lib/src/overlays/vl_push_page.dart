@@ -915,12 +915,15 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                     final z = visibility.clamp(0.0, 1.0);
                     final isCircularSource =
                         _cachedSourceColor != null || activeSourceRadius > 16.0;
-                    // Exact k vs (3/5)k rate ratio:
-                    // x & y reach screen center (0, 0) when z reaches 3/5 = 0.60
-                    // with smooth C1 harmonic arrival (sin(u * pi / 2)).
-                    final xyLinear = (z / 0.60).clamp(0.0, 1.0);
+                    // Exact analytical ODE solution for:
+                    //   dx/dt = -k * x,  dy/dt = -k * y,  dz/dt = (3/5) * k * (1 - z)
+                    // Eliminating t yields:
+                    //   x(z) = x0 * (1 - z)^(5/3),  y(z) = y0 * (1 - z)^(5/3)
+                    //   => xyT = 1 - (1 - z)^(5/3)
+                    // C-infinity smooth, zero kink, and calm early displacement
+                    // without shooting the tiny button across the screen!
                     final xyT = isCircularSource
-                        ? math.sin(xyLinear * math.pi * 0.5)
+                        ? (1.0 - math.pow(1.0 - z, 5.0 / 3.0).toDouble())
                         : z;
                     final srcCenter = activeLocalSourceRect.center;
                     final cx = ui.lerpDouble(srcCenter.dx, w * 0.5, xyT)!;

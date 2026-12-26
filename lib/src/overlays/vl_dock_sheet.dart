@@ -855,9 +855,7 @@ class _VlDockSheetState extends State<VlDockSheet>
         void fireActionTriggerPageLaunch({
           bool withHaptic = false,
           bool interactive = false,
-          Offset fingerGlobal = Offset.zero,
-          double dist = 0.0,
-          double speed = 0.0,
+          double initialProgress = 0.002,
         }) {
           final cb = widget.onActionTrigger;
           if (cb == null) return;
@@ -866,16 +864,10 @@ class _VlDockSheetState extends State<VlDockSheet>
           }
           if (interactive && !reduced && widget.onActionTriggerEnd != null) {
             _interactiveSessionActive = true;
-            _detachFingerGlobal = fingerGlobal;
-            _detachOriginDist = math.max(dist, 16.0);
-            _interactiveOpen.jumpTo(0.002);
+            final startP = initialProgress.clamp(0.002, 1.0);
+            _interactiveOpen.jumpTo(startP);
             final launch = captureTriggerLaunch(
               interactiveProgress: _interactiveOpen,
-            );
-            _interactiveOpen.springTo(
-              0.38,
-              _zExpandSpring,
-              velocity: (1.8 + speed / 900.0).clamp(1.8, 3.2),
             );
             // Reset underlying hidden orb to rest immediately so it is cleanly
             // parked behind the expanding VlPushPage.
@@ -906,13 +898,7 @@ class _VlDockSheetState extends State<VlDockSheet>
           if (_detached) return;
           _detached = true;
           if (isTriggerOnly) {
-            fireActionTriggerPageLaunch(
-              withHaptic: true,
-              interactive: true,
-              fingerGlobal: fingerGlobal,
-              dist: dist,
-              speed: velocity.distance,
-            );
+            fireActionTriggerPageLaunch(withHaptic: true);
             setState(() {});
             return;
           }
@@ -1019,39 +1005,50 @@ class _VlDockSheetState extends State<VlDockSheet>
             _navScaleSpring.jumpTo(1.0);
           }
 
-          if (_detached) {
-            if (isTriggerOnly) {
-              if (!_interactiveSessionActive) return;
-              // Live interactive finger scrubbing of the emerging VlPushPage:
-              // pulling further up/out expands 0.38 -> 1.0, pulling back down
-              // or returning toward the starting `+` shrinks smoothly -> 0.02.
-              final extraUp = _detachFingerGlobal.dy - e.position.dy;
-              double targetP;
-              if (extraUp >= 0.0) {
-                final extraOut =
-                    math.max(0.0, dist - _detachOriginDist) * 0.45;
-                targetP = (0.38 + (extraUp + extraOut) / 340.0).clamp(
-                  0.02,
-                  1.0,
-                );
-              } else {
-                final availDown = math.max(
-                  54.0,
-                  (_panStartGlobal.dy - _detachFingerGlobal.dy) + 32.0,
-                );
-                targetP = (0.38 + (extraUp / availDown) * 0.36).clamp(
-                  0.02,
-                  0.38,
-                );
+          if (isTriggerOnly) {
+            // Pure continuous finger-tracked open from pixel 4 -> full screen
+            // with ZERO burst jump and ZERO two-stage handoff seam.
+            final pureDown = isPureDownwardVector(delta);
+            if (reduced) {
+              if (!pureDown && !_detached && (dist >= 48.0 || -delta.dy >= 38.0)) {
+                _detached = true;
+                fireActionTriggerPageLaunch();
               }
-              if (extraUp <= 8.0 && dist < _detachOriginDist * 0.65) {
-                final returnRatio =
-                    (1.0 - dist / (_detachOriginDist * 0.65)).clamp(0.0, 1.0);
-                targetP = targetP + (0.02 - targetP) * returnRatio;
-              }
-              _interactiveOpen.springTo(targetP, _interactiveFollowSpring);
               return;
             }
+            final up = math.max(0.0, -delta.dy);
+            final left = math.max(0.0, -delta.dx);
+            final pull = math.sqrt(up * up + left * left);
+
+            if (!_interactiveSessionActive) {
+              if (pureDown || pull < 2.0) {
+                // Gentle downward/rightward rubber-band without opening page.
+                _dragX.springTo(
+                  vlRubberBand(delta.dx * 0.35, 18.0),
+                  _xyTrackSpring,
+                );
+                _dragY.springTo(
+                  vlRubberBand(delta.dy * 0.45, 24.0),
+                  _xyTrackSpring,
+                );
+                return;
+              }
+              _detached = true;
+              final startP = (pull / 320.0).clamp(0.002, 1.0);
+              fireActionTriggerPageLaunch(
+                interactive: true,
+                initialProgress: startP,
+              );
+              setState(() {});
+              return;
+            }
+
+            final targetP = (pull / 320.0).clamp(0.002, 1.0);
+            _interactiveOpen.springTo(targetP, _interactiveFollowSpring);
+            return;
+          }
+
+          if (_detached) {
             // Stage 3: Post-detach live finger follow along Z while XY stays
             // strictly homing to 0.0 (never pinned to cumulative delta.dx).
             final extraUp = _detachFingerGlobal.dy - e.position.dy;
@@ -1272,15 +1269,16 @@ class _VlDockSheetState extends State<VlDockSheet>
           if (isTriggerOnly) {
             if (_interactiveSessionActive) {
               _interactiveSessionActive = false;
-              // Judge commit/cancel from the live finger target (not the
-              // lagging burst spring position) so releasing right after
-              // crossing the detach threshold always commits cleanly.
               final targetP = _interactiveOpen.target;
-              final projectedP = targetP + (-releaseVel.dy / 650.0) * 0.16;
-              final strongDown =
-                  releaseVel.dy > 420.0 &&
-                  releaseVel.dy > releaseVel.dx.abs() * 1.1;
-              final commit = !strongDown && projectedP >= 0.22;
+              final openVel =
+                  math.max(0.0, -releaseVel.dy) * 0.8 +
+                  math.max(0.0, -releaseVel.dx) * 0.5;
+              final closeVel =
+                  math.max(0.0, releaseVel.dy) * 0.8 +
+                  math.max(0.0, releaseVel.dx) * 0.5;
+              final projectedP = targetP + ((openVel - closeVel) / 900.0) * 0.18;
+              final strongCancel = closeVel > 460.0 && closeVel > openVel * 1.3;
+              final commit = !strongCancel && projectedP >= 0.18;
               _interactiveOpen.stop();
               widget.onActionTriggerEnd?.call(commit);
             }
