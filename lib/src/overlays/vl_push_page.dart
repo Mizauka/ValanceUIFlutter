@@ -122,6 +122,7 @@ class VlPushPage extends StatefulWidget {
     this.sharedTitle,
     this.openProgress,
     this.backProgress,
+    this.backActive,
     this.progressNotifier,
     this.visibilityNotifier,
     this.parallaxProgress,
@@ -188,6 +189,19 @@ class VlPushPage extends StatefulWidget {
   /// open/close spring so commit and cancel are seamless.
   final ValueListenable<double>? backProgress;
 
+  /// Optional boolean notifier reporting whether Android's predictive-back
+  /// gesture has crossed the system `ENTRY -> ACTIVE` threshold (the edge `<`
+  /// pill popped into an active circle).
+  ///
+  /// For container-morph pages ([sourceRect] != null):
+  /// - `false` (`ENTRY`): gently peels the page to a detached preview card
+  ///   (`100% -> 82%`) following [backProgress].
+  /// - `true` (`ACTIVE`): smoothly springs along the morph trajectory all the
+  ///   way back into the resting source trigger (`z = 0.0`).
+  /// When omitted on container-morph pages, `ENTRY <-> ACTIVE` is inferred
+  /// with hysteresis from [backProgress] (`>= 0.24` active / `<= 0.18` entry).
+  final ValueListenable<bool>? backActive;
+
   /// Optional live horizontal-parallax progress (`0.0` = closed, `1.0` = open)
   /// driven synchronously for underlying primary pages (reports `0.0` for
   /// container-expand pages that do not slide horizontally).
@@ -245,6 +259,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
   double _lastW = 420.0;
 
   bool _backDriving = false;
+  bool _inferredBackActive = false;
   double? _backBaseX;
   bool _openDriving = false;
   double _maxOpenVisibility = 0.0;
@@ -303,6 +318,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     _x.addListener(_syncProgress);
     widget.openProgress?.addListener(_onOpenProgress);
     widget.backProgress?.addListener(_onBackProgress);
+    widget.backActive?.addListener(_onBackProgress);
     if (widget.open) {
       _scheduleTitleMeasure();
     }
@@ -349,6 +365,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     }
     _openDriving = true;
     _backDriving = false;
+    _inferredBackActive = false;
     _backBaseX = null;
     _backSpring.stop();
     _stopSpring();
@@ -381,17 +398,17 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     });
   }
 
-  static SpringDescription _backTrackSpring(double normalizedGap) {
-    // Tight 110ms critically-damped follow during continuous 1:1 finger drag,
-    // smoothly lengthening up to 240ms when Android delivers a step jump
-    // (e.g. ENTRY <-> ACTIVE bubble pop or abrupt cancel drop).
-    final t = ((normalizedGap - 0.08) / 0.42).clamp(0.0, 1.0);
-    final ms = ui.lerpDouble(110.0, 240.0, t)!.round();
-    return SpringDescription.withDurationAndBounce(
-      duration: Duration(milliseconds: ms),
-      bounce: 0.0,
-    );
-  }
+  static final SpringDescription _backEntrySpring =
+      SpringDescription.withDurationAndBounce(
+        duration: const Duration(milliseconds: 140),
+        bounce: 0.0,
+      );
+
+  static final SpringDescription _backActiveSpring =
+      SpringDescription.withDurationAndBounce(
+        duration: const Duration(milliseconds: 280),
+        bounce: 0.0,
+      );
 
   void _onBackSpringTick() {
     if (!_backDriving || !widget.open || _closing) return;
@@ -402,6 +419,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     final progress = (widget.backProgress?.value ?? 0.0).clamp(0.0, 1.0);
     if (!widget.open || _closing) {
       _backDriving = false;
+      _inferredBackActive = false;
       _backBaseX = null;
       _backSpring.stop();
       return;
@@ -410,10 +428,26 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       _reducedFadeCtrl.value = (1.0 - progress).clamp(0.0, 1.0);
       return;
     }
-    if (progress <= 0.0001) {
+    final isContainerMorph = _cachedSourceRect != null;
+    final bool isActive;
+    if (!isContainerMorph) {
+      isActive = false;
+    } else if (widget.backActive != null) {
+      isActive = widget.backActive!.value;
+      _inferredBackActive = isActive;
+    } else {
+      if (!_inferredBackActive && progress >= 0.24) {
+        _inferredBackActive = true;
+      } else if (_inferredBackActive && progress <= 0.18) {
+        _inferredBackActive = false;
+      }
+      isActive = _inferredBackActive;
+    }
+    if (progress <= 0.0001 && !isActive) {
       final wasDriving = _backDriving;
       final carryVel = _backSpring.isAnimating ? _backSpring.velocity : null;
       _backDriving = false;
+      _inferredBackActive = false;
       _backBaseX = null;
       _backSpring.stop();
       if ((wasDriving || _x.value.abs() > 0.5) && !_dragging && !_openDriving) {
@@ -432,28 +466,47 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
           ? _spring!.dx(_now - _start)
           : 0.0;
       _stopSpring();
-      if (_cachedSourceRect != null) {
+      if (isContainerMorph) {
         _backSpring.jumpTo(_x.value);
       }
     }
     final target = _lastW;
-    if (_cachedSourceRect == null) {
+    if (!isContainerMorph) {
       final base = _backBaseX ?? 0.0;
       _x.value = (base + (target - base) * progress).clamp(0.0, target);
       return;
     }
-    // Android's EdgeBackGestureHandler asymptotically plateaus BackEvent.progress
-    // around 0.97-0.99 at full drag. Completing at 0.97 guarantees an exact
-    // 100% resting button handoff without creating a wide dead zone, while the
-    // adaptive critically-damped tracking spring keeps continuous drags glued
-    // to the finger and smooths ENTRY <-> ACTIVE threshold jumps cleanly.
-    final effectiveProgress = (progress / 0.97).clamp(0.0, 1.0);
-    final desiredX = (target * effectiveProgress).clamp(0.0, target);
+    // Two-stage ENTRY <-> ACTIVE return morph for container-morph pages so
+    // pull #1, #2, and #3 behave identically in sync with Android's edge `<`
+    // rounded-square (ENTRY) <-> circle (ACTIVE) bubble:
+    // - ENTRY (not armed): gently peels off full screen into a floating
+    //   preview card (100% -> 82%) following progress.
+    // - ACTIVE (armed): smoothly glides along the x,y @ k / z @ 3/5 k morph
+    //   trajectory all the way back into the resting source trigger (z = 0).
+    if (isActive) {
+      final alreadyHeadingToRest =
+          (_backSpring.target - target).abs() <= 0.5 &&
+          (_backSpring.isAnimating || (_backSpring.value - target).abs() <= 0.5);
+      if (!alreadyHeadingToRest) {
+        _backSpring.springTo(
+          target,
+          _backActiveSpring,
+          velocity: entryVel,
+          endsOnArrival: true,
+        );
+      }
+      return;
+    }
+    final entryT = math.pow((progress / 0.20).clamp(0.0, 1.0), 0.65).toDouble();
+    final desiredX = (target * 0.18 * entryT).clamp(0.0, target);
     final normalizedGap =
         (desiredX - _backSpring.value).abs() / math.max(1.0, target);
+    final spring = normalizedGap > 0.25
+        ? _backActiveSpring
+        : _backEntrySpring;
     _backSpring.springTo(
       desiredX,
-      _backTrackSpring(normalizedGap),
+      spring,
       velocity: entryVel,
       endsOnArrival: true,
     );
@@ -532,6 +585,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       _hasSettledOpen = false;
       _openDriving = false;
       _backDriving = false;
+      _inferredBackActive = false;
       _backBaseX = null;
       _backSpring.stop();
       _maxOpenVisibility = 0.0;
@@ -597,6 +651,10 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       oldWidget.backProgress?.removeListener(_onBackProgress);
       widget.backProgress?.addListener(_onBackProgress);
     }
+    if (oldWidget.backActive != widget.backActive) {
+      oldWidget.backActive?.removeListener(_onBackProgress);
+      widget.backActive?.addListener(_onBackProgress);
+    }
     if (oldWidget.progressNotifier != widget.progressNotifier) {
       _writeProgress(oldWidget.progressNotifier, 0.0);
       _syncProgress();
@@ -624,6 +682,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
         _mountedPage = true;
         _hasSettledOpen = false;
         _backDriving = false;
+        _inferredBackActive = false;
         _backBaseX = null;
         _backSpring.stop();
         _maxOpenVisibility = 0.0;
@@ -668,6 +727,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       final backVel = _backSpring.isAnimating ? _backSpring.velocity : null;
       _dragging = false;
       _backDriving = false;
+      _inferredBackActive = false;
       _openDriving = false;
       _backBaseX = null;
       _backSpring.stop();
@@ -684,6 +744,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
   void dispose() {
     widget.openProgress?.removeListener(_onOpenProgress);
     widget.backProgress?.removeListener(_onBackProgress);
+    widget.backActive?.removeListener(_onBackProgress);
     _x.removeListener(_syncProgress);
     _backSpring.removeListener(_onBackSpringTick);
     _backSpring.dispose();

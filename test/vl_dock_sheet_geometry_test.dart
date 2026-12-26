@@ -1243,7 +1243,7 @@ void main() {
     );
 
     testWidgets(
-      'Android predictive back at asymptotic max progress (0.97..1.0) returns container-morph + button 100% flush with resting dock, smooths threshold spikes, and commits/cancels cleanly',
+      'Android predictive back couples ENTRY <-> ACTIVE across every pull: ENTRY peels to ~82% floating card, ACTIVE smoothly folds into resting + button, and cancel/commit stay smooth',
       (tester) async {
         tester.view.devicePixelRatio = 1.0;
         tester.view.physicalSize = const Size(412, 915);
@@ -1254,9 +1254,11 @@ void main() {
           var closedCount = 0;
           VlDockTriggerLaunch? activeLaunch;
           final backProgress = ValueNotifier<double>(0.0);
+          final backActive = ValueNotifier<bool>(false);
           final pageVisibility = ValueNotifier<double>(0.0);
           addTearDown(() {
             backProgress.dispose();
+            backActive.dispose();
             pageVisibility.dispose();
           });
 
@@ -1313,6 +1315,7 @@ void main() {
                             open: pageOpen,
                             title: '记录',
                             backProgress: backProgress,
+                            backActive: backActive,
                             sourceRect: activeLaunch?.liveRect,
                             closeSourceRect: activeLaunch?.restRect,
                             sourceRadius: activeLaunch?.liveRadius,
@@ -1349,73 +1352,72 @@ void main() {
           expect(pageOpen, isTrue);
           expect(pageVisibility.value, closeTo(1.0, 0.01));
 
-          // Mid predictive back (0.485 -> 50% shrunk): tracking spring smoothly
-          // glides to target without 1-frame teleportation.
-          backProgress.value = 0.485;
-          await tester.pump(const Duration(milliseconds: 16));
-          expect(pageVisibility.value, greaterThan(0.75));
+          // 1. Pull #1 ENTRY (not armed yet): peels gently into a floating
+          //    preview card (~82-95%) without collapsing into the + button.
+          backProgress.value = 0.04;
           await tester.pumpAndSettle();
-          expect(pageVisibility.value, closeTo(0.5, 0.02));
+          expect(pageVisibility.value, greaterThan(0.88));
+          expect(pageVisibility.value, lessThan(0.98));
+          backProgress.value = 0.20;
+          await tester.pumpAndSettle();
+          expect(pageVisibility.value, closeTo(0.82, 0.02));
           expect(
             find.byKey(const ValueKey('vl-push-page-morph-card')),
             findsOneWidget,
           );
 
-          // At 0.90 (still before right edge): no early dead zone (z > 0.05).
-          backProgress.value = 0.90;
-          await tester.pumpAndSettle();
-          expect(pageVisibility.value, greaterThan(0.05));
-
-          // Simulate Android ENTRY -> ACTIVE threshold step jump (0.20 -> 0.989):
-          // must glide smoothly via adaptive spring instead of teleporting in 1 frame!
-          backProgress.value = 0.20;
-          await tester.pumpAndSettle();
-          expect(pageVisibility.value, closeTo(1.0 - 0.20 / 0.97, 0.02));
-          backProgress.value = 0.989;
+          // 2. Pull #1 ENTRY -> ACTIVE (even at low progress = 0.06 right as
+          //    Android's `<` pill pops into a circle!): smoothly glides along
+          //    the morph spring all the way into the exact resting + button
+          //    (never teleporting in 1 frame, and landing at exact z = 0.0).
+          backActive.value = true;
+          backProgress.value = 0.06;
+          await tester.pump();
           await tester.pump(const Duration(milliseconds: 32));
           expect(
             pageVisibility.value,
             greaterThan(0.45),
-            reason:
-                '$style ENTRY->ACTIVE progress spike must glide smoothly instead of teleporting',
+            reason: '$style ENTRY->ACTIVE must glide smoothly, never teleport',
           );
           await tester.pumpAndSettle();
+          expect(pageVisibility.value, closeTo(0.0, 1e-4));
+          final morphCardOpacity = tester.widget<Opacity>(
+            find.descendant(
+              of: find.byKey(const ValueKey('vl-push-page-morph-card')),
+              matching: find.byType(Opacity),
+            ),
+          );
+          expect(morphCardOpacity.opacity, 0.0);
+          final dockedRect = tester.getRect(
+            find.byKey(const ValueKey('vl-dock-trigger-btn')),
+          );
+          expect(dockedRect.top, closeTo(restTriggerRect.top, 0.5));
+          expect(dockedRect.height, closeTo(restTriggerRect.height, 0.5));
+          expect(dockedRect.width, closeTo(restTriggerRect.width, 0.5));
 
-          // Asymptotic Android max predictive back (0.97, 0.989, 1.0):
-          // morph reaches exact z = 0.0 (100% returned state), morph card
-          // fades to 0.0, and the resting docked + button is visible at 1.0
-          // with exact resting geometry (zero vertical offset / oversize).
-          for (final maxP in const [0.97, 0.989, 1.0]) {
-            backProgress.value = maxP;
-            await tester.pumpAndSettle();
-            expect(
-              pageVisibility.value,
-              closeTo(0.0, 1e-4),
-              reason: '$style at Android back progress $maxP must hit exact z=0',
-            );
-            final morphCardOpacity = tester.widget<Opacity>(
-              find.descendant(
-                of: find.byKey(const ValueKey('vl-push-page-morph-card')),
-                matching: find.byType(Opacity),
-              ),
-            );
-            expect(morphCardOpacity.opacity, 0.0);
-            final currentTriggerRect = tester.getRect(
-              find.byKey(const ValueKey('vl-dock-trigger-btn')),
-            );
-            expect(currentTriggerRect.top, closeTo(restTriggerRect.top, 0.5));
-            expect(
-              currentTriggerRect.height,
-              closeTo(restTriggerRect.height, 0.5),
-            );
-            expect(
-              currentTriggerRect.width,
-              closeTo(restTriggerRect.width, 0.5),
-            );
-          }
+          // 3. ACTIVE -> ENTRY (user pulls back left to un-pop `<`): blooms
+          //    smoothly back out into the ~82% floating preview card!
+          backActive.value = false;
+          backProgress.value = 0.18;
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 48));
+          expect(pageVisibility.value, greaterThan(0.15));
+          expect(pageVisibility.value, lessThan(0.75));
+          await tester.pumpAndSettle();
+          expect(pageVisibility.value, closeTo(0.83, 0.03));
 
-          // Cancel predictive back from 0.989 -> 0.0 glides smoothly back to
-          // 1.0 via physics spring (no 1-frame explosion).
+          // 4. Pull #2 ENTRY -> ACTIVE with Android's large progress jump
+          //    (0.18 -> 0.989): behaves 100% identically to Pull #1!
+          backActive.value = true;
+          backProgress.value = 0.989;
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 32));
+          expect(pageVisibility.value, greaterThan(0.45));
+          await tester.pumpAndSettle();
+          expect(pageVisibility.value, closeTo(0.0, 1e-4));
+
+          // 5. Full cancel back to 0.0 smoothly recovers to 1.0 full screen.
+          backActive.value = false;
           backProgress.value = 0.0;
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 48));
@@ -1425,10 +1427,10 @@ void main() {
           expect(pageVisibility.value, closeTo(1.0, 0.01));
           expect(closedCount, 0);
 
-          // Commit predictive back while already at 100% returned (0.98):
-          // invokes parent setState inside onClosed WITHOUT throwing
-          // "setState() called during build"!
-          backProgress.value = 0.98;
+          // 6. Commit while ACTIVE & settled at z = 0.0 unmounts cleanly
+          //    without throwing "setState() called during build".
+          backActive.value = true;
+          backProgress.value = 0.50;
           await tester.pumpAndSettle();
           expect(pageVisibility.value, closeTo(0.0, 1e-4));
           setHostState(() => pageOpen = false);
