@@ -455,8 +455,19 @@ void main() {
               );
               expect(frame.insetX, 0.0);
               expect(frame.bottomOffset, 0.0);
-              expect(frame.topRadius, 0.0);
-              expect(frame.bottomRadius, 0.0);
+              if (detent == VlDockDetent.docked) {
+                expect(
+                  frame.topRadius,
+                  closeTo(VlDockSheetMetrics.flushFabSize / 2.0, 0.01),
+                );
+                expect(
+                  frame.bottomRadius,
+                  closeTo(VlDockSheetMetrics.flushFabSize / 2.0, 0.01),
+                );
+              } else {
+                expect(frame.topRadius, 0.0);
+                expect(frame.bottomRadius, 0.0);
+              }
               expect(frame.navPadX, 0.0);
               expect(frame.safePadBottom, closeTo(dev.bottom, 0.01));
               if (dev.platform == TargetPlatform.iOS &&
@@ -637,7 +648,7 @@ void main() {
     );
 
     testWidgets(
-      'flush single-row dock renders edge-to-edge nav + flush right + trigger with zero gap',
+      'flush mode renders full-width edge-to-edge bottom nav and detached floating FAB above it',
       (tester) async {
         tester.view.devicePixelRatio = 1.0;
         tester.view.physicalSize = const Size(390, 844);
@@ -661,12 +672,15 @@ void main() {
         final triggerRect = tester.getRect(
           find.byKey(const ValueKey('vl-dock-trigger-btn')),
         );
+        // Flush nav spans full 0..390 width at bottom edge
         expect(navRect.left, closeTo(0.0, 0.5));
-        expect(triggerRect.left, closeTo(navRect.right, 0.5));
-        expect(triggerRect.right, closeTo(390.0, 0.5));
-        expect(navRect.top, closeTo(triggerRect.top, 0.5));
+        expect(navRect.right, closeTo(390.0, 0.5));
         expect(navRect.bottom, closeTo(844.0, 0.5));
-        expect(triggerRect.bottom, closeTo(844.0, 0.5));
+        // Detached circular FAB floats 16dp above flush nav and 16dp from right edge
+        expect(triggerRect.width, closeTo(56.0, 0.5));
+        expect(triggerRect.height, closeTo(56.0, 0.5));
+        expect(triggerRect.right, closeTo(390.0 - 16.0, 0.5));
+        expect(navRect.top - triggerRect.bottom, closeTo(16.0, 0.5));
 
         await tester.tap(find.byKey(const ValueKey('vl-dock-trigger-btn')));
         await tester.pumpAndSettle();

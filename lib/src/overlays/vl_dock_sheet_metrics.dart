@@ -46,6 +46,8 @@ class VlDockSheetMetrics {
     required this.dockedNavWidth,
     required this.dockedActionLeft,
     required this.dockedActionRight,
+    required this.dockedActionBottomOffset,
+    required this.actionRadius,
     required this.maxAllowedHeight,
     required this.halfHeight,
     required this.fullHeight,
@@ -72,16 +74,19 @@ class VlDockSheetMetrics {
   static const double defaultSplitGap = 12.0;
   static const double compactSplitGap = 10.0;
   static const double standaloneTriggerSize = 56.0;
+  static const double flushFabSize = 56.0;
+  static const double flushFabMargin = 16.0;
 
   /// Horizontal gap between the left floating navigation capsule and the
   /// detached right circular action trigger in floating split-dock mode.
   static double splitGapForWidth(double hostW) =>
       hostW < 360.0 ? compactSplitGap : defaultSplitGap;
 
-  /// Computes docked single-row split-bar geometry for floating and flush
+  /// Computes docked single-row bar + trigger geometry for floating and flush
   /// modes.
   static ({
     double dockRadius,
+    double actionRadius,
     double dockedHeight,
     double actionTriggerSize,
     double buttonSize,
@@ -96,11 +101,11 @@ class VlDockSheetMetrics {
   }) {
     final rowH = hasNav ? navHeight : standaloneTriggerSize;
     if (style == VlDockStyle.flush) {
-      final actionSize = rowH.clamp(standaloneTriggerSize, 72.0).toDouble();
       return (
         dockRadius: 0.0,
+        actionRadius: flushFabSize / 2.0,
         dockedHeight: rowH,
-        actionTriggerSize: actionSize,
+        actionTriggerSize: flushFabSize,
         buttonSize: flushButtonSize,
         pad: 16.0,
         padTop: 14.0,
@@ -110,6 +115,7 @@ class VlDockSheetMetrics {
     final dockRadius = rowH / 2.0;
     return (
       dockRadius: dockRadius,
+      actionRadius: dockRadius,
       dockedHeight: rowH,
       actionTriggerSize: rowH,
       buttonSize: defaultDockedButtonSize,
@@ -200,6 +206,8 @@ class VlDockSheetMetrics {
   final double dockedNavWidth;
   final double dockedActionLeft;
   final double dockedActionRight;
+  final double dockedActionBottomOffset;
+  final double actionRadius;
   final double maxAllowedHeight;
   final double halfHeight;
   final double fullHeight;
@@ -415,16 +423,23 @@ class VlDockSheetMetrics {
         ? hostWidth
         : math.max(actionSize, hostWidth - dockedInsetX * 2.0);
     final dockedNavWidth = hasNav
-        ? math.max(0.0, totalBarW - actionSize - splitGap)
+        ? (isFlush
+              ? hostWidth
+              : math.max(0.0, totalBarW - actionSize - splitGap))
         : 0.0;
-    final dockedActionLeft = hasNav
-        ? (isFlush ? dockedNavWidth : dockedInsetX + dockedNavWidth + splitGap)
-        : (isFlush ? 0.0 : (hostWidth - actionSize) / 2.0);
-    final dockedActionRight = hasNav
-        ? (isFlush ? 0.0 : dockedInsetX)
-        : (isFlush
-              ? 0.0
-              : math.max(0.0, hostWidth - dockedActionLeft - actionSize));
+    final dockedActionRight = isFlush
+        ? flushFabMargin
+        : (hasNav
+              ? dockedInsetX
+              : math.max(0.0, (hostWidth - actionSize) / 2.0));
+    final dockedActionLeft = isFlush
+        ? math.max(0.0, hostWidth - flushFabMargin - actionSize)
+        : (hasNav
+              ? dockedInsetX + dockedNavWidth + splitGap
+              : (hostWidth - actionSize) / 2.0);
+    final dockedActionBottomOffset = isFlush
+        ? (hasNav ? navH : 0.0) + safeBottom + flushFabMargin
+        : dockedBottomOffset;
     final maxAllowedH = math.max(dockedH, hostHeight - safeBottom - safeTop);
     final baseHalfH = math
         .max(dockedH + 120.0, (hostHeight * halfRatio).roundToDouble())
@@ -470,6 +485,8 @@ class VlDockSheetMetrics {
       dockedNavWidth: dockedNavWidth,
       dockedActionLeft: dockedActionLeft,
       dockedActionRight: dockedActionRight,
+      dockedActionBottomOffset: dockedActionBottomOffset,
+      actionRadius: docked.actionRadius,
       maxAllowedHeight: maxAllowedH,
       halfHeight: halfH,
       fullHeight: fullH,
@@ -513,15 +530,16 @@ class VlDockSheetMetrics {
 
     final insetX = isFlush ? 0.0 : (1.0 - morphFactor) * dockedInsetX;
     final sheetLeft = (1.0 - morphFactor) * dockedActionLeft;
-    final sheetRight = isFlush ? 0.0 : (1.0 - morphFactor) * dockedActionRight;
+    final sheetRight = (1.0 - morphFactor) * dockedActionRight;
     final bottomOffset = isFlush
         ? 0.0
         : (1.0 - morphFactor) * dockedBottomOffset;
+    final sheetBottom = (1.0 - morphFactor) * dockedActionBottomOffset;
     final topRadius = isFlush
-        ? 0.0
+        ? actionRadius * (1.0 - morphFactor)
         : dockRadius + (expandedTopRadius - dockRadius) * morphFactor;
     final bottomRadius = isFlush
-        ? 0.0
+        ? actionRadius * (1.0 - morphFactor)
         : dockRadius + (expandedBottomRadius - dockRadius) * morphFactor;
     // In flush mode, keep the bottom safe inset reserved beneath the bar at all
     // times so the nav bar clears home indicators/3-button bars flush to edge.
@@ -544,8 +562,12 @@ class VlDockSheetMetrics {
     final headerPadTop = expandedHeaderPad;
     final headerPadBottom = expandedHeaderPadBottom;
     final headerH = headerPadTop + headerButtonSize + headerPadBottom;
-    final positionedHeight = boxH + safePadBottom;
-    final bodyAvailH = math.max(0.0, positionedHeight - headerH);
+    final expandedPositionedH = boxH + safePadBottom;
+    final positionedHeight = isFlush
+        ? actionTriggerSize +
+              (expandedPositionedH - actionTriggerSize) * morphFactor
+        : expandedPositionedH;
+    final bodyAvailH = math.max(0.0, expandedPositionedH - headerH);
     final bodyLayout = resolveBodyLayout(
       availHeight: bodyAvailH,
       bodyKeyboardInset: bodyKeyboardInset,
@@ -565,6 +587,7 @@ class VlDockSheetMetrics {
       sheetLeft: sheetLeft,
       sheetRight: sheetRight,
       bottomOffset: bottomOffset,
+      sheetBottom: sheetBottom,
       topRadius: topRadius,
       bottomRadius: bottomRadius,
       safePadBottom: safePadBottom,
@@ -578,7 +601,7 @@ class VlDockSheetMetrics {
       headerPadTop: headerPadTop,
       headerPadBottom: headerPadBottom,
       positionedHeight: positionedHeight,
-      sheetTop: hostHeight - bottomOffset - positionedHeight,
+      sheetTop: hostHeight - sheetBottom - positionedHeight,
       bodyBottomPadding: bodyLayout.padBottom,
       bodyTargetHeight: bodyLayout.targetHeight,
       bodyBottomY: hostHeight - bottomOffset - bodyLayout.padBottom,
@@ -623,6 +646,7 @@ class VlDockSheetFrame {
     this.sheetLeft = 0.0,
     this.sheetRight = 0.0,
     required this.bottomOffset,
+    this.sheetBottom = 0.0,
     required this.topRadius,
     required this.bottomRadius,
     required this.safePadBottom,
@@ -655,6 +679,7 @@ class VlDockSheetFrame {
   final double sheetLeft;
   final double sheetRight;
   final double bottomOffset;
+  final double sheetBottom;
   final double topRadius;
   final double bottomRadius;
   final double safePadBottom;

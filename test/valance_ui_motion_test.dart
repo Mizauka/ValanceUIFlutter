@@ -1652,17 +1652,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(pageOpen, isFalse);
 
-      // 2. Flush single-row split bar spans 100% viewport width edge-to-edge
-      //    at bottom (844): flush VlBottomDock on left + flush `+` tile on right.
+      // 2. Flush bottom nav spans 100% viewport width edge-to-edge at bottom
+      //    (844), while the add `+` button floats detached as a 56x56 FAB above it.
       final dockRect = tester.getRect(find.byType(VlBottomDock));
       final triggerRect = tester.getRect(
         find.byKey(const ValueKey('vl-dock-trigger-btn')),
       );
       expect(dockRect.left, closeTo(0.0, 0.5));
-      expect(triggerRect.left, closeTo(dockRect.right, 0.5));
-      expect(triggerRect.right, closeTo(390.0, 0.5));
+      expect(dockRect.right, closeTo(390.0, 0.5));
       expect(dockRect.bottom, closeTo(844.0, 0.5));
-      expect(triggerRect.bottom, closeTo(844.0, 0.5));
+      expect(triggerRect.width, closeTo(56.0, 0.5));
+      expect(triggerRect.height, closeTo(56.0, 0.5));
+      expect(triggerRect.right, closeTo(390.0 - 16.0, 0.5));
+      expect(dockRect.top - triggerRect.bottom, closeTo(16.0, 0.5));
       expect(
         find.byKey(const ValueKey('vl-bottom-dock-flush-accent-bar')),
         findsOneWidget,
@@ -1672,7 +1674,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(activeId, 'about');
 
-      // 3. Tapping the flush `+` tile morphs smoothly into a full-width 0px-corner sheet.
+      // 3. Tapping the detached flush FAB morphs smoothly into a full-width 0px-corner sheet.
       await tester.tap(find.byKey(const ValueKey('vl-dock-trigger-btn')));
       await tester.pumpAndSettle();
       expect(detent, VlDockDetent.half);

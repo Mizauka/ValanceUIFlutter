@@ -536,7 +536,7 @@ class _VlBottomDockState extends State<VlBottomDock>
                               ),
                           ],
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 2),
                         Text(
                           widget.items[i].label,
                           maxLines: 1,
@@ -630,7 +630,7 @@ class _VlBottomDockState extends State<VlBottomDock>
     required double cellW,
     required double bottomInset,
   }) {
-    final iconCircleSize = (scale.dockIconSize + 14.0).clamp(32.0, 38.0);
+    final iconCircleSize = (scale.dockIconSize + 10.0).clamp(28.0, 32.0);
     final flushBarBg = VlBottomDock.resolvedFlushTrackColor(
       t,
       embedded: widget.embedded,
@@ -784,7 +784,7 @@ class _VlBottomDockState extends State<VlBottomDock>
                                               ),
                                             )
                                           : null,
-                                      padding: const EdgeInsets.only(top: 4.0),
+                                      padding: const EdgeInsets.only(top: 3.0),
                                       child: Column(
                                         mainAxisAlignment:
                                             MainAxisAlignment.center,

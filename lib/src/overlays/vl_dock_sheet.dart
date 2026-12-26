@@ -625,7 +625,6 @@ class _VlDockSheetState extends State<VlDockSheet>
             final rawActiveH = _isDragging ? _dragRawH : _height.value;
             final frame = metrics.frameForHeight(rawActiveH);
             final rubberDownOffset = frame.rubberDownOffset;
-            final boxH = frame.boxHeight;
             final expandRatio = frame.expandRatio;
             final morphFactor = frame.morphFactor;
 
@@ -643,10 +642,9 @@ class _VlDockSheetState extends State<VlDockSheet>
 
             final sheetLeft = frame.sheetLeft;
             final sheetRight = frame.sheetRight;
-            final bottomOffset = frame.bottomOffset;
+            final sheetBottom = frame.sheetBottom;
             final topRadius = frame.topRadius;
             final bottomRadius = frame.bottomRadius;
-            final safePadBottom = frame.safePadBottom;
             final bodyKeyboardInset = frame.bodyKeyboardInset;
 
             final handleActive = _isDragging || _handleHover.value;
@@ -660,7 +658,7 @@ class _VlDockSheetState extends State<VlDockSheet>
                 : 1.0;
 
             final baseDockedBg = isFlush
-                ? VlBottomDock.resolvedFlushTrackColor(t, embedded: hasNav)
+                ? t.primary.base
                 : VlBottomDock.resolvedEmbeddedTrackColor(t);
             final dockedBg = triggerActive
                 ? vlPressBrighten(
@@ -670,16 +668,20 @@ class _VlDockSheetState extends State<VlDockSheet>
                   )
                 : baseDockedBg;
             // Seamless expanded sheet surface: morph cleanly from the docked
-            // trigger pill surface into `t.bgBase`.
+            // trigger pill/FAB surface into `t.bgBase`.
+            final bgMorphT = isFlush
+                ? (morphFactor * 2.0).clamp(0.0, 1.0)
+                : morphFactor;
             final cardBg =
-                Color.lerp(dockedBg, t.bgBase, morphFactor) ?? dockedBg;
+                Color.lerp(dockedBg, t.bgBase, bgMorphT) ?? dockedBg;
             final headerH = frame.headerHeight;
             final headerBtnSize = frame.headerButtonSize;
             final headerIconSize = (headerBtnSize * 0.44).clamp(13.0, 17.0);
-            final triggerIconSize = (metrics.actionTriggerSize * 0.32).clamp(
+            final triggerIconSize = (metrics.actionTriggerSize * 0.36).clamp(
               20.0,
               24.0,
             );
+            final triggerIconColor = isFlush ? t.primary.ink : t.textPrimary;
             final headerPadX = frame.headerPadX;
             final headerPadTop = frame.headerPadTop;
             final headerPadBottom = frame.headerPadBottom;
@@ -704,16 +706,9 @@ class _VlDockSheetState extends State<VlDockSheet>
                   morphFactor,
                 ) ??
                 t.dividerStrong;
-            final flushTopBorderColor =
-                Color.lerp(t.dividerHairline, t.dividerStrong, morphFactor) ??
-                t.dividerStrong;
-            final flushLeftDividerColor =
-                Color.lerp(
-                  t.dividerHairline,
-                  t.dividerHairline.withValues(alpha: 0),
-                  morphFactor,
-                ) ??
-                t.dividerHairline;
+            final flushTopBorderColor = t.dividerStrong.withValues(
+              alpha: morphFactor.clamp(0.0, 1.0),
+            );
             final roundedBorderColor =
                 Color.lerp(
                   t.dividerStrong,
@@ -1002,14 +997,23 @@ class _VlDockSheetState extends State<VlDockSheet>
             final cardContainer = DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: effectiveBorderRadius,
-                boxShadow: (!reduced && morphFactor > 0.02)
+                boxShadow: (!reduced && (morphFactor > 0.02 || isFlush))
                     ? [
                         BoxShadow(
                           color: Colors.black.withValues(
-                            alpha: (t.isDark ? 0.36 : 0.14) * morphFactor,
+                            alpha: isFlush
+                                ? ((t.isDark ? 0.36 : 0.16) *
+                                      (1.0 - morphFactor) +
+                                  (t.isDark ? 0.36 : 0.14) * morphFactor)
+                                : (t.isDark ? 0.36 : 0.14) * morphFactor,
                           ),
-                          blurRadius: 24,
-                          offset: const Offset(0, -4),
+                          blurRadius: isFlush
+                              ? (14.0 + 10.0 * morphFactor)
+                              : 24.0,
+                          offset: Offset(
+                            0,
+                            isFlush ? (4.0 - 8.0 * morphFactor) : -4.0,
+                          ),
                         ),
                       ]
                     : null,
@@ -1029,18 +1033,14 @@ class _VlDockSheetState extends State<VlDockSheet>
                         color: cardBg,
                         borderRadius: effectiveBorderRadius,
                         border: isFlush
-                            ? Border(
-                                top: BorderSide(
-                                  color: flushTopBorderColor,
-                                  width: outerBorderW,
-                                ),
-                                left: hasNav
-                                    ? BorderSide(
-                                        color: flushLeftDividerColor,
+                            ? (isFlushBorder
+                                  ? Border(
+                                      top: BorderSide(
+                                        color: flushTopBorderColor,
                                         width: outerBorderW,
-                                      )
-                                    : BorderSide.none,
-                              )
+                                      ),
+                                    )
+                                  : null)
                             : isFlushBorder
                             ? Border(
                                 top: BorderSide(
@@ -1135,25 +1135,20 @@ class _VlDockSheetState extends State<VlDockSheet>
                                 onVerticalDragUpdate: updateVerticalDrag,
                                 onVerticalDragEnd: endVerticalDrag,
                                 onVerticalDragCancel: cancelVerticalDrag,
-                                child: Padding(
-                                  padding: EdgeInsets.only(
-                                    bottom: isFlush ? metrics.safeBottom : 0.0,
-                                  ),
-                                  child: Center(
-                                    child: Opacity(
-                                      opacity: triggerFade,
-                                      child: Transform.scale(
-                                        scale: reduced
-                                            ? 1.0
-                                            : (1.0 - 0.18 * morphFactor),
-                                        child: VlIcon(
-                                          widget.actionIcon,
-                                          key: const ValueKey(
-                                            'vl-dock-trigger-icon',
-                                          ),
-                                          size: triggerIconSize,
-                                          color: t.textPrimary,
+                                child: Center(
+                                  child: Opacity(
+                                    opacity: triggerFade,
+                                    child: Transform.scale(
+                                      scale: reduced
+                                          ? 1.0
+                                          : (1.0 - 0.18 * morphFactor),
+                                      child: VlIcon(
+                                        widget.actionIcon,
+                                        key: const ValueKey(
+                                          'vl-dock-trigger-icon',
                                         ),
+                                        size: triggerIconSize,
+                                        color: triggerIconColor,
                                       ),
                                     ),
                                   ),
@@ -1239,8 +1234,8 @@ class _VlDockSheetState extends State<VlDockSheet>
                   Positioned(
                     left: sheetLeft,
                     right: sheetRight,
-                    bottom: bottomOffset,
-                    height: boxH + safePadBottom,
+                    bottom: sheetBottom,
+                    height: frame.positionedHeight,
                     child: sheetCard,
                   ),
                 ],
