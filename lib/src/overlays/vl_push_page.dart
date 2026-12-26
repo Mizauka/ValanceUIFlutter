@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart'
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:material_ui/material_ui.dart';
 
+import '../icons/vl_icon.dart';
 import '../layout/vl_layout_widgets.dart' show VlGestureIgnoreZone;
 import '../navigation/vl_expandable_header.dart'
     show
@@ -114,9 +115,15 @@ class VlPushPage extends StatefulWidget {
     this.sourceRadius,
     this.closeSourceRadius,
     this.sourceColor,
+    this.sourceBorderColor,
+    this.sourceIcon,
+    this.sourceIconColor,
+    this.sourceIconSize = 22.0,
     this.sharedTitle,
+    this.openProgress,
     this.backProgress,
     this.progressNotifier,
+    this.visibilityNotifier,
     this.parallaxProgress,
     this.showScrollDivider = true,
     this.trailing,
@@ -153,17 +160,43 @@ class VlPushPage extends StatefulWidget {
   /// into `t.bgBase` so circular FAB/capsule launches have zero color flash).
   final Color? sourceColor;
 
+  /// Optional 1px border color matching the source circular trigger so frame 0
+  /// is pixel-identical to the docked button.
+  final Color? sourceBorderColor;
+
+  /// Optional icon rendered centered inside the morphing source circle and
+  /// crossfaded out (`0 -> 0.22`) on open / back in on close.
+  final String? sourceIcon;
+
+  /// Color of [sourceIcon].
+  final Color? sourceIconColor;
+
+  /// Size of [sourceIcon].
+  final double sourceIconSize;
+
   /// Optional source title geometry for single-element shared title flight.
   final VlSharedTitleSource? sharedTitle;
+
+  /// Optional live interactive opening progress (`0..1`) driven directly by an
+  /// ongoing drag gesture (e.g. from [VlDockSheet.onActionTrigger]). When
+  /// cleared to `null`, the page continues smoothly from its exact current
+  /// progress via spring to either `1.0` (if [open] is `true`) or `0.0` (if
+  /// [open] is `false`).
+  final ValueListenable<double>? openProgress;
 
   /// Android predictive-back progress (`0..1`). Seeks the same track as the
   /// open/close spring so commit and cancel are seamless.
   final ValueListenable<double>? backProgress;
 
-  /// Optional live visibility progress (`0.0` = closed, `1.0` = fully open)
-  /// driven synchronously so underlying primary pages can apply parallax with
-  /// zero widget rebuilds.
+  /// Optional live horizontal-parallax progress (`0.0` = closed, `1.0` = open)
+  /// driven synchronously for underlying primary pages (reports `0.0` for
+  /// container-expand pages that do not slide horizontally).
   final ValueNotifier<double>? progressNotifier;
+
+  /// Optional raw visibility progress (`0.0` = closed, `1.0` = fully open)
+  /// updated even for container-expand pages so source triggers (e.g.
+  /// [VlDockSheet.hideTriggerProgress]) can hand off cleanly with zero overlap.
+  final ValueNotifier<double>? visibilityNotifier;
 
   /// Optional visibility progress (`0..1`) of a higher-level [VlPushPage]
   /// stacked above this page. Shifts this page leftward by `0.5x` width in
@@ -212,6 +245,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
 
   bool _backDriving = false;
   double? _backBaseX;
+  bool _openDriving = false;
 
   late String _cachedTitle;
   late Widget _cachedChild;
@@ -221,6 +255,10 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
   double? _cachedSourceRadius;
   double? _cachedCloseSourceRadius;
   Color? _cachedSourceColor;
+  Color? _cachedSourceBorderColor;
+  String? _cachedSourceIcon;
+  Color? _cachedSourceIconColor;
+  double _cachedSourceIconSize = 22.0;
   VlSharedTitleSource? _cachedSharedTitle;
 
   Rect? _measuredTargetTitleRect;
@@ -237,6 +275,10 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     _cachedSourceRadius = widget.sourceRadius;
     _cachedCloseSourceRadius = widget.closeSourceRadius;
     _cachedSourceColor = widget.sourceColor;
+    _cachedSourceBorderColor = widget.sourceBorderColor;
+    _cachedSourceIcon = widget.sourceIcon;
+    _cachedSourceIconColor = widget.sourceIconColor;
+    _cachedSourceIconSize = widget.sourceIconSize;
     _cachedSharedTitle = widget.sharedTitle;
     _mountedPage = widget.open;
     _ticker = createTicker(_onTick);
@@ -255,6 +297,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
             }
           });
     _x.addListener(_syncProgress);
+    widget.openProgress?.addListener(_onOpenProgress);
     widget.backProgress?.addListener(_onBackProgress);
     if (widget.open) {
       _scheduleTitleMeasure();
@@ -285,10 +328,24 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
         ? _reducedFadeCtrl.value.clamp(0.0, 1.0)
         : (1.0 - (_x.value / _lastW).clamp(0.0, 1.0));
     _writeProgress(_visibility, next);
+    _writeProgress(widget.visibilityNotifier, next);
     // Container-expand pages sit over the host rather than pushing horizontally,
     // so only slide-push pages report horizontal parallax to the base layer.
     final parallaxOut = _cachedSourceRect != null ? 0.0 : next;
     _writeProgress(widget.progressNotifier, parallaxOut);
+  }
+
+  void _onOpenProgress() {
+    final listenable = widget.openProgress;
+    if (listenable == null || !widget.open || _closing) return;
+    final p = listenable.value.clamp(0.0, 1.0);
+    if (mounted && VlMotion.reducedOf(context)) {
+      _reducedFadeCtrl.value = p;
+      return;
+    }
+    _openDriving = true;
+    _stopSpring();
+    _x.value = _lastW * (1.0 - p);
   }
 
   void _scheduleTitleMeasure() {
@@ -421,9 +478,11 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     if (_closing && !widget.open) {
       _closing = false;
       _hasSettledOpen = false;
+      _openDriving = false;
       _hasXInit = false;
       _measuredTargetTitleRect = null;
       _writeProgress(_visibility, 0.0);
+      _writeProgress(widget.visibilityNotifier, 0.0);
       _writeProgress(widget.progressNotifier, 0.0);
       if (mounted) {
         setState(() => _mountedPage = false);
@@ -459,12 +518,20 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(covariant VlPushPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.openProgress != widget.openProgress) {
+      oldWidget.openProgress?.removeListener(_onOpenProgress);
+      widget.openProgress?.addListener(_onOpenProgress);
+    }
     if (oldWidget.backProgress != widget.backProgress) {
       oldWidget.backProgress?.removeListener(_onBackProgress);
       widget.backProgress?.addListener(_onBackProgress);
     }
     if (oldWidget.progressNotifier != widget.progressNotifier) {
       _writeProgress(oldWidget.progressNotifier, 0.0);
+      _syncProgress();
+    }
+    if (oldWidget.visibilityNotifier != widget.visibilityNotifier) {
+      _writeProgress(oldWidget.visibilityNotifier, 0.0);
       _syncProgress();
     }
     if (widget.open) {
@@ -476,6 +543,10 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       _cachedSourceRadius = widget.sourceRadius;
       _cachedCloseSourceRadius = widget.closeSourceRadius;
       _cachedSourceColor = widget.sourceColor;
+      _cachedSourceBorderColor = widget.sourceBorderColor;
+      _cachedSourceIcon = widget.sourceIcon;
+      _cachedSourceIconColor = widget.sourceIconColor;
+      _cachedSourceIconSize = widget.sourceIconSize;
       _cachedSharedTitle = widget.sharedTitle;
       if (!oldWidget.open) {
         final wasHidden = !_mountedPage;
@@ -485,23 +556,38 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
         _measuredTargetTitleRect = null;
         _headerCtrl.reset();
         _focusMemory.capture();
-        if (wasHidden) {
-          _x.value = _lastW;
-          _reducedFadeCtrl.value = 0.0;
+        final initOpen = widget.openProgress?.value.clamp(0.0, 1.0);
+        if (initOpen != null && !VlMotion.reducedOf(context)) {
+          _openDriving = true;
+          _stopSpring();
+          _x.value = _lastW * (1.0 - initOpen);
+          _scheduleTitleMeasure();
+        } else {
+          _openDriving = false;
+          if (wasHidden) {
+            _x.value = _lastW;
+            _reducedFadeCtrl.value = 0.0;
+          }
+          _scheduleTitleMeasure();
+          _settleX(0.0, closing: false);
         }
-        _scheduleTitleMeasure();
-        _settleX(0.0, closing: false);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && widget.open && !_pageFocusScope.hasFocus) {
             _pageFocusScope.requestFocus();
           }
         });
+      } else if (oldWidget.openProgress != null && widget.openProgress == null) {
+        // Interactive drag committed: seamlessly spring from current progress
+        // straight to 100% open without jumping!
+        _openDriving = false;
+        _settleX(0.0, closing: false);
       } else if (oldWidget.title != widget.title) {
         _scheduleTitleMeasure();
       }
     } else if (oldWidget.open && !widget.open) {
       _dragging = false;
       _backDriving = false;
+      _openDriving = false;
       _backBaseX = null;
       _dismissKeyboard();
       if (!(_closing &&
@@ -514,6 +600,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    widget.openProgress?.removeListener(_onOpenProgress);
     widget.backProgress?.removeListener(_onBackProgress);
     _x.removeListener(_syncProgress);
     _ticker.dispose();
@@ -527,7 +614,15 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
 
   Rect? _localRectOfGlobal(Rect? globalRect, Size hostSize) {
     if (globalRect == null) return null;
-    final hostBox = _hostKey.currentContext?.findRenderObject() as RenderBox?;
+    // Resolve via our own RenderBox once laid out; on frame 0 (before our
+    // Positioned.fill has a RenderBox), fall back to the already-laid-out
+    // ancestor RenderBox so top offsets (e.g. Windows 42px title bar) NEVER
+    // cause a frame-0 -> frame-1 vertical teleport!
+    RenderBox? hostBox =
+        _hostKey.currentContext?.findRenderObject() as RenderBox?;
+    if (hostBox == null || !hostBox.hasSize) {
+      hostBox = context.findAncestorRenderObjectOfType<RenderBox>();
+    }
     final topLeft = (hostBox != null && hostBox.hasSize)
         ? hostBox.globalToLocal(globalRect.topLeft)
         : globalRect.topLeft;
@@ -588,13 +683,24 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
           if (!_hasXInit) {
             _hasXInit = true;
             if (widget.open) {
-              _x.value = reduced ? 0.0 : w;
-              _reducedFadeCtrl.value = 0.0;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && widget.open && !_dragging && !_backDriving) {
-                  _settleX(0.0, closing: false);
-                }
-              });
+              final initOpen = widget.openProgress?.value.clamp(0.0, 1.0);
+              if (initOpen != null && !reduced) {
+                _openDriving = true;
+                _x.value = w * (1.0 - initOpen);
+                _syncProgress();
+              } else {
+                _x.value = reduced ? 0.0 : w;
+                _reducedFadeCtrl.value = 0.0;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted &&
+                      widget.open &&
+                      !_dragging &&
+                      !_backDriving &&
+                      !_openDriving) {
+                    _settleX(0.0, closing: false);
+                  }
+                });
+              }
             } else {
               _x.value = w;
               _reducedFadeCtrl.value = 0.0;
@@ -603,6 +709,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
               !_closing &&
               !_dragging &&
               !_backDriving &&
+              !_openDriving &&
               _spring == null &&
               _x.value.abs() > 0.5) {
             _x.value = 0.0;
@@ -768,40 +875,72 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                     );
                   }
 
-                  // Mode b/e: Aspect-preserving clipped container morph from
-                  // sourceRect (zero non-uniform distortion of text or charts).
+                  // Mode b/e: Continuous aspect-preserving container morph from
+                  // sourceRect (e.g. circular `+` trigger -> full-screen page):
+                  // - Width opens slightly ahead of height so circles expand
+                  //   into balanced cards instead of narrow vertical bars.
+                  // - Page interior scales isotropically by `currentRect.width / w`
+                  //   so left & right edges always stay aligned inside the clip
+                  //   with zero chopped text or aspect distortion.
                   if (localSourceRect != null) {
                     final fullRect = Offset.zero & Size(w, h);
-                    final currentRect = Rect.lerp(
-                      localSourceRect,
-                      fullRect,
-                      visibility,
-                    )!;
-                    final curRadius = ui.lerpDouble(
-                      activeSourceRadius,
-                      cornerR,
-                      visibility,
-                    )!;
+                    final isCircularSource =
+                        _cachedSourceColor != null || activeSourceRadius > 16.0;
+                    final tX = isCircularSource
+                        ? (1.0 - math.pow(1.0 - visibility, 2.2).toDouble())
+                        : visibility;
+                    final tY = isCircularSource
+                        ? (1.0 - math.pow(1.0 - visibility, 1.4).toDouble())
+                        : visibility;
+                    final currentRect = Rect.fromLTRB(
+                      ui.lerpDouble(localSourceRect.left, fullRect.left, tX)!,
+                      ui.lerpDouble(localSourceRect.top, fullRect.top, tY)!,
+                      ui.lerpDouble(localSourceRect.right, fullRect.right, tX)!,
+                      ui.lerpDouble(
+                        localSourceRect.bottom,
+                        fullRect.bottom,
+                        tY,
+                      )!,
+                    );
+                    final maxAllowedR =
+                        math.min(currentRect.width, currentRect.height) * 0.5;
+                    final radiusT = isCircularSource
+                        ? math.pow(visibility, 0.78).toDouble()
+                        : visibility;
+                    final curRadius =
+                        ui
+                            .lerpDouble(activeSourceRadius, cornerR, radiusT)!
+                            .clamp(0.0, maxAllowedR);
                     final hasSourceColor = _cachedSourceColor != null;
                     final surfaceBg = hasSourceColor
                         ? (Color.lerp(
                                 _cachedSourceColor,
                                 t.bgBase,
-                                (visibility * 2.4).clamp(0.0, 1.0),
+                                (visibility / 0.35).clamp(0.0, 1.0),
                               ) ??
                               t.bgBase)
                         : t.bgBase;
+                    final borderColor = _cachedSourceBorderColor != null
+                        ? Color.lerp(
+                            _cachedSourceBorderColor,
+                            _cachedSourceBorderColor!.withValues(alpha: 0.0),
+                            (visibility / 0.42).clamp(0.0, 1.0),
+                          )
+                        : null;
+                    // Mutually exclusive handoff at 0.001 with VlDockSheet's
+                    // hideTriggerProgress so there is NEVER a 2-object overlap
+                    // or a translucent ghost fading over the docked button!
                     final containerFade = hasSourceColor
-                        ? (visibility / 0.06).clamp(0.0, 1.0)
+                        ? (visibility > 0.001 ? 1.0 : 0.0)
                         : const Interval(
                             0.0,
                             0.22,
                             curve: Curves.easeOut,
                           ).transform(visibility);
-                    final contentFade = activeSourceRadius > 16.0
+                    final contentFade = isCircularSource
                         ? const Interval(
-                            0.24,
-                            0.68,
+                            0.18,
+                            0.58,
                             curve: Curves.easeOut,
                           ).transform(visibility)
                         : const Interval(
@@ -809,23 +948,56 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                             0.56,
                             curve: Curves.easeOut,
                           ).transform(visibility);
-                    final uniformScale = ui.lerpDouble(0.94, 1.0, visibility)!;
+                    final iconFade = _cachedSourceIcon != null
+                        ? (1.0 - (visibility / 0.22)).clamp(0.0, 1.0)
+                        : 0.0;
+                    final fitScale = isCircularSource
+                        ? (currentRect.width / w).clamp(0.01, 1.0)
+                        : ui.lerpDouble(0.94, 1.0, visibility)!;
                     final isSettled = visibility >= 0.995;
 
                     Widget innerSurface = isSettled
                         ? pageBody
                         : ColoredBox(
                             color: surfaceBg,
-                            child: Transform.translate(
-                              offset: currentRect.topLeft,
-                              child: Opacity(
-                                opacity: contentFade.clamp(0.0, 1.0),
-                                child: Transform.scale(
-                                  scale: uniformScale,
-                                  alignment: Alignment.topLeft,
-                                  child: pageBody,
-                                ),
-                              ),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                if (contentFade > 0.001)
+                                  Transform.translate(
+                                    offset: currentRect.topLeft,
+                                    child: Opacity(
+                                      opacity: contentFade.clamp(0.0, 1.0),
+                                      child: Transform.scale(
+                                        scale: fitScale,
+                                        alignment: Alignment.topLeft,
+                                        child: pageBody,
+                                      ),
+                                    ),
+                                  ),
+                                if (_cachedSourceIcon != null &&
+                                    iconFade > 0.001)
+                                  Positioned.fromRect(
+                                    rect: currentRect,
+                                    child: IgnorePointer(
+                                      child: Center(
+                                        child: Opacity(
+                                          opacity: iconFade,
+                                          child: Transform.scale(
+                                            scale: 1.0 + visibility * 0.45,
+                                            child: VlIcon(
+                                              _cachedSourceIcon!,
+                                              size: _cachedSourceIconSize,
+                                              color:
+                                                  _cachedSourceIconColor ??
+                                                  t.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           );
 
@@ -900,7 +1072,30 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                               child: VlGestureIgnoreZone(
                                 child: Stack(
                                   fit: StackFit.expand,
-                                  children: [clippedSurface, ?edgeSwipeOverlay],
+                                  children: [
+                                    clippedSurface,
+                                    if (!isSettled &&
+                                        borderColor != null &&
+                                        borderColor.a > 0.005)
+                                      Positioned.fromRect(
+                                        rect: currentRect,
+                                        child: IgnorePointer(
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    curRadius.clamp(0.0, 200.0),
+                                                  ),
+                                              border: Border.all(
+                                                color: borderColor,
+                                                width: 1.0,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ?edgeSwipeOverlay,
+                                  ],
                                 ),
                               ),
                             ),

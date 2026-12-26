@@ -23,9 +23,9 @@ import 'vl_dock_sheet_metrics.dart';
 export 'vl_dock_sheet_metrics.dart'
     show VlDockDetent, VlDockSheetFrame, VlDockSheetMetrics, VlDockStyle;
 
-/// Geometry and color snapshot passed to [VlDockSheet.onActionTrigger] when
-/// tapping or dragging the detached `+` trigger launches a dedicated page
-/// (e.g. [VlPushPage]) instead of expanding a bottom sheet.
+/// Geometry, styling, and optional live drag progress passed to
+/// [VlDockSheet.onActionTrigger] when tapping or dragging the detached `+`
+/// trigger launches a dedicated [VlPushPage] instead of expanding a sheet.
 @immutable
 class VlDockTriggerLaunch {
   const VlDockTriggerLaunch({
@@ -34,6 +34,11 @@ class VlDockTriggerLaunch {
     required this.liveRadius,
     required this.restRadius,
     required this.surfaceColor,
+    this.borderColor,
+    this.icon = 'plus',
+    this.iconColor,
+    this.iconSize = 22.0,
+    this.interactiveProgress,
   });
 
   /// Live global bounding rect of the `+` orb at launch (including any 2D drag
@@ -41,7 +46,7 @@ class VlDockTriggerLaunch {
   final Rect liveRect;
 
   /// Resting global bounding rect of the docked `+` button so closing the
-  /// launched page can shrink back cleanly into the bottom dock.
+  /// launched page shrinks cleanly back into the bottom dock.
   final Rect restRect;
 
   /// Corner radius of [liveRect] (`liveRect.width / 2`).
@@ -52,6 +57,23 @@ class VlDockTriggerLaunch {
 
   /// Background surface color of the `+` trigger at launch.
   final Color surfaceColor;
+
+  /// Optional 1px border color of the `+` trigger (floating capsule mode).
+  final Color? borderColor;
+
+  /// Icon name centered inside the `+` trigger for seamless crossfade.
+  final String icon;
+
+  /// Icon color inside the `+` trigger.
+  final Color? iconColor;
+
+  /// Icon size inside the `+` trigger.
+  final double iconSize;
+
+  /// Non-null when launched by dragging past the detach threshold while the
+  /// pointer remains held down. Drives [VlPushPage.openProgress] live until
+  /// release, when [VlDockSheet.onActionTriggerEnd] commits or cancels.
+  final ValueListenable<double>? interactiveProgress;
 }
 
 /// Inherited configuration propagating the active [VlDockStyle] (`floating` vs
@@ -130,6 +152,8 @@ class VlDockSheet extends StatefulWidget {
     this.backProgress,
     this.expandProgressNotifier,
     this.onActionTrigger,
+    this.onActionTriggerEnd,
+    this.hideTriggerProgress,
     this.navBar,
     this.child = const SizedBox.shrink(),
   });
@@ -163,8 +187,21 @@ class VlDockSheet extends StatefulWidget {
   /// Optional page-launch callback for dock-only mode (no bottom sheet).
   /// When provided, tapping the `+` trigger or dragging it past the elastic
   /// 1:1 detach threshold invokes [onActionTrigger] with the orb's live &
-  /// resting screen geometry instead of expanding an inline sheet.
+  /// resting screen geometry (and live [VlDockTriggerLaunch.interactiveProgress]
+  /// while the pointer remains held) instead of expanding an inline sheet.
   final ValueChanged<VlDockTriggerLaunch>? onActionTrigger;
+
+  /// Called when an interactive drag-to-open gesture started by
+  /// [onActionTrigger] finishes on pointer up/cancel: `true` commits the
+  /// opened page to full screen, `false` cancels and folds it back into the
+  /// docked `+` button.
+  final ValueChanged<bool>? onActionTriggerEnd;
+
+  /// Optional live visibility progress (`0..1`) of the container-morphed
+  /// [VlPushPage] launched by [onActionTrigger]. Whenever `> 0.001`, the
+  /// docked `+` button hides itself so only a single continuous surface is
+  /// ever visible during open and close transitions.
+  final ValueListenable<double>? hideTriggerProgress;
   final Widget? navBar;
   final Widget child;
 
@@ -207,13 +244,15 @@ class _VlDockSheetState extends State<VlDockSheet>
   // - Post-detach: buttery live finger follow along Z up to full / back down to cancel
   static final SpringDescription _xyTrackSpring =
       SpringDescription.withDampingRatio(mass: 1.0, stiffness: 560.0, ratio: 0.80);
+  static final SpringDescription _xyDirectSpring =
+      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 2200.0, ratio: 0.96);
   static final SpringDescription _xyReturnSpring =
       SpringDescription.withDurationAndBounce(
         duration: const Duration(milliseconds: 420),
         bounce: 0.22,
       );
   static final SpringDescription _zPreLiftSpring =
-      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 420.0, ratio: 0.82);
+      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 520.0, ratio: 0.86);
   static final SpringDescription _zDetachBurstSpring =
       SpringDescription.withDurationAndBounce(
         duration: const Duration(milliseconds: 360),
@@ -221,6 +260,8 @@ class _VlDockSheetState extends State<VlDockSheet>
       );
   static final SpringDescription _zFollowSpring =
       SpringDescription.withDampingRatio(mass: 1.0, stiffness: 680.0, ratio: 0.90);
+  static final SpringDescription _interactiveFollowSpring =
+      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 920.0, ratio: 0.92);
   static final SpringDescription _zExpandSpring =
       SpringDescription.withDurationAndBounce(
         duration: const Duration(milliseconds: 420),
@@ -245,6 +286,7 @@ class _VlDockSheetState extends State<VlDockSheet>
       ));
   late final VlSpring _navScaleSpring = VlSpring(this, 1.0);
   late final VlSpring _preZ = VlSpring(this, 0.0, rest: 1e-3);
+  late final VlSpring _interactiveOpen = VlSpring(this, 0.0, rest: 1e-3);
   late final VlSpring _morph = VlSpring(
     this,
     widget.detent == VlDockDetent.docked ? 0.0 : 1.0,
@@ -264,6 +306,7 @@ class _VlDockSheetState extends State<VlDockSheet>
   bool _headerDragging = false;
   bool _triggerDragging = false;
   bool _detached = false;
+  bool _interactiveSessionActive = false;
   bool get _isDragging => _headerDragging || _triggerDragging;
 
   double _dragStartGlobalY = 0;
@@ -394,6 +437,7 @@ class _VlDockSheetState extends State<VlDockSheet>
     _ticker.dispose();
     _navScaleSpring.dispose();
     _preZ.dispose();
+    _interactiveOpen.dispose();
     _morph.dispose();
     _dragX.dispose();
     _dragY.dispose();
@@ -760,7 +804,9 @@ class _VlDockSheetState extends State<VlDockSheet>
         bool isPureDownwardVector(Offset v, {double minDown = 22.0}) =>
             v.dy > minDown && v.dy.abs() > v.dx.abs() * 1.4;
 
-        VlDockTriggerLaunch captureTriggerLaunch() {
+        VlDockTriggerLaunch captureTriggerLaunch({
+          ValueListenable<double>? interactiveProgress,
+        }) {
           final hostBox =
               _hostStackKey.currentContext?.findRenderObject() as RenderBox?;
           final restLocal = Rect.fromLTWH(
@@ -789,35 +835,65 @@ class _VlDockSheetState extends State<VlDockSheet>
           final surfaceColor = isFlush
               ? t.primary.base
               : VlBottomDock.resolvedEmbeddedTrackColor(t);
+          final borderColor = isFlush ? null : t.dividerStrong;
+          final iconColor = isFlush ? t.primary.ink : t.textPrimary;
+          final iconSize = (metrics.actionTriggerSize * 0.36).clamp(20.0, 24.0);
           return VlDockTriggerLaunch(
             liveRect: liveGlobal,
             restRect: restGlobal,
             liveRadius: liveGlobal.width * 0.5,
             restRadius: restGlobal.width * 0.5,
             surfaceColor: surfaceColor,
+            borderColor: borderColor,
+            icon: widget.actionIcon,
+            iconColor: iconColor,
+            iconSize: iconSize,
+            interactiveProgress: interactiveProgress,
           );
         }
 
-        void fireActionTriggerPageLaunch({bool withHaptic = false}) {
+        void fireActionTriggerPageLaunch({
+          bool withHaptic = false,
+          bool interactive = false,
+          Offset fingerGlobal = Offset.zero,
+          double dist = 0.0,
+          double speed = 0.0,
+        }) {
           final cb = widget.onActionTrigger;
           if (cb == null) return;
           if (withHaptic) {
             unawaited(HapticFeedback.mediumImpact());
           }
-          final launch = captureTriggerLaunch();
-          if (reduced) {
+          if (interactive && !reduced && widget.onActionTriggerEnd != null) {
+            _interactiveSessionActive = true;
+            _detachFingerGlobal = fingerGlobal;
+            _detachOriginDist = math.max(dist, 16.0);
+            _interactiveOpen.jumpTo(0.002);
+            final launch = captureTriggerLaunch(
+              interactiveProgress: _interactiveOpen,
+            );
+            _interactiveOpen.springTo(
+              0.38,
+              _zExpandSpring,
+              velocity: (1.8 + speed / 900.0).clamp(1.8, 3.2),
+            );
+            // Reset underlying hidden orb to rest immediately so it is cleanly
+            // parked behind the expanding VlPushPage.
             _preZ.jumpTo(0.0);
             _morph.jumpTo(0.0);
             _dragX.jumpTo(0.0);
             _dragY.jumpTo(0.0);
             _height.value = dockedH;
-          } else {
-            _preZ.springTo(0.0, _zCollapseSpring);
-            _morph.springTo(0.0, _zCollapseSpring);
-            _dragX.springTo(0.0, _xyReturnSpring);
-            _dragY.springTo(0.0, _xyReturnSpring);
-            _settleTo(dockedH, overshoots: false);
+            cb(launch);
+            return;
           }
+
+          final launch = captureTriggerLaunch();
+          _preZ.jumpTo(0.0);
+          _morph.jumpTo(0.0);
+          _dragX.jumpTo(0.0);
+          _dragY.jumpTo(0.0);
+          _height.value = dockedH;
           cb(launch);
         }
 
@@ -830,7 +906,13 @@ class _VlDockSheetState extends State<VlDockSheet>
           if (_detached) return;
           _detached = true;
           if (isTriggerOnly) {
-            fireActionTriggerPageLaunch(withHaptic: true);
+            fireActionTriggerPageLaunch(
+              withHaptic: true,
+              interactive: true,
+              fingerGlobal: fingerGlobal,
+              dist: dist,
+              speed: velocity.distance,
+            );
             setState(() {});
             return;
           }
@@ -938,7 +1020,38 @@ class _VlDockSheetState extends State<VlDockSheet>
           }
 
           if (_detached) {
-            if (isTriggerOnly) return;
+            if (isTriggerOnly) {
+              if (!_interactiveSessionActive) return;
+              // Live interactive finger scrubbing of the emerging VlPushPage:
+              // pulling further up/out expands 0.38 -> 1.0, pulling back down
+              // or returning toward the starting `+` shrinks smoothly -> 0.02.
+              final extraUp = _detachFingerGlobal.dy - e.position.dy;
+              double targetP;
+              if (extraUp >= 0.0) {
+                final extraOut =
+                    math.max(0.0, dist - _detachOriginDist) * 0.45;
+                targetP = (0.38 + (extraUp + extraOut) / 340.0).clamp(
+                  0.02,
+                  1.0,
+                );
+              } else {
+                final availDown = math.max(
+                  54.0,
+                  (_panStartGlobal.dy - _detachFingerGlobal.dy) + 32.0,
+                );
+                targetP = (0.38 + (extraUp / availDown) * 0.36).clamp(
+                  0.02,
+                  0.38,
+                );
+              }
+              if (extraUp <= 8.0 && dist < _detachOriginDist * 0.65) {
+                final returnRatio =
+                    (1.0 - dist / (_detachOriginDist * 0.65)).clamp(0.0, 1.0);
+                targetP = targetP + (0.02 - targetP) * returnRatio;
+              }
+              _interactiveOpen.springTo(targetP, _interactiveFollowSpring);
+              return;
+            }
             // Stage 3: Post-detach live finger follow along Z while XY stays
             // strictly homing to 0.0 (never pinned to cumulative delta.dx).
             final extraUp = _detachFingerGlobal.dy - e.position.dy;
@@ -989,16 +1102,24 @@ class _VlDockSheetState extends State<VlDockSheet>
             return;
           }
 
-          final tx = vlRubberBand(
-            delta.dx * (pureDown ? 0.42 : 0.78),
-            pureDown ? 22.0 : 52.0,
-          );
-          final ty = vlRubberBand(
-            delta.dy * (pureDown ? 0.62 : 0.78),
-            pureDown ? 38.0 : 56.0,
-          );
-          _dragX.springTo(tx, _xyTrackSpring);
-          _dragY.springTo(ty, _xyTrackSpring);
+          final tx = isTriggerOnly
+              ? (pureDown
+                    ? vlRubberBand(delta.dx * 0.42, 22.0)
+                    : vlRubberBand(delta.dx, 140.0, coefficient: 1.0))
+              : vlRubberBand(
+                  delta.dx * (pureDown ? 0.42 : 0.78),
+                  pureDown ? 22.0 : 52.0,
+                );
+          final ty = isTriggerOnly
+              ? (pureDown
+                    ? vlRubberBand(delta.dy * 0.62, 38.0)
+                    : vlRubberBand(delta.dy, 140.0, coefficient: 1.0))
+              : vlRubberBand(
+                  delta.dy * (pureDown ? 0.62 : 0.78),
+                  pureDown ? 38.0 : 56.0,
+                );
+          _dragX.springTo(tx, isTriggerOnly ? _xyDirectSpring : _xyTrackSpring);
+          _dragY.springTo(ty, isTriggerOnly ? _xyDirectSpring : _xyTrackSpring);
 
           if (pureDown) {
             _preZ.springTo(0.0, _zPreLiftSpring);
@@ -1008,16 +1129,22 @@ class _VlDockSheetState extends State<VlDockSheet>
 
           // Continuous 1:1 Z expansion following pull distance (reversible if
           // finger pulls back toward origin before threshold).
+          final detachDist = isTriggerOnly ? 54.0 : 58.0;
+          final detachUp = isTriggerOnly ? 46.0 : 48.0;
           final pullProgress = math
-              .max(dist / 58.0, (-delta.dy) / 48.0)
+              .max(dist / detachDist, (-delta.dy) / detachUp)
               .clamp(0.0, 1.0);
           _preZ.springTo(pullProgress, _zPreLiftSpring);
 
-          // Stage 2: Detach threshold (distance OR sudden directional accel)
-          final crossedDistance = dist >= 58.0 || -delta.dy >= 48.0;
+          // Stage 2: Detach threshold. In page-trigger mode, rely on real
+          // pull distance during drag so fast pointer motion never hijacks
+          // control away from the finger prematurely (quick flicks still
+          // commit cleanly on release!).
+          final crossedDistance = dist >= detachDist || -delta.dy >= detachUp;
           final suddenAccel =
-              (speed >= 620.0 && dist >= 24.0) ||
-              (accel >= 2800.0 && speed >= 380.0 && dist >= 18.0);
+              !isTriggerOnly &&
+              ((speed >= 620.0 && dist >= 24.0) ||
+                  (accel >= 2800.0 && speed >= 380.0 && dist >= 18.0));
           if (crossedDistance || suddenAccel) {
             final launchVel = instVel.distance >= _smoothedPanVel.distance
                 ? instVel
@@ -1143,6 +1270,17 @@ class _VlDockSheetState extends State<VlDockSheet>
           }
 
           if (isTriggerOnly) {
+            if (_interactiveSessionActive) {
+              _interactiveSessionActive = false;
+              final curP = _interactiveOpen.value;
+              final projectedP = curP + (-releaseVel.dy / 650.0) * 0.16;
+              final strongDown =
+                  releaseVel.dy > 420.0 &&
+                  releaseVel.dy > releaseVel.dx.abs() * 1.1;
+              final commit = !strongDown && projectedP >= 0.22;
+              _interactiveOpen.stop();
+              widget.onActionTriggerEnd?.call(commit);
+            }
             setState(() {});
             return;
           }
@@ -1210,11 +1348,17 @@ class _VlDockSheetState extends State<VlDockSheet>
 
         void onTriggerPointerCancel(PointerCancelEvent e) {
           if (e.pointer != _triggerPointer) return;
+          final wasInteractive = _interactiveSessionActive;
           _triggerPointer = null;
           _triggerTracker = null;
           _triggerDragging = false;
           _detached = false;
+          _interactiveSessionActive = false;
           if (_triggerPressing.value) _triggerPressing.value = false;
+          if (wasInteractive) {
+            _interactiveOpen.stop();
+            widget.onActionTriggerEnd?.call(false);
+          }
           if (reduced) {
             _preZ.jumpTo(0.0);
             _dragX.jumpTo(0.0);
@@ -1355,6 +1499,7 @@ class _VlDockSheetState extends State<VlDockSheet>
             _handleHover,
             _triggerHover,
             _triggerPressing,
+            if (widget.hideTriggerProgress != null) widget.hideTriggerProgress!,
           ]),
           builder: (context, bodyChild) {
             final rawActiveH = _headerDragging ? _dragRawH : _height.value;
@@ -1936,17 +2081,24 @@ class _VlDockSheetState extends State<VlDockSheet>
                 ? 1.0
                 : (1.0 + morphOvershoot * 0.32).clamp(0.95, 1.06);
 
+            final hideTrigger =
+                isTriggerOnly &&
+                (_interactiveSessionActive ||
+                    (widget.hideTriggerProgress?.value ?? 0.0) > 0.001);
             final sheetCard = VlGestureIgnoreZone(
-              child: Transform.translate(
-                offset: Offset(dxOffset, dyOffset + rubberDownOffset),
-                child: Transform.scale(
-                  scale: overshootScale,
-                  alignment: Alignment.center,
-                  child: AnimatedScale(
-                    scale: triggerPressScale,
-                    duration: VlMotion.fast,
-                    curve: VlMotion.decel,
-                    child: cardContainer,
+              child: Opacity(
+                opacity: hideTrigger ? 0.0 : 1.0,
+                child: Transform.translate(
+                  offset: Offset(dxOffset, dyOffset + rubberDownOffset),
+                  child: Transform.scale(
+                    scale: overshootScale,
+                    alignment: Alignment.center,
+                    child: AnimatedScale(
+                      scale: triggerPressScale,
+                      duration: VlMotion.fast,
+                      curve: VlMotion.decel,
+                      child: cardContainer,
+                    ),
                   ),
                 ),
               ),
