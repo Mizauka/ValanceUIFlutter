@@ -1162,7 +1162,25 @@ void main() {
             isFalse,
             reason: '$style pulling back to origin must cancel open cleanly',
           );
-          expect(pageVisibility.value, closeTo(0.0, 0.01));
+          // 5. Drag past threshold and release immediately (60ms after cross) ->
+          //    commits cleanly to 1.0 instead of canceling mid-burst!
+          final quickDrag = await tester.startGesture(restTriggerRect.center);
+          for (var i = 1; i <= 6; i++) {
+            await quickDrag.moveBy(
+              const Offset(-8, -7),
+              timeStamp: Duration(milliseconds: i * 60),
+            );
+            await tester.pump(const Duration(milliseconds: 60));
+          }
+          await quickDrag.up(timeStamp: const Duration(milliseconds: 420));
+          await tester.pumpAndSettle();
+          expect(
+            pageOpen,
+            isTrue,
+            reason:
+                '$style releasing immediately after crossing detach threshold must commit open',
+          );
+          expect(pageVisibility.value, closeTo(1.0, 0.01));
           expect(detentChangedCalls, 0);
           expect(tester.takeException(), isNull);
         }

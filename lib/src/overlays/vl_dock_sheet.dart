@@ -1272,8 +1272,11 @@ class _VlDockSheetState extends State<VlDockSheet>
           if (isTriggerOnly) {
             if (_interactiveSessionActive) {
               _interactiveSessionActive = false;
-              final curP = _interactiveOpen.value;
-              final projectedP = curP + (-releaseVel.dy / 650.0) * 0.16;
+              // Judge commit/cancel from the live finger target (not the
+              // lagging burst spring position) so releasing right after
+              // crossing the detach threshold always commits cleanly.
+              final targetP = _interactiveOpen.target;
+              final projectedP = targetP + (-releaseVel.dy / 650.0) * 0.16;
               final strongDown =
                   releaseVel.dy > 420.0 &&
                   releaseVel.dy > releaseVel.dx.abs() * 1.1;
