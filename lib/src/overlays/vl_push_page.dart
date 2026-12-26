@@ -194,10 +194,11 @@ class VlPushPage extends StatefulWidget {
   /// pill popped into an active circle).
   ///
   /// For container-morph pages ([sourceRect] != null):
-  /// - `false` (`ENTRY`): gently peels the page to a detached preview card
-  ///   (`100% -> 82%`) following [backProgress].
-  /// - `true` (`ACTIVE`): smoothly springs along the morph trajectory all the
-  ///   way back into the resting source trigger (`z = 0.0`).
+  /// - `false` (`ENTRY`): gently peels the page (`100% -> 88%`) following
+  ///   [backProgress].
+  /// - `true` (`ACTIVE`): fires a crisp partial burst (`~65%`) at the pop
+  ///   threshold and continues tracking [backProgress] live all the way down
+  ///   to the resting source trigger (`z = 0.0` at `progress >= 0.97`).
   /// When omitted on container-morph pages, `ENTRY <-> ACTIVE` is inferred
   /// with hysteresis from [backProgress] (`>= 0.24` active / `<= 0.18` entry).
   final ValueListenable<bool>? backActive;
@@ -398,17 +399,17 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     });
   }
 
-  static final SpringDescription _backEntrySpring =
-      SpringDescription.withDurationAndBounce(
-        duration: const Duration(milliseconds: 140),
-        bounce: 0.0,
-      );
-
-  static final SpringDescription _backActiveSpring =
-      SpringDescription.withDurationAndBounce(
-        duration: const Duration(milliseconds: 280),
-        bounce: 0.0,
-      );
+  static SpringDescription _backTrackSpring(double normalizedGap) {
+    // Tight 100ms critically-damped follow during continuous finger tracking,
+    // lengthening up to 230ms on ENTRY <-> ACTIVE burst jumps so the pop is
+    // smooth and physical rather than teleporting.
+    final t = ((normalizedGap - 0.06) / 0.30).clamp(0.0, 1.0);
+    final ms = ui.lerpDouble(100.0, 230.0, t)!.round();
+    return SpringDescription.withDurationAndBounce(
+      duration: Duration(milliseconds: ms),
+      bounce: 0.0,
+    );
+  }
 
   void _onBackSpringTick() {
     if (!_backDriving || !widget.open || _closing) return;
@@ -476,37 +477,30 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       _x.value = (base + (target - base) * progress).clamp(0.0, target);
       return;
     }
-    // Two-stage ENTRY <-> ACTIVE return morph for container-morph pages so
-    // pull #1, #2, and #3 behave identically in sync with Android's edge `<`
-    // rounded-square (ENTRY) <-> circle (ACTIVE) bubble:
-    // - ENTRY (not armed): gently peels off full screen into a floating
-    //   preview card (100% -> 82%) following progress.
-    // - ACTIVE (armed): smoothly glides along the x,y @ k / z @ 3/5 k morph
-    //   trajectory all the way back into the resting source trigger (z = 0).
+    // Two-stage ENTRY <-> ACTIVE return morph for container-morph pages:
+    // - ENTRY (`<` rounded-square, not armed): taut peel 0.00 -> 0.12
+    //   (z: 100% -> 88%) following progress.
+    // - ACTIVE (`<` circle, armed): fires a crisp partial burst (floor 0.32,
+    //   z -> ~65%) right at the ENTRY -> ACTIVE pop, then continues tracking
+    //   progress live across the rest of the screen to exact z = 0.0 at
+    //   progress >= 0.97.
+    final double collapse;
     if (isActive) {
-      final alreadyHeadingToRest =
-          (_backSpring.target - target).abs() <= 0.5 &&
-          (_backSpring.isAnimating || (_backSpring.value - target).abs() <= 0.5);
-      if (!alreadyHeadingToRest) {
-        _backSpring.springTo(
-          target,
-          _backActiveSpring,
-          velocity: entryVel,
-          endsOnArrival: true,
-        );
-      }
-      return;
+      const burstFloor = 0.32;
+      final activeP = (progress / 0.97).clamp(0.0, 1.0);
+      collapse = burstFloor + (1.0 - burstFloor) * activeP;
+    } else {
+      final entryT = math
+          .pow((progress / 0.20).clamp(0.0, 1.0), 0.65)
+          .toDouble();
+      collapse = 0.12 * entryT;
     }
-    final entryT = math.pow((progress / 0.20).clamp(0.0, 1.0), 0.65).toDouble();
-    final desiredX = (target * 0.18 * entryT).clamp(0.0, target);
+    final desiredX = (target * collapse).clamp(0.0, target);
     final normalizedGap =
         (desiredX - _backSpring.value).abs() / math.max(1.0, target);
-    final spring = normalizedGap > 0.25
-        ? _backActiveSpring
-        : _backEntrySpring;
     _backSpring.springTo(
       desiredX,
-      spring,
+      _backTrackSpring(normalizedGap),
       velocity: entryVel,
       endsOnArrival: true,
     );

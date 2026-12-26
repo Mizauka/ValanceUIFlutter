@@ -1352,35 +1352,40 @@ void main() {
           expect(pageOpen, isTrue);
           expect(pageVisibility.value, closeTo(1.0, 0.01));
 
-          // 1. Pull #1 ENTRY (not armed yet): peels gently into a floating
-          //    preview card (~82-95%) without collapsing into the + button.
+          // 1. Pull #1 ENTRY (not armed yet): taut peel (~88-97%) without
+          //    triggering the burst yet.
           backProgress.value = 0.04;
           await tester.pumpAndSettle();
-          expect(pageVisibility.value, greaterThan(0.88));
-          expect(pageVisibility.value, lessThan(0.98));
+          expect(pageVisibility.value, greaterThan(0.92));
+          expect(pageVisibility.value, lessThan(0.99));
           backProgress.value = 0.20;
           await tester.pumpAndSettle();
-          expect(pageVisibility.value, closeTo(0.82, 0.02));
+          expect(pageVisibility.value, closeTo(0.88, 0.02));
           expect(
             find.byKey(const ValueKey('vl-push-page-morph-card')),
             findsOneWidget,
           );
 
-          // 2. Pull #1 ENTRY -> ACTIVE (even at low progress = 0.06 right as
-          //    Android's `<` pill pops into a circle!): smoothly glides along
-          //    the morph spring all the way into the exact resting + button
-          //    (never teleporting in 1 frame, and landing at exact z = 0.0).
+          // 2. Pull #1 ENTRY -> ACTIVE at low progress (0.06): fires partial
+          //    burst (~64%) WITHOUT collapsing all the way to 0%, then keeps
+          //    tracking progress live across the rest of the screen to z = 0!
           backActive.value = true;
           backProgress.value = 0.06;
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 32));
-          expect(
-            pageVisibility.value,
-            greaterThan(0.45),
-            reason: '$style ENTRY->ACTIVE must glide smoothly, never teleport',
-          );
           await tester.pumpAndSettle();
-          expect(pageVisibility.value, closeTo(0.0, 1e-4));
+          expect(pageVisibility.value, closeTo(0.64, 0.03));
+
+          // Dragging halfway while ACTIVE tracks live under the finger (~33%).
+          backProgress.value = 0.50;
+          await tester.pumpAndSettle();
+          expect(pageVisibility.value, closeTo(0.33, 0.03));
+
+          // Pulling all the way to asymptotic Android max (0.97..1.0) reaches
+          // exact z = 0.0 resting + button aligned flush with dock!
+          for (final maxP in const [0.97, 0.989, 1.0]) {
+            backProgress.value = maxP;
+            await tester.pumpAndSettle();
+            expect(pageVisibility.value, closeTo(0.0, 1e-4));
+          }
           final morphCardOpacity = tester.widget<Opacity>(
             find.descendant(
               of: find.byKey(const ValueKey('vl-push-page-morph-card')),
@@ -1395,8 +1400,8 @@ void main() {
           expect(dockedRect.height, closeTo(restTriggerRect.height, 0.5));
           expect(dockedRect.width, closeTo(restTriggerRect.width, 0.5));
 
-          // 3. ACTIVE -> ENTRY (user pulls back left to un-pop `<`): blooms
-          //    smoothly back out into the ~82% floating preview card!
+          // 3. ACTIVE -> ENTRY (user pulls back left to un-pop `<`): smoothly
+          //    blooms back out into the ~88% floating preview card!
           backActive.value = false;
           backProgress.value = 0.18;
           await tester.pump();
@@ -1404,10 +1409,11 @@ void main() {
           expect(pageVisibility.value, greaterThan(0.15));
           expect(pageVisibility.value, lessThan(0.75));
           await tester.pumpAndSettle();
-          expect(pageVisibility.value, closeTo(0.83, 0.03));
+          expect(pageVisibility.value, closeTo(0.89, 0.03));
 
           // 4. Pull #2 ENTRY -> ACTIVE with Android's large progress jump
-          //    (0.18 -> 0.989): behaves 100% identically to Pull #1!
+          //    (0.18 -> 0.989): glides smoothly instead of teleporting and
+          //    lands at exact z = 0.0.
           backActive.value = true;
           backProgress.value = 0.989;
           await tester.pump();
@@ -1430,7 +1436,7 @@ void main() {
           // 6. Commit while ACTIVE & settled at z = 0.0 unmounts cleanly
           //    without throwing "setState() called during build".
           backActive.value = true;
-          backProgress.value = 0.50;
+          backProgress.value = 0.98;
           await tester.pumpAndSettle();
           expect(pageVisibility.value, closeTo(0.0, 1e-4));
           setHostState(() => pageOpen = false);
