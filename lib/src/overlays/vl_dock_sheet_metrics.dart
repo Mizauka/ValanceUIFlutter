@@ -511,7 +511,14 @@ class VlDockSheetMetrics {
 
   /// Computes per-frame interpolated geometry for a live sheet height
   /// [rawActiveHeight] (including downward rubber-band values `< dockedHeight`).
-  VlDockSheetFrame frameForHeight(double rawActiveHeight) {
+  ///
+  /// Optional [morphOverride] allows [VlDockSheet] to drive the container morph
+  /// (`0.0` = docked trigger -> `1.0` = expanded sheet) with an independent
+  /// elastic spring instead of binding linearly to vertical drag height.
+  VlDockSheetFrame frameForHeight(
+    double rawActiveHeight, {
+    double? morphOverride,
+  }) {
     final isFlush = style == VlDockStyle.flush;
     final rubberDownOffset = (!isFlush && rawActiveHeight < dockedHeight)
         ? (dockedHeight - rawActiveHeight)
@@ -520,12 +527,12 @@ class VlDockSheetMetrics {
 
     final span = math.max(1.0, fullHeight - dockedHeight);
     final expandRatio = ((boxH - dockedHeight) / span).clamp(0.0, 1.0);
-    final morphFactor = (expandRatio / 0.35).clamp(0.0, 1.0);
+    final morphFactor = (morphOverride ?? (expandRatio / 0.35)).clamp(0.0, 1.0);
 
     final navFade = (1.0 - morphFactor * 1.45).clamp(0.0, 1.0);
-    final triggerFade = (1.0 - morphFactor * 2.8).clamp(0.0, 1.0);
-    final headerFade = ((morphFactor - 0.22) / 0.55).clamp(0.0, 1.0);
-    final bodyFade = ((morphFactor - 0.45) / 0.55).clamp(0.0, 1.0);
+    final triggerFade = (1.0 - morphFactor * 3.0).clamp(0.0, 1.0);
+    final headerFade = ((morphFactor - 0.50) / 0.45).clamp(0.0, 1.0);
+    final bodyFade = ((morphFactor - 0.52) / 0.48).clamp(0.0, 1.0);
     final navShrinkScale = isFlush ? 1.0 : (1.0 - 0.08 * morphFactor);
 
     final insetX = isFlush ? 0.0 : (1.0 - morphFactor) * dockedInsetX;

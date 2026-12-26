@@ -688,5 +688,104 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'XY-Z coupled elastic morph: sudden sideways flick drags expanding sheet out along XY then springs back home (floating & flush)',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+
+        for (final style in const [VlDockStyle.floating, VlDockStyle.flush]) {
+          var detent = VlDockDetent.docked;
+          late StateSetter setHostState;
+          await tester.pumpWidget(
+            StatefulBuilder(
+              builder: (context, setState) {
+                setHostState = setState;
+                return buildHarness(
+                  detent: detent,
+                  style: style,
+                  onDetentChanged: (next) => setState(() => detent = next),
+                );
+              },
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final restTriggerRect = tester.getRect(
+            find.byKey(const ValueKey('vl-dock-trigger-btn')),
+          );
+
+          // 1. Gentle sub-threshold sideways tug pulls orb slightly left then
+          //    rebounds cleanly to docked without falsely expanding.
+          final slowDrag = await tester.startGesture(restTriggerRect.center);
+          await slowDrag.moveBy(
+            const Offset(-10, 0),
+            timeStamp: const Duration(milliseconds: 80),
+          );
+          await tester.pump(const Duration(milliseconds: 80));
+          await slowDrag.moveBy(
+            const Offset(-10, 0),
+            timeStamp: const Duration(milliseconds: 160),
+          );
+          await tester.pump(const Duration(milliseconds: 80));
+          final pulledRect = tester.getRect(
+            find.byKey(const ValueKey('vl-dock-sheet-surface')),
+          );
+          expect(
+            pulledRect.center.dx,
+            lessThan(restTriggerRect.center.dx - 4.0),
+            reason: '$style orb must follow 2D XY pull elastically',
+          );
+          await slowDrag.up(timeStamp: const Duration(milliseconds: 240));
+          await tester.pumpAndSettle();
+          expect(detent, VlDockDetent.docked);
+          expect(
+            tester
+                .getRect(find.byKey(const ValueKey('vl-dock-sheet-surface')))
+                .center
+                .dx,
+            closeTo(restTriggerRect.center.dx, 0.8),
+          );
+
+          // 2. Sudden sideways acceleration (leftward flick) excites Z open,
+          //    pulls the expanding sheet leftward with momentum, then returns
+          //    XY back to centered 0..390 as Z settles.
+          await tester.fling(
+            find.byKey(const ValueKey('vl-dock-trigger-btn')),
+            const Offset(-72, -6),
+            1200.0,
+          );
+          await tester.pump(const Duration(milliseconds: 32));
+          expect(
+            detent,
+            VlDockDetent.half,
+            reason: '$style sideways acceleration must excite Z open',
+          );
+          final midRect = tester.getRect(
+            find.byKey(const ValueKey('vl-dock-sheet-surface')),
+          );
+          // During mid-expand, sheet carries leftward XY momentum (right edge < 390)
+          expect(
+            midRect.right,
+            lessThan(386.0),
+            reason:
+                '$style expanding sheet must carry visible leftward XY throw before homing',
+          );
+
+          await tester.pumpAndSettle();
+          final settledRect = tester.getRect(
+            find.byKey(const ValueKey('vl-dock-sheet-surface')),
+          );
+          expect(settledRect.left, closeTo(0.0, 0.8));
+          expect(settledRect.right, closeTo(390.0, 0.8));
+          expect(tester.takeException(), isNull);
+
+          setHostState(() => detent = VlDockDetent.docked);
+          await tester.pumpAndSettle();
+        }
+      },
+    );
   });
 }

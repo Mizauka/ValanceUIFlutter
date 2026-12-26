@@ -2,6 +2,8 @@ import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, VelocityTracker, kPrimaryMouseButton;
 import 'package:flutter/scheduler.dart'
     show SchedulerBinding, SchedulerPhase, Ticker;
 import 'package:flutter/services.dart' show SystemChannels;
@@ -160,7 +162,31 @@ class VlDockSheet extends StatefulWidget {
 
 class _VlDockSheetState extends State<VlDockSheet>
     with TickerProviderStateMixin {
-  final ValueNotifier<double> _height = ValueNotifier<double>(72.0);
+  // Coupled XY <-> Z elastic spring presets:
+  // - XY tether tracks 2D pulls with lively elasticity
+  // - XY return swings out on throw velocity then snaps cleanly back to center
+  // - Z expand/collapse morphs the container elastically rather than linearly
+  static final SpringDescription _xyTrackSpring =
+      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 520.0, ratio: 0.78);
+  static final SpringDescription _xyReturnSpring =
+      SpringDescription.withDurationAndBounce(
+        duration: const Duration(milliseconds: 480),
+        bounce: 0.28,
+      );
+  static final SpringDescription _zPreLiftSpring =
+      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 320.0, ratio: 0.72);
+  static final SpringDescription _zExpandSpring =
+      SpringDescription.withDurationAndBounce(
+        duration: const Duration(milliseconds: 460),
+        bounce: 0.22,
+      );
+  static final SpringDescription _zCollapseSpring =
+      SpringDescription.withDurationAndBounce(
+        duration: const Duration(milliseconds: 390),
+        bounce: 0.14,
+      );
+
+  final ValueNotifier<double> _height = ValueNotifier<double>(58.0);
   final ValueNotifier<bool> _handleHover = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _detentPressing = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _triggerHover = ValueNotifier<bool>(false);
@@ -172,6 +198,13 @@ class _VlDockSheetState extends State<VlDockSheet>
         follow: Offset.zero,
       ));
   late final VlSpring _navScaleSpring = VlSpring(this, 1.0);
+  late final VlSpring _morph = VlSpring(
+    this,
+    widget.detent == VlDockDetent.docked ? 0.0 : 1.0,
+    rest: 1e-3,
+  );
+  late final VlSpring _dragX = VlSpring(this, 0.0, rest: 0.25);
+  late final VlSpring _dragY = VlSpring(this, 0.0, rest: 0.25);
 
   late final Ticker _ticker;
   VlSheetSpring? _spring;
@@ -180,12 +213,24 @@ class _VlDockSheetState extends State<VlDockSheet>
   bool _firstTick = false;
 
   bool _hasHeightInit = false;
-  bool _isDragging = false;
+  bool _headerDragging = false;
+  bool _triggerDragging = false;
+  bool _didPopOpenDuringDrag = false;
+  bool get _isDragging => _headerDragging || _triggerDragging;
+
   double _dragStartGlobalY = 0;
+  double _dragStartGlobalX = 0;
   double _dragStartH = 0;
   double _dragRawH = 0;
+  Offset _panStartGlobal = Offset.zero;
+  Offset _lastPanGlobal = Offset.zero;
+  Duration _lastPanTime = Duration.zero;
+  Offset _smoothedPanVel = Offset.zero;
+  int? _triggerPointer;
+  VelocityTracker? _triggerTracker;
+  double _triggerMaxDist = 0.0;
 
-  double _dockedH = 114;
+  double _dockedH = 58;
   double _halfH = 420;
   double _fullH = 660;
 
@@ -225,7 +270,7 @@ class _VlDockSheetState extends State<VlDockSheet>
   }
 
   void _syncExpandProgress() {
-    final rawH = _isDragging ? _dragRawH : _height.value;
+    final rawH = _headerDragging ? _dragRawH : _height.value;
     final span = math.max(1.0, _fullH - _dockedH);
     final ratio = ((math.max(_dockedH, rawH) - _dockedH) / span).clamp(
       0.0,
@@ -244,6 +289,7 @@ class _VlDockSheetState extends State<VlDockSheet>
     if (progress <= 0.0001) {
       if (_backDriving && _backBaseH != null) {
         _height.value = _backBaseH!;
+        _morph.jumpTo(1.0);
       }
       _backDriving = false;
       _backBaseH = null;
@@ -254,12 +300,15 @@ class _VlDockSheetState extends State<VlDockSheet>
       _backDriving = true;
       _backBaseH = _height.value;
       _stopSpring();
+      _dragX.jumpTo(0.0);
+      _dragY.jumpTo(0.0);
     }
     final base = _backBaseH ?? _height.value;
-    _height.value = (base + (_dockedH - base) * progress).clamp(
-      _dockedH,
-      _fullH,
-    );
+    final nextH = (base + (_dockedH - base) * progress).clamp(_dockedH, _fullH);
+    _height.value = nextH;
+    final span = math.max(1.0, _fullH - _dockedH);
+    final expandRatio = ((nextH - _dockedH) / span).clamp(0.0, 1.0);
+    _morph.jumpTo((expandRatio / 0.35).clamp(0.0, 1.0));
   }
 
   void _onNavMotionChanged() {
@@ -289,6 +338,9 @@ class _VlDockSheetState extends State<VlDockSheet>
     _navMotion.removeListener(_onNavMotionChanged);
     _ticker.dispose();
     _navScaleSpring.dispose();
+    _morph.dispose();
+    _dragX.dispose();
+    _dragY.dispose();
     _height.dispose();
     _handleHover.dispose();
     _detentPressing.dispose();
@@ -417,13 +469,44 @@ class _VlDockSheetState extends State<VlDockSheet>
       _backBaseH = null;
     }
     if (oldWidget.detent != widget.detent && _hasHeightInit && !_isDragging) {
+      final reduced = mounted && VlMotion.reducedOf(context);
       final nextTarget = _targetForDetent(
         widget.detent,
         _dockedH,
         _halfH,
         _fullH,
       );
-      _settleTo(nextTarget, overshoots: false);
+      final isOpeningFromDocked =
+          oldWidget.detent == VlDockDetent.docked &&
+          widget.detent != VlDockDetent.docked;
+      final isClosingToDocked =
+          oldWidget.detent != VlDockDetent.docked &&
+          widget.detent == VlDockDetent.docked;
+      final nearDocked = (_height.value - _dockedH).abs() < 24.0;
+      _settleTo(
+        nextTarget,
+        velocity: (isOpeningFromDocked && nearDocked) ? 460.0 : null,
+        overshoots: nextTarget > _height.value,
+      );
+      if (reduced) {
+        _morph.jumpTo(widget.detent == VlDockDetent.docked ? 0.0 : 1.0);
+        _dragX.jumpTo(0.0);
+        _dragY.jumpTo(0.0);
+      } else if (isOpeningFromDocked) {
+        _morph.springTo(
+          1.0,
+          _zExpandSpring,
+          velocity: math.max(_morph.velocity, 1.8),
+        );
+        _dragX.springTo(0.0, _xyReturnSpring);
+        _dragY.springTo(0.0, _xyReturnSpring);
+      } else if (isClosingToDocked) {
+        _morph.springTo(0.0, _zCollapseSpring);
+        _dragX.springTo(0.0, _xyReturnSpring);
+        _dragY.springTo(0.0, _xyReturnSpring);
+      } else {
+        _morph.springTo(1.0, _zExpandSpring);
+      }
     }
   }
 
@@ -544,6 +627,7 @@ class _VlDockSheetState extends State<VlDockSheet>
         if (!_hasHeightInit) {
           _hasHeightInit = true;
           _height.value = detentTarget;
+          _morph.jumpTo(widget.detent == VlDockDetent.docked ? 0.0 : 1.0);
         } else if (!_isDragging && !_backDriving) {
           if (_spring == null) {
             if ((_height.value - detentTarget).abs() > 0.5) {
@@ -566,26 +650,290 @@ class _VlDockSheetState extends State<VlDockSheet>
               )
             : null;
 
-        void startVerticalDrag(DragStartDetails d) {
+        bool isPureDownwardVector(Offset v, {double minDown = 22.0}) =>
+            v.dy > minDown && v.dy.abs() > v.dx.abs() * 1.4;
+
+        void triggerElasticPopOpen({
+          required Offset velocity,
+          required Offset delta,
+        }) {
+          if (_didPopOpenDuringDrag) return;
+          _didPopOpenDuringDrag = true;
+          final speed = velocity.distance;
+          final nextDetent = (-velocity.dy > 1100.0 && -delta.dy > 40.0)
+              ? VlDockDetent.full
+              : VlDockDetent.half;
+          final nextTarget = _targetForDetent(nextDetent, dockedH, halfH, fullH);
+
+          if (reduced) {
+            _height.value = nextTarget;
+            _morph.jumpTo(1.0);
+            _dragX.jumpTo(0.0);
+            _dragY.jumpTo(0.0);
+          } else {
+            // XY -> Z pop-open: launch Z elastically while letting the whole
+            // expanding sheet carry real 2D throw momentum in the drag/flick
+            // direction before Z's restoring spring pulls XY back to center.
+            var throwVx = (velocity.dx * 0.44).clamp(-760.0, 760.0);
+            var throwVy = (velocity.dy * 0.34).clamp(-560.0, 440.0);
+            if (throwVx.abs() < 120.0 && delta.dx.abs() > 14.0) {
+              throwVx = delta.dx.sign * 160.0;
+            }
+            if (throwVy.abs() < 100.0 && delta.dy.abs() > 14.0) {
+              throwVy = delta.dy.sign * 130.0;
+            }
+            _dragX.springTo(0.0, _xyReturnSpring, velocity: throwVx);
+            _dragY.springTo(0.0, _xyReturnSpring, velocity: throwVy);
+            _morph.springTo(
+              1.0,
+              _zExpandSpring,
+              velocity: (2.2 + speed / 550.0).clamp(2.2, 5.5),
+            );
+            _settleTo(
+              nextTarget,
+              velocity: math.max(560.0, speed * 0.72),
+              overshoots: true,
+            );
+          }
+
+          if (nextDetent != widget.detent) {
+            widget.onDetentChanged(nextDetent);
+          } else {
+            setState(() {});
+          }
+        }
+
+        // 2D elastic pointer handler on the docked `+` circle / flush FAB:
+        // zero-slop Listener + VelocityTracker (matching VlBottomDock) so pixel-1
+        // XY movement pulls the orb elastically, excites Z pre-lift, and pops
+        // open on distance or sudden directional acceleration with XY momentum.
+        void onTriggerPointerDown(PointerDownEvent e) {
+          if (e.kind == PointerDeviceKind.mouse &&
+              e.buttons != kPrimaryMouseButton) {
+            return;
+          }
+          if (isExpanded || _triggerPointer != null) return;
+          _triggerPointer = e.pointer;
+          _triggerTracker = VelocityTracker.withKind(e.kind)
+            ..addPosition(e.timeStamp, e.position);
+          _panStartGlobal = e.position;
+          _lastPanGlobal = e.position;
+          _lastPanTime = e.timeStamp;
+          _smoothedPanVel = Offset.zero;
+          _triggerMaxDist = 0.0;
+          _didPopOpenDuringDrag = false;
+          _triggerPressing.value = true;
+        }
+
+        void onTriggerPointerMove(PointerMoveEvent e) {
+          if (e.pointer != _triggerPointer) return;
+          _triggerTracker?.addPosition(e.timeStamp, e.position);
+          final delta = e.position - _panStartGlobal;
+          final dist = delta.distance;
+          if (dist > _triggerMaxDist) _triggerMaxDist = dist;
+
+          final rawDtUs =
+              e.timeStamp.inMicroseconds - _lastPanTime.inMicroseconds;
+          final dt = rawDtUs > 1000 && rawDtUs < 250000
+              ? rawDtUs / Duration.microsecondsPerSecond
+              : 1 / 60;
+          final step = e.position - _lastPanGlobal;
+          final instVel = step / dt;
+          final prevSpeed = _smoothedPanVel.distance;
+          _smoothedPanVel =
+              Offset.lerp(_smoothedPanVel, instVel, 0.55) ?? instVel;
+          final speed = _smoothedPanVel.distance;
+          final accel = (speed - prevSpeed) / dt;
+          _lastPanGlobal = e.position;
+          _lastPanTime = e.timeStamp;
+
+          if (!_triggerDragging) {
+            if (dist < 4.0) return;
+            _triggerDragging = true;
+            _triggerPressing.value = false;
+            _stopSpring();
+            _navScaleSpring.jumpTo(1.0);
+          }
+
+          if (_didPopOpenDuringDrag) {
+            // Once Z has popped open, keep XY strongly centered (Z -> XY)
+            // with only gentle damped sway if the finger keeps pulling.
+            if (!reduced) {
+              _dragX.springTo(
+                vlRubberBand(delta.dx * 0.14, 18.0),
+                _xyReturnSpring,
+              );
+              _dragY.springTo(
+                vlRubberBand(delta.dy * 0.10, 14.0),
+                _xyReturnSpring,
+              );
+            }
+            return;
+          }
+
+          if (reduced) {
+            if (!isPureDownwardVector(delta) &&
+                (dist >= 44.0 || -delta.dy >= 34.0)) {
+              triggerElasticPopOpen(velocity: _smoothedPanVel, delta: delta);
+            }
+            return;
+          }
+
+          final pureDown = isPureDownwardVector(delta);
+          final tx = vlRubberBand(
+            delta.dx * (pureDown ? 0.45 : 0.88),
+            pureDown ? 24.0 : 56.0,
+          );
+          final ty = vlRubberBand(
+            delta.dy * (pureDown ? 0.68 : 0.88),
+            pureDown ? 42.0 : 60.0,
+          );
+          _dragX.springTo(tx, _xyTrackSpring);
+          _dragY.springTo(ty, _xyTrackSpring);
+
+          if (pureDown) {
+            _morph.springTo(0.0, _zPreLiftSpring);
+            return;
+          }
+
+          // XY -> Z pre-lift coupling: 2D pull tension lifts & swells Z
+          // before crossing the snap-open threshold.
+          final xyEnergy =
+              ((dist / 50.0) + (speed / 1400.0) * 0.45).clamp(0.0, 1.0);
+          _morph.springTo(0.18 * xyEnergy, _zPreLiftSpring);
+
+          final crossedDistance = dist >= 44.0 || -delta.dy >= 34.0;
+          final suddenAccel =
+              (speed >= 500.0 && dist >= 16.0) ||
+              (accel >= 2400.0 && speed >= 320.0 && dist >= 12.0);
+          if (crossedDistance || suddenAccel) {
+            final launchVel = instVel.distance >= _smoothedPanVel.distance
+                ? instVel
+                : _smoothedPanVel;
+            triggerElasticPopOpen(velocity: launchVel, delta: delta);
+          }
+        }
+
+        void onTriggerPointerUp(PointerUpEvent e) {
+          if (e.pointer != _triggerPointer) return;
+          final releaseVel =
+              _triggerTracker?.getVelocity().pixelsPerSecond ?? _smoothedPanVel;
+          final totalDelta = e.position - _panStartGlobal;
+          final wasDragging = _triggerDragging;
+          final wasPopped = _didPopOpenDuringDrag;
+          final maxDist = _triggerMaxDist;
+          _triggerPointer = null;
+          _triggerTracker = null;
+          _triggerDragging = false;
+          _didPopOpenDuringDrag = false;
+          if (_triggerPressing.value) _triggerPressing.value = false;
+
+          if (!wasDragging && maxDist < 8.0) {
+            widget.onDetentChanged(VlDockDetent.half);
+            return;
+          }
+
+          if (!wasPopped) {
+            final fastNonDownFlick =
+                releaseVel.distance >= 320.0 &&
+                !isPureDownwardVector(releaseVel, minDown: 180.0);
+            if (fastNonDownFlick) {
+              triggerElasticPopOpen(velocity: releaseVel, delta: totalDelta);
+              return;
+            }
+            if (reduced) {
+              _dragX.jumpTo(0.0);
+              _dragY.jumpTo(0.0);
+              _morph.jumpTo(0.0);
+              _height.value = dockedH;
+            } else {
+              _dragX.springTo(
+                0.0,
+                _xyReturnSpring,
+                velocity: (releaseVel.dx * 0.28).clamp(-420.0, 420.0),
+              );
+              _dragY.springTo(
+                0.0,
+                _xyReturnSpring,
+                velocity: (releaseVel.dy * 0.28).clamp(-420.0, 420.0),
+              );
+              _morph.springTo(0.0, _zCollapseSpring);
+              _settleTo(dockedH, overshoots: false);
+            }
+            setState(() {});
+            return;
+          }
+
+          if (!reduced) {
+            _dragX.springTo(0.0, _xyReturnSpring);
+            _dragY.springTo(0.0, _xyReturnSpring);
+          }
+          setState(() {});
+        }
+
+        void onTriggerPointerCancel(PointerCancelEvent e) {
+          if (e.pointer != _triggerPointer) return;
+          final wasPopped = _didPopOpenDuringDrag;
+          _triggerPointer = null;
+          _triggerTracker = null;
+          _triggerDragging = false;
+          _didPopOpenDuringDrag = false;
+          if (_triggerPressing.value) _triggerPressing.value = false;
+          if (!wasPopped) {
+            if (reduced) {
+              _dragX.jumpTo(0.0);
+              _dragY.jumpTo(0.0);
+              _morph.jumpTo(0.0);
+              _height.value = dockedH;
+            } else {
+              _dragX.springTo(0.0, _xyReturnSpring);
+              _dragY.springTo(0.0, _xyReturnSpring);
+              _morph.springTo(0.0, _zCollapseSpring);
+              _settleTo(dockedH, overshoots: false);
+            }
+          } else if (!reduced) {
+            _dragX.springTo(0.0, _xyReturnSpring);
+            _dragY.springTo(0.0, _xyReturnSpring);
+          }
+          setState(() {});
+        }
+
+        // 2D elastic pan handler on the expanded sheet header:
+        // vertical motion scrubs sheet height; sideways motion gives gentle
+        // elastic sway that springs cleanly back to center on release.
+        void startHeaderPan(DragStartDetails d) {
           _stopSpring();
           _navScaleSpring.jumpTo(1.0);
-          if (_triggerPressing.value) _triggerPressing.value = false;
-          _isDragging = true;
+          _headerDragging = true;
           _dragStartGlobalY = d.globalPosition.dy;
+          _dragStartGlobalX = d.globalPosition.dx;
           _dragStartH = _height.value;
           _dragRawH = _height.value;
           setState(() {});
         }
 
-        void updateVerticalDrag(DragUpdateDetails d) {
+        void updateHeaderPan(DragUpdateDetails d) {
           final dy = d.globalPosition.dy - _dragStartGlobalY;
+          final dx = d.globalPosition.dx - _dragStartGlobalX;
           _dragRawH = _applyRubberBand(_dragStartH - dy, dockedH, fullH);
           _height.value = _dragRawH;
+          final collapseZone = math.max(1.0, (halfH - dockedH) * 0.55);
+          final targetMorph = ((_dragRawH - dockedH) / collapseZone).clamp(
+            0.0,
+            1.0,
+          );
+          if (reduced) {
+            _morph.jumpTo(targetMorph);
+          } else {
+            _morph.springTo(targetMorph, _xyTrackSpring);
+            _dragX.springTo(vlRubberBand(dx * 0.20, 26.0), _xyTrackSpring);
+          }
         }
 
-        void endVerticalDrag(DragEndDetails d) {
+        void endHeaderPan(DragEndDetails d) {
+          final vel = d.velocity.pixelsPerSecond;
           final finalH = _dragRawH.clamp(dockedH - 42.0, fullH + 42.0);
-          final velH = -(d.primaryVelocity ?? 0.0);
+          final velH = -vel.dy;
           final next = _resolveTargetDetent(
             height: finalH,
             velocityHeight: velH,
@@ -593,10 +941,39 @@ class _VlDockSheetState extends State<VlDockSheet>
             halfH: halfH,
             fullH: fullH,
           );
-          _isDragging = false;
+          _headerDragging = false;
           _height.value = finalH;
           final nextTarget = _targetForDetent(next, dockedH, halfH, fullH);
-          _settleTo(nextTarget, velocity: velH, overshoots: false);
+          _settleTo(
+            nextTarget,
+            velocity: velH,
+            overshoots: next != VlDockDetent.docked,
+          );
+          if (reduced) {
+            _morph.jumpTo(next == VlDockDetent.docked ? 0.0 : 1.0);
+            _dragX.jumpTo(0.0);
+            _dragY.jumpTo(0.0);
+          } else {
+            _morph.springTo(
+              next == VlDockDetent.docked ? 0.0 : 1.0,
+              next == VlDockDetent.docked ? _zCollapseSpring : _zExpandSpring,
+              velocity: next == VlDockDetent.docked
+                  ? (-velH.abs() / 600.0).clamp(-4.0, -1.2)
+                  : null,
+            );
+            _dragX.springTo(
+              0.0,
+              _xyReturnSpring,
+              velocity: (vel.dx * 0.28).clamp(-480.0, 480.0),
+            );
+            _dragY.springTo(
+              0.0,
+              _xyReturnSpring,
+              velocity: next == VlDockDetent.docked
+                  ? (vel.dy * 0.14).clamp(-200.0, 280.0)
+                  : 0.0,
+            );
+          }
           if (next == VlDockDetent.docked &&
               widget.detent != VlDockDetent.docked) {
             _dismissKeyboard();
@@ -608,25 +985,49 @@ class _VlDockSheetState extends State<VlDockSheet>
           }
         }
 
-        void cancelVerticalDrag() {
-          _isDragging = false;
+        void cancelHeaderPan() {
+          _headerDragging = false;
           _settleTo(detentTarget, overshoots: false);
+          if (reduced) {
+            _morph.jumpTo(isExpanded ? 1.0 : 0.0);
+            _dragX.jumpTo(0.0);
+            _dragY.jumpTo(0.0);
+          } else {
+            _morph.springTo(
+              isExpanded ? 1.0 : 0.0,
+              isExpanded ? _zExpandSpring : _zCollapseSpring,
+            );
+            _dragX.springTo(0.0, _xyReturnSpring);
+            _dragY.springTo(0.0, _xyReturnSpring);
+          }
           setState(() {});
         }
 
         return AnimatedBuilder(
           animation: Listenable.merge([
             _height,
+            _morph,
+            _dragX,
+            _dragY,
             _handleHover,
             _triggerHover,
             _triggerPressing,
           ]),
           builder: (context, bodyChild) {
-            final rawActiveH = _isDragging ? _dragRawH : _height.value;
-            final frame = metrics.frameForHeight(rawActiveH);
+            final rawActiveH = _headerDragging ? _dragRawH : _height.value;
+            final rawMorph = reduced
+                ? (isExpanded ? 1.0 : 0.0)
+                : _morph.value;
+            final frame = metrics.frameForHeight(
+              rawActiveH,
+              morphOverride: rawMorph,
+            );
             final rubberDownOffset = frame.rubberDownOffset;
             final expandRatio = frame.expandRatio;
             final morphFactor = frame.morphFactor;
+            final morphOvershoot = reduced
+                ? 0.0
+                : (rawMorph - morphFactor).clamp(-0.08, 0.12);
 
             final navFade = reduced ? (isExpanded ? 0.0 : 1.0) : frame.navFade;
             final triggerFade = reduced
@@ -733,10 +1134,10 @@ class _VlDockSheetState extends State<VlDockSheet>
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: _toggleHeaderDetent,
-                      onVerticalDragStart: startVerticalDrag,
-                      onVerticalDragUpdate: updateVerticalDrag,
-                      onVerticalDragEnd: endVerticalDrag,
-                      onVerticalDragCancel: cancelVerticalDrag,
+                      onPanStart: startHeaderPan,
+                      onPanUpdate: updateHeaderPan,
+                      onPanEnd: endHeaderPan,
+                      onPanCancel: cancelHeaderPan,
                       child: SizedBox(
                         key: const ValueKey('vl-dock-sheet-header'),
                         height: headerH,
@@ -1072,9 +1473,9 @@ class _VlDockSheetState extends State<VlDockSheet>
                     // detached circular `+` trigger morphs into the sheet.
                     Positioned.fill(
                       child: ExcludeFocus(
-                        excluding: morphFactor < 0.35,
+                        excluding: morphFactor < 0.50,
                         child: IgnorePointer(
-                          ignoring: morphFactor < 0.35,
+                          ignoring: morphFactor < 0.50,
                           child: Opacity(
                             opacity: morphFactor.clamp(0.0, 1.0),
                             child: OverflowBox(
@@ -1089,52 +1490,43 @@ class _VlDockSheetState extends State<VlDockSheet>
                                 frame.positionedHeight,
                                 headerH + 120.0,
                               ),
-                              child: expandedSheetInterior,
+                              child: Transform.scale(
+                                scale: reduced
+                                    ? 1.0
+                                    : (0.94 + 0.06 * headerFade),
+                                alignment: Alignment.topCenter,
+                                child: expandedSheetInterior,
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                    // Docked detached circular `+` trigger (or flush right `+`
-                    // tile) that taps or drags upward directly into the sheet.
+                    // Docked detached circular `+` trigger (or flush FAB) that
+                    // responds to taps and 2D elastic pulls / sideways flicks.
                     Positioned.fill(
                       child: ExcludeFocus(
                         excluding: isExpanded,
                         child: IgnorePointer(
-                          ignoring: isExpanded && !_isDragging,
+                          ignoring: isExpanded && !_triggerDragging,
                           child: Semantics(
                             button: true,
                             label: widget.title,
+                            onTap: () =>
+                                widget.onDetentChanged(VlDockDetent.half),
                             child: MouseRegion(
-                              cursor: _isDragging
+                              cursor: _triggerDragging
                                   ? SystemMouseCursors.grabbing
                                   : SystemMouseCursors.click,
                               onEnter: (_) => _triggerHover.value = true,
                               onExit: (_) => _triggerHover.value = false,
-                              child: GestureDetector(
+                              child: Listener(
                                 key: const ValueKey('vl-dock-trigger-btn'),
                                 behavior: HitTestBehavior.opaque,
-                                onTapDown: (_) {
-                                  if (!isExpanded && !_isDragging) {
-                                    _triggerPressing.value = true;
-                                  }
-                                },
-                                onTapUp: (_) {
-                                  if (_triggerPressing.value) {
-                                    _triggerPressing.value = false;
-                                  }
-                                },
-                                onTapCancel: () {
-                                  if (_triggerPressing.value) {
-                                    _triggerPressing.value = false;
-                                  }
-                                },
-                                onTap: () =>
-                                    widget.onDetentChanged(VlDockDetent.half),
-                                onVerticalDragStart: startVerticalDrag,
-                                onVerticalDragUpdate: updateVerticalDrag,
-                                onVerticalDragEnd: endVerticalDrag,
-                                onVerticalDragCancel: cancelVerticalDrag,
+                                onPointerDown: onTriggerPointerDown,
+                                onPointerMove: onTriggerPointerMove,
+                                onPointerUp: onTriggerPointerUp,
+                                onPointerCancel: onTriggerPointerCancel,
                                 child: Center(
                                   child: Opacity(
                                     opacity: triggerFade,
@@ -1174,14 +1566,42 @@ class _VlDockSheetState extends State<VlDockSheet>
               ),
             );
 
+            final dxOffset = reduced ? 0.0 : _dragX.value;
+            final dyOffset = reduced ? 0.0 : _dragY.value;
+            final pullMag = math.sqrt(
+              dxOffset * dxOffset + dyOffset * dyOffset,
+            );
+            // Coupled XY <-> Z elastic visual deformation:
+            // - Pulling in XY swells & stretches the orb along Z before snap-open
+            // - Expanding Z breathes gently with spring overshoot while centering XY
+            final preZScale = reduced
+                ? 1.0
+                : 1.0 +
+                      (1.0 - morphFactor) *
+                          (0.10 * (pullMag / 48.0).clamp(0.0, 1.0));
+            final overshootScale = 1.0 + morphOvershoot * 0.40;
+            final stretch = reduced
+                ? 0.0
+                : (1.0 - morphFactor * 0.72) *
+                      0.06 *
+                      vlSaturate((dxOffset.abs() - dyOffset.abs()) / 36.0);
+            final elasticSx = (overshootScale * preZScale * (1.0 + stretch))
+                .clamp(0.92, 1.14);
+            final elasticSy = (overshootScale * preZScale * (1.0 - stretch))
+                .clamp(0.92, 1.14);
+
             final sheetCard = VlGestureIgnoreZone(
               child: Transform.translate(
-                offset: Offset(0.0, rubberDownOffset),
-                child: AnimatedScale(
-                  scale: triggerPressScale,
-                  duration: VlMotion.fast,
-                  curve: VlMotion.decel,
-                  child: cardContainer,
+                offset: Offset(dxOffset, dyOffset + rubberDownOffset),
+                child: Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.diagonal3Values(elasticSx, elasticSy, 1.0),
+                  child: AnimatedScale(
+                    scale: triggerPressScale,
+                    duration: VlMotion.fast,
+                    curve: VlMotion.decel,
+                    child: cardContainer,
+                  ),
                 ),
               ),
             );
