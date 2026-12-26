@@ -23,6 +23,37 @@ import 'vl_dock_sheet_metrics.dart';
 export 'vl_dock_sheet_metrics.dart'
     show VlDockDetent, VlDockSheetFrame, VlDockSheetMetrics, VlDockStyle;
 
+/// Geometry and color snapshot passed to [VlDockSheet.onActionTrigger] when
+/// tapping or dragging the detached `+` trigger launches a dedicated page
+/// (e.g. [VlPushPage]) instead of expanding a bottom sheet.
+@immutable
+class VlDockTriggerLaunch {
+  const VlDockTriggerLaunch({
+    required this.liveRect,
+    required this.restRect,
+    required this.liveRadius,
+    required this.restRadius,
+    required this.surfaceColor,
+  });
+
+  /// Live global bounding rect of the `+` orb at launch (including any 2D drag
+  /// offset and 1:1 pre-detach growth).
+  final Rect liveRect;
+
+  /// Resting global bounding rect of the docked `+` button so closing the
+  /// launched page can shrink back cleanly into the bottom dock.
+  final Rect restRect;
+
+  /// Corner radius of [liveRect] (`liveRect.width / 2`).
+  final double liveRadius;
+
+  /// Corner radius of [restRect] (`restRect.width / 2`).
+  final double restRadius;
+
+  /// Background surface color of the `+` trigger at launch.
+  final Color surfaceColor;
+}
+
 /// Inherited configuration propagating the active [VlDockStyle] (`floating` vs
 /// `flush`) to descendant [VlDockSheet], [VlBottomDock], and
 /// [VlDockSheet.dockedClearance] lookups.
@@ -98,8 +129,9 @@ class VlDockSheet extends StatefulWidget {
     this.style,
     this.backProgress,
     this.expandProgressNotifier,
+    this.onActionTrigger,
     this.navBar,
-    required this.child,
+    this.child = const SizedBox.shrink(),
   });
 
   final VlDockDetent detent;
@@ -127,6 +159,12 @@ class VlDockSheet extends StatefulWidget {
   /// zero parent rebuilds so [VlWorkbenchShell] can scale down the underlying
   /// surface to `0.94` in lockstep with sheet expansion.
   final ValueNotifier<double>? expandProgressNotifier;
+
+  /// Optional page-launch callback for dock-only mode (no bottom sheet).
+  /// When provided, tapping the `+` trigger or dragging it past the elastic
+  /// 1:1 detach threshold invokes [onActionTrigger] with the orb's live &
+  /// resting screen geometry instead of expanding an inline sheet.
+  final ValueChanged<VlDockTriggerLaunch>? onActionTrigger;
   final Widget? navBar;
   final Widget child;
 
@@ -257,6 +295,8 @@ class _VlDockSheetState extends State<VlDockSheet>
   final FocusScopeNode _sheetFocusScope = FocusScopeNode(
     debugLabel: 'VlDockSheetScope',
   );
+  final GlobalKey _hostStackKey = GlobalKey();
+  final GlobalKey _triggerSurfaceKey = GlobalKey();
 
   @override
   void initState() {
@@ -685,11 +725,15 @@ class _VlDockSheetState extends State<VlDockSheet>
         _halfH = halfH;
         _fullH = fullH;
 
-        final detentTarget = metrics.targetHeightFor(widget.detent);
+        final isTriggerOnly = widget.onActionTrigger != null;
+        final effectiveDetent = isTriggerOnly
+            ? VlDockDetent.docked
+            : widget.detent;
+        final detentTarget = metrics.targetHeightFor(effectiveDetent);
         if (!_hasHeightInit) {
           _hasHeightInit = true;
           _height.value = detentTarget;
-          _morph.jumpTo(widget.detent == VlDockDetent.docked ? 0.0 : 1.0);
+          _morph.jumpTo(effectiveDetent == VlDockDetent.docked ? 0.0 : 1.0);
         } else if (!_isDragging && !_backDriving) {
           if (_spring == null) {
             if ((_height.value - detentTarget).abs() > 0.5) {
@@ -700,8 +744,8 @@ class _VlDockSheetState extends State<VlDockSheet>
           }
         }
 
-        final isExpanded = widget.detent != VlDockDetent.docked;
-        final showAsExpanded = isExpanded || _detached;
+        final isExpanded = !isTriggerOnly && effectiveDetent != VlDockDetent.docked;
+        final showAsExpanded = !isTriggerOnly && (isExpanded || _detached);
 
         final navWidget = hasNav
             ? VlDockSheetNavBridge(
@@ -716,6 +760,67 @@ class _VlDockSheetState extends State<VlDockSheet>
         bool isPureDownwardVector(Offset v, {double minDown = 22.0}) =>
             v.dy > minDown && v.dy.abs() > v.dx.abs() * 1.4;
 
+        VlDockTriggerLaunch captureTriggerLaunch() {
+          final hostBox =
+              _hostStackKey.currentContext?.findRenderObject() as RenderBox?;
+          final restLocal = Rect.fromLTWH(
+            metrics.dockedActionLeft,
+            constraints.maxHeight -
+                metrics.dockedActionBottomOffset -
+                metrics.actionTriggerSize,
+            metrics.actionTriggerSize,
+            metrics.actionTriggerSize,
+          );
+          final restGlobal = (hostBox != null && hostBox.hasSize)
+              ? MatrixUtils.transformRect(
+                  hostBox.getTransformTo(null),
+                  restLocal,
+                )
+              : restLocal;
+          final surfBox =
+              _triggerSurfaceKey.currentContext?.findRenderObject()
+                  as RenderBox?;
+          final liveGlobal = (surfBox != null && surfBox.hasSize)
+              ? MatrixUtils.transformRect(
+                  surfBox.getTransformTo(null),
+                  Offset.zero & surfBox.size,
+                )
+              : restGlobal;
+          final surfaceColor = isFlush
+              ? t.primary.base
+              : VlBottomDock.resolvedEmbeddedTrackColor(t);
+          return VlDockTriggerLaunch(
+            liveRect: liveGlobal,
+            restRect: restGlobal,
+            liveRadius: liveGlobal.width * 0.5,
+            restRadius: restGlobal.width * 0.5,
+            surfaceColor: surfaceColor,
+          );
+        }
+
+        void fireActionTriggerPageLaunch({bool withHaptic = false}) {
+          final cb = widget.onActionTrigger;
+          if (cb == null) return;
+          if (withHaptic) {
+            unawaited(HapticFeedback.mediumImpact());
+          }
+          final launch = captureTriggerLaunch();
+          if (reduced) {
+            _preZ.jumpTo(0.0);
+            _morph.jumpTo(0.0);
+            _dragX.jumpTo(0.0);
+            _dragY.jumpTo(0.0);
+            _height.value = dockedH;
+          } else {
+            _preZ.springTo(0.0, _zCollapseSpring);
+            _morph.springTo(0.0, _zCollapseSpring);
+            _dragX.springTo(0.0, _xyReturnSpring);
+            _dragY.springTo(0.0, _xyReturnSpring);
+            _settleTo(dockedH, overshoots: false);
+          }
+          cb(launch);
+        }
+
         void triggerDetachBurst({
           required Offset fingerGlobal,
           required Offset velocity,
@@ -724,6 +829,11 @@ class _VlDockSheetState extends State<VlDockSheet>
         }) {
           if (_detached) return;
           _detached = true;
+          if (isTriggerOnly) {
+            fireActionTriggerPageLaunch(withHaptic: true);
+            setState(() {});
+            return;
+          }
           unawaited(HapticFeedback.mediumImpact());
           _detachFingerGlobal = fingerGlobal;
           _detachOriginDist = math.max(dist, 16.0);
@@ -828,6 +938,7 @@ class _VlDockSheetState extends State<VlDockSheet>
           }
 
           if (_detached) {
+            if (isTriggerOnly) return;
             // Stage 3: Post-detach live finger follow along Z while XY stays
             // strictly homing to 0.0 (never pinned to cumulative delta.dx).
             final extraUp = _detachFingerGlobal.dy - e.position.dy;
@@ -936,17 +1047,26 @@ class _VlDockSheetState extends State<VlDockSheet>
           if (_triggerPressing.value) _triggerPressing.value = false;
 
           if (!wasDragging && maxDist < 8.0) {
-            widget.onDetentChanged(VlDockDetent.half);
+            if (isTriggerOnly) {
+              fireActionTriggerPageLaunch();
+            } else {
+              widget.onDetentChanged(VlDockDetent.half);
+            }
             return;
           }
 
           if (!wasDetached) {
             // Fast non-downward flick before crossing distance threshold still
-            // commits to half with brief XY throw momentum -> center homing.
+            // commits to page launch (trigger-only) or half sheet.
             final fastNonDownFlick =
                 releaseVel.distance >= 380.0 &&
                 !isPureDownwardVector(releaseVel, minDown: 180.0);
             if (fastNonDownFlick) {
+              if (isTriggerOnly) {
+                fireActionTriggerPageLaunch(withHaptic: true);
+                setState(() {});
+                return;
+              }
               final nextDetent =
                   (-releaseVel.dy > 1100.0 && -totalDelta.dy > 32.0)
                   ? VlDockDetent.full
@@ -1018,6 +1138,11 @@ class _VlDockSheetState extends State<VlDockSheet>
               _morph.springTo(0.0, _zCollapseSpring);
               _settleTo(dockedH, overshoots: false);
             }
+            setState(() {});
+            return;
+          }
+
+          if (isTriggerOnly) {
             setState(() {});
             return;
           }
@@ -1620,6 +1745,7 @@ class _VlDockSheetState extends State<VlDockSheet>
 
             final zLiftShadow = math.max(morphFactor, preZ * 0.72);
             final cardContainer = DecoratedBox(
+              key: _triggerSurfaceKey,
               decoration: BoxDecoration(
                 borderRadius: effectiveBorderRadius,
                 boxShadow: (!reduced && (zLiftShadow > 0.02 || isFlush))
@@ -1699,7 +1825,8 @@ class _VlDockSheetState extends State<VlDockSheet>
                     ),
                     // Full-width sheet interior revealed cleanly once the
                     // detached circular `+` orb has morphed past 62% width.
-                    Positioned.fill(
+                    if (!isTriggerOnly)
+                      Positioned.fill(
                       child: ExcludeFocus(
                         excluding: morphFactor < 0.62,
                         child: IgnorePointer(
@@ -1741,8 +1868,13 @@ class _VlDockSheetState extends State<VlDockSheet>
                           child: Semantics(
                             button: true,
                             label: widget.title,
-                            onTap: () =>
-                                widget.onDetentChanged(VlDockDetent.half),
+                            onTap: () {
+                              if (isTriggerOnly) {
+                                fireActionTriggerPageLaunch();
+                              } else {
+                                widget.onDetentChanged(VlDockDetent.half);
+                              }
+                            },
                             child: MouseRegion(
                               cursor: _triggerDragging
                                   ? SystemMouseCursors.grabbing
@@ -1822,9 +1954,11 @@ class _VlDockSheetState extends State<VlDockSheet>
 
             return VlMotionOverlay(
               child: Stack(
+                key: _hostStackKey,
                 fit: StackFit.expand,
                 children: [
-                  Positioned.fill(
+                  if (!isTriggerOnly)
+                    Positioned.fill(
                     child: IgnorePointer(
                       ignoring: expandRatio <= 0.02 && !_isDragging,
                       child: GestureDetector(

@@ -913,5 +913,158 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'page-trigger mode (onActionTrigger): tap and drag past 1:1 threshold open VlPushPage directly with live/rest circular rects without expanding a sheet (floating & flush)',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+
+        for (final style in const [VlDockStyle.floating, VlDockStyle.flush]) {
+          final launches = <VlDockTriggerLaunch>[];
+          var pageOpen = false;
+          VlDockTriggerLaunch? activeLaunch;
+          var detentChangedCalls = 0;
+
+          final ctrl = VlThemeController(defaultTheme: VlThemePreference.light);
+          await tester.pumpWidget(
+            StatefulBuilder(
+              builder: (context, setState) => MaterialApp(
+                debugShowCheckedModeBanner: false,
+                theme: ctrl.materialTheme,
+                home: VlScaleScope(
+                  scale: VlScaleMetrics.fromWidth(390),
+                  child: Scaffold(
+                    body: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        const ColoredBox(color: Color(0xFFFDFCF9)),
+                        VlDockSheet(
+                          detent: VlDockDetent.docked,
+                          style: style,
+                          onDetentChanged: (_) => detentChangedCalls++,
+                          onActionTrigger: (launch) {
+                            launches.add(launch);
+                            setState(() {
+                              activeLaunch = launch;
+                              pageOpen = true;
+                            });
+                          },
+                          title: '记录',
+                          navBar: VlBottomDock(
+                            embedded: true,
+                            style: style,
+                            items: const [
+                              VlDockItem(
+                                id: 'curve',
+                                icon: 'curve',
+                                label: '曲线',
+                              ),
+                              VlDockItem(
+                                id: 'records',
+                                icon: 'clock',
+                                label: '记录',
+                              ),
+                            ],
+                            activeId: 'curve',
+                            onSelect: (_) {},
+                          ),
+                        ),
+                        VlPushPage(
+                          open: pageOpen,
+                          title: '记录',
+                          sourceRect: activeLaunch?.liveRect,
+                          closeSourceRect: activeLaunch?.restRect,
+                          sourceRadius: activeLaunch?.liveRadius,
+                          closeSourceRadius: activeLaunch?.restRadius,
+                          sourceColor: activeLaunch?.surfaceColor,
+                          onClose: () => setState(() => pageOpen = false),
+                          child: const Center(child: Text('Record Push Page')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final restTriggerRect = tester.getRect(
+            find.byKey(const ValueKey('vl-dock-trigger-btn')),
+          );
+
+          // 1. Tap `+` directly opens the VlPushPage (never expands a sheet).
+          await tester.tap(find.byKey(const ValueKey('vl-dock-trigger-btn')));
+          await tester.pumpAndSettle();
+          expect(launches.length, 1);
+          expect(pageOpen, isTrue);
+          expect(detentChangedCalls, 0);
+          expect(find.text('Record Push Page'), findsOneWidget);
+          expect(
+            launches.last.liveRect.center.dx,
+            closeTo(restTriggerRect.center.dx, 1.0),
+          );
+          expect(
+            launches.last.restRect.center.dx,
+            closeTo(restTriggerRect.center.dx, 1.0),
+          );
+
+          // Close via push page back button
+          await tester.tap(find.byKey(const ValueKey('vl-push-page-back-btn')));
+          await tester.pumpAndSettle();
+          expect(pageOpen, isFalse);
+
+          // 2. Sub-threshold drag stretches 1:1 orb without launching page.
+          final shortDrag = await tester.startGesture(restTriggerRect.center);
+          for (var i = 1; i <= 3; i++) {
+            await shortDrag.moveBy(
+              const Offset(-6, -6),
+              timeStamp: Duration(milliseconds: i * 90),
+            );
+            await tester.pump(const Duration(milliseconds: 90));
+          }
+          final pulledRect = tester.getRect(
+            find.byKey(const ValueKey('vl-dock-sheet-surface')),
+          );
+          expect((pulledRect.width - pulledRect.height).abs(), lessThan(0.5));
+          expect(pulledRect.width, greaterThan(restTriggerRect.width + 6.0));
+          expect(pageOpen, isFalse);
+          await shortDrag.up(timeStamp: const Duration(milliseconds: 360));
+          await tester.pumpAndSettle();
+          expect(pageOpen, isFalse);
+          expect(launches.length, 1);
+
+          // 3. Drag past threshold directly opens the VlPushPage with liveRect
+          //    reflecting the stretched 1:1 orb and restRect anchored in dock.
+          final launchDrag = await tester.startGesture(restTriggerRect.center);
+          for (var i = 1; i <= 6; i++) {
+            await launchDrag.moveBy(
+              const Offset(-8, -7),
+              timeStamp: Duration(milliseconds: i * 60),
+            );
+            await tester.pump(const Duration(milliseconds: 60));
+          }
+          await launchDrag.up(timeStamp: const Duration(milliseconds: 420));
+          await tester.pumpAndSettle();
+
+          expect(launches.length, 2);
+          expect(pageOpen, isTrue);
+          expect(detentChangedCalls, 0);
+          expect(
+            launches.last.liveRect.width,
+            greaterThan(restTriggerRect.width + 10.0),
+            reason: '$style drag launch captures stretched 1:1 orb rect',
+          );
+          expect(
+            launches.last.restRect.width,
+            closeTo(restTriggerRect.width, 1.0),
+            reason: '$style close target remains anchored to resting dock button',
+          );
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 }

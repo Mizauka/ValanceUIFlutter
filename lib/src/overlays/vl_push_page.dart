@@ -110,6 +110,10 @@ class VlPushPage extends StatefulWidget {
     this.onClosed,
     this.cornerRadius = 0.0,
     this.sourceRect,
+    this.closeSourceRect,
+    this.sourceRadius,
+    this.closeSourceRadius,
+    this.sourceColor,
     this.sharedTitle,
     this.backProgress,
     this.progressNotifier,
@@ -128,10 +132,26 @@ class VlPushPage extends StatefulWidget {
   /// page so it enters and exits with corners matching the physical display.
   final double cornerRadius;
 
-  /// Optional global source rectangle (e.g. summary card or quadrant canvas).
-  /// When provided (and Reduced Motion is off), the page expands smoothly from
-  /// [sourceRect] to full screen via transform and shrinks back on close.
+  /// Optional global source rectangle (e.g. summary card or circular `+`
+  /// trigger). When provided (and Reduced Motion is off), the page expands
+  /// smoothly from [sourceRect] to full screen via clipped container morph.
   final Rect? sourceRect;
+
+  /// Optional global target rectangle used when shrinking the page back on
+  /// close / back-swipe (e.g. resting dock button rect after opening from a
+  /// dragged orb). Defaults to [sourceRect].
+  final Rect? closeSourceRect;
+
+  /// Optional starting corner radius of [sourceRect] (defaults to `10.0`).
+  final double? sourceRadius;
+
+  /// Optional closing corner radius of [closeSourceRect] (defaults to
+  /// [sourceRadius] or `10.0`).
+  final double? closeSourceRadius;
+
+  /// Optional initial fill color of the expanding container (smoothly lerped
+  /// into `t.bgBase` so circular FAB/capsule launches have zero color flash).
+  final Color? sourceColor;
 
   /// Optional source title geometry for single-element shared title flight.
   final VlSharedTitleSource? sharedTitle;
@@ -183,6 +203,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
 
   bool _mountedPage = false;
   bool _closing = false;
+  bool _hasSettledOpen = false;
   bool _hasXInit = false;
   bool _dragging = false;
   double _dragStartGlobalX = 0.0;
@@ -196,6 +217,10 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
   late Widget _cachedChild;
   Widget? _cachedTrailing;
   Rect? _cachedSourceRect;
+  Rect? _cachedCloseSourceRect;
+  double? _cachedSourceRadius;
+  double? _cachedCloseSourceRadius;
+  Color? _cachedSourceColor;
   VlSharedTitleSource? _cachedSharedTitle;
 
   Rect? _measuredTargetTitleRect;
@@ -208,6 +233,10 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     _cachedChild = widget.child;
     _cachedTrailing = widget.trailing;
     _cachedSourceRect = widget.sourceRect;
+    _cachedCloseSourceRect = widget.closeSourceRect;
+    _cachedSourceRadius = widget.sourceRadius;
+    _cachedCloseSourceRadius = widget.closeSourceRadius;
+    _cachedSourceColor = widget.sourceColor;
     _cachedSharedTitle = widget.sharedTitle;
     _mountedPage = widget.open;
     _ticker = createTicker(_onTick);
@@ -385,8 +414,13 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
   }
 
   void _onSettled() {
+    if (!_closing && widget.open) {
+      _hasSettledOpen = true;
+      return;
+    }
     if (_closing && !widget.open) {
       _closing = false;
+      _hasSettledOpen = false;
       _hasXInit = false;
       _measuredTargetTitleRect = null;
       _writeProgress(_visibility, 0.0);
@@ -438,10 +472,15 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       _cachedChild = widget.child;
       _cachedTrailing = widget.trailing;
       _cachedSourceRect = widget.sourceRect;
+      _cachedCloseSourceRect = widget.closeSourceRect;
+      _cachedSourceRadius = widget.sourceRadius;
+      _cachedCloseSourceRadius = widget.closeSourceRadius;
+      _cachedSourceColor = widget.sourceColor;
       _cachedSharedTitle = widget.sharedTitle;
       if (!oldWidget.open) {
         final wasHidden = !_mountedPage;
         _mountedPage = true;
+        _hasSettledOpen = false;
         _hasXInit = true;
         _measuredTargetTitleRect = null;
         _headerCtrl.reset();
@@ -569,8 +608,15 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
             _x.value = 0.0;
           }
 
+          final useCloseSource = _hasSettledOpen || _closing;
+          final activeGlobalSourceRect = useCloseSource
+              ? (_cachedCloseSourceRect ?? _cachedSourceRect)
+              : _cachedSourceRect;
+          final activeSourceRadius = useCloseSource
+              ? (_cachedCloseSourceRadius ?? _cachedSourceRadius ?? 10.0)
+              : (_cachedSourceRadius ?? 10.0);
           final localSourceRect = _localRectOfGlobal(
-            _cachedSourceRect,
+            activeGlobalSourceRect,
             Size(w, h),
           );
           final localSharedTitleRect = _cachedSharedTitle != null
@@ -731,25 +777,45 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                       fullRect,
                       visibility,
                     )!;
-                    final curRadius = ui.lerpDouble(10.0, cornerR, visibility)!;
-                    final containerFade = const Interval(
-                      0.0,
-                      0.22,
-                      curve: Curves.easeOut,
-                    ).transform(visibility);
-                    final contentFade = const Interval(
-                      0.14,
-                      0.56,
-                      curve: Curves.easeOut,
-                    ).transform(visibility);
+                    final curRadius = ui.lerpDouble(
+                      activeSourceRadius,
+                      cornerR,
+                      visibility,
+                    )!;
+                    final hasSourceColor = _cachedSourceColor != null;
+                    final surfaceBg = hasSourceColor
+                        ? (Color.lerp(
+                                _cachedSourceColor,
+                                t.bgBase,
+                                (visibility * 2.4).clamp(0.0, 1.0),
+                              ) ??
+                              t.bgBase)
+                        : t.bgBase;
+                    final containerFade = hasSourceColor
+                        ? (visibility / 0.06).clamp(0.0, 1.0)
+                        : const Interval(
+                            0.0,
+                            0.22,
+                            curve: Curves.easeOut,
+                          ).transform(visibility);
+                    final contentFade = activeSourceRadius > 16.0
+                        ? const Interval(
+                            0.24,
+                            0.68,
+                            curve: Curves.easeOut,
+                          ).transform(visibility)
+                        : const Interval(
+                            0.14,
+                            0.56,
+                            curve: Curves.easeOut,
+                          ).transform(visibility);
                     final uniformScale = ui.lerpDouble(0.94, 1.0, visibility)!;
-                    final isSettled =
-                        visibility >= 0.995 && parallaxOffset.abs() < 0.5;
+                    final isSettled = visibility >= 0.995;
 
                     Widget innerSurface = isSettled
                         ? pageBody
                         : ColoredBox(
-                            color: t.bgBase,
+                            color: surfaceBg,
                             child: Transform.translate(
                               offset: currentRect.topLeft,
                               child: Opacity(
@@ -807,7 +873,7 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                                   opacity: containerFade.clamp(0.0, 1.0),
                                   child: DecoratedBox(
                                     decoration: BoxDecoration(
-                                      color: t.bgBase,
+                                      color: surfaceBg,
                                       borderRadius: BorderRadius.circular(
                                         curRadius.clamp(0.0, 200.0),
                                       ),
