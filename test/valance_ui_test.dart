@@ -359,25 +359,14 @@ void main() {
         final dockHeight = tester.getSize(dockFinder).height;
 
         final sheetContainer = tester.widget<Container>(
-          find
-              .descendant(
-                of: find.byType(VlDockSheet),
-                matching: find.byWidgetPredicate((w) {
-                  if (w is! Container) return false;
-                  final d = w.decoration;
-                  return d is BoxDecoration &&
-                      d.border != null &&
-                      d.borderRadius != null;
-                }),
-              )
-              .first,
+          find.byKey(const ValueKey('vl-dock-sheet-surface')),
         );
         final outerRadius =
             ((sheetContainer.decoration as BoxDecoration).borderRadius
                     as BorderRadius)
                 .topLeft
                 .x;
-        expect(outerRadius, closeTo(dockHeight / 2 + 6.0 + 1.0, 0.01));
+        expect(outerRadius, closeTo(dockHeight / 2, 0.01));
 
         outerSetState(() => detent = VlDockDetent.half);
         await tester.pumpAndSettle();
@@ -605,16 +594,21 @@ void main() {
         await tester.pumpAndSettle();
 
         final dockRect = tester.getRect(find.byType(VlBottomDock));
-        final detentFinder = find.byKey(
-          const ValueKey<String>('vl-dock-detent-btn'),
+        final triggerFinder = find.byKey(
+          const ValueKey<String>('vl-dock-trigger-btn'),
         );
-        final expandRect = tester.getRect(detentFinder);
-        // In docked state, the action pill sits flush-right inside the card (~18px pad + pill pad)
-        expect((dockRect.right - expandRect.right).abs(), lessThan(26.0));
+        final triggerRect = tester.getRect(triggerFinder);
+        // In docked state, the detached circular trigger sits to the right of
+        // the nav capsule at the exact same height and symmetric edge inset.
+        expect(triggerRect.left - dockRect.right, closeTo(12.0, 0.5));
+        expect(triggerRect.height, closeTo(dockRect.height, 0.5));
 
         outerSetState(() => detent = VlDockDetent.half);
         await tester.pumpAndSettle();
         final sheetRight = tester.getRect(find.byType(VlDockSheet)).right;
+        final detentFinder = find.byKey(
+          const ValueKey<String>('vl-dock-detent-btn'),
+        );
         final fullRect = tester.getRect(detentFinder);
         // In expanded state, the action pill must sit flush-right near sheetRight (not floating in middle)
         expect(sheetRight - fullRect.right, lessThan(32.0));
@@ -884,11 +878,7 @@ void main() {
 
         final sheetFinder = find.descendant(
           of: find.byKey(const ValueKey('interrupt-dock-sheet')),
-          matching: find.byWidgetPredicate((w) {
-            if (w is! Container) return false;
-            final d = w.decoration;
-            return d is BoxDecoration && d.border != null;
-          }),
+          matching: find.byKey(const ValueKey('vl-dock-sheet-surface')),
         );
         final halfH = tester.getSize(sheetFinder.first).height;
 
@@ -1183,10 +1173,13 @@ void main() {
           platform: TargetPlatform.iOS,
           safeBottom: 34,
         );
+        final stdTrigger = tester.getRect(
+          find.byKey(const ValueKey('vl-dock-trigger-btn')),
+        );
         final stdLeft = iosStandard.left;
-        final stdRight = 390.0 - iosStandard.right;
+        final stdRight = 390.0 - stdTrigger.right;
         final stdBottom = 844.0 - iosStandard.bottom;
-        expect(stdLeft, closeTo(VlDockSheetMetrics.iosMinDockedInset + 6.0, 0.5));
+        expect(stdLeft, closeTo(VlDockSheetMetrics.iosMinDockedInset, 0.5));
         expect(stdLeft, closeTo(stdRight, 0.5));
         expect(stdBottom, closeTo(stdLeft, 0.5));
 
@@ -1199,7 +1192,7 @@ void main() {
         final wideLeft = iosWide.left;
         final wideBottom = 956.0 - iosWide.bottom;
         expect(wideBottom, lessThan(wideLeft));
-        expect(wideBottom, closeTo(22.0 + 6.0, 0.5));
+        expect(wideBottom, closeTo(22.0, 0.5));
 
         // iOS < 26 (e.g. iOS 18, 390pt, dockedInsetX=20, safeBottom=34 >= 20):
         // compares safeBottom vs horizontal margin just like Android -> clears 34pt home bar.
@@ -1209,10 +1202,10 @@ void main() {
           platform: TargetPlatform.iOS,
           safeBottom: 34,
         );
-        expect(844.0 - ios18HomeBar.bottom, closeTo(34.0 + 6.0, 0.5));
+        expect(844.0 - ios18HomeBar.bottom, closeTo(34.0, 0.5));
 
         // iOS < 26 without home bar (e.g. iPhone SE, 375pt, dockedInsetX=20, safeBottom=0 < 20):
-        // matches iOS minimum horizontal margin (20 + 6).
+        // matches iOS minimum horizontal margin (20).
         final ios18NoHomeBar = await pumpDocked(
           size: const Size(375, 667),
           platform: TargetPlatform.iOS,
@@ -1220,28 +1213,28 @@ void main() {
         );
         expect(
           667.0 - ios18NoHomeBar.bottom,
-          closeTo(VlDockSheetMetrics.iosMinDockedInset + 6.0, 0.5),
+          closeTo(VlDockSheetMetrics.iosMinDockedInset, 0.5),
         );
 
         // iOS < 26 wide with small safeBottom (440pt, dockedInsetX=30, safeBottom=10 < 30):
-        // capped at 22 + 6 just like Android.
+        // capped at 22 just like Android.
         final ios18WideCapped = await pumpDocked(
           size: const Size(440, 956),
           platform: TargetPlatform.iOS,
           safeBottom: 10,
         );
-        expect(956.0 - ios18WideCapped.bottom, closeTo(22.0 + 6.0, 0.5));
+        expect(956.0 - ios18WideCapped.bottom, closeTo(22.0, 0.5));
         VlDockSheetMetrics.debugIosMajorVersionOverride = null;
 
-        // Android (390pt, dockedInsetX=12, safeBottom=24 >= 12): uses safeBottom (24 + 6).
+        // Android (390pt, dockedInsetX=12, safeBottom=24 >= 12): uses safeBottom (24).
         final androidTallGesture = await pumpDocked(
           size: const Size(390, 844),
           platform: TargetPlatform.android,
           safeBottom: 24,
         );
-        expect(844.0 - androidTallGesture.bottom, closeTo(24.0 + 6.0, 0.5));
+        expect(844.0 - androidTallGesture.bottom, closeTo(24.0, 0.5));
 
-        // Android (412pt, dockedInsetX=16, safeBottom=10 < 16): matches horizontal inset (16 + 6).
+        // Android (412pt, dockedInsetX=16, safeBottom=10 < 16): matches horizontal inset (16).
         final androidMatchSide = await pumpDocked(
           size: const Size(412, 915),
           platform: TargetPlatform.android,
@@ -1250,31 +1243,31 @@ void main() {
         final androidSideLeft = androidMatchSide.left;
         final androidSideBottom = 915.0 - androidMatchSide.bottom;
         expect(androidSideBottom, closeTo(androidSideLeft, 0.5));
-        expect(androidSideBottom, closeTo(16.0 + 6.0, 0.5));
+        expect(androidSideBottom, closeTo(16.0, 0.5));
 
-        // Android wide (440pt, dockedInsetX=30, safeBottom=10 < 30): capped at 22 + 6.
+        // Android wide (440pt, dockedInsetX=30, safeBottom=10 < 30): capped at 22.
         final androidWideCapped = await pumpDocked(
           size: const Size(440, 956),
           platform: TargetPlatform.android,
           safeBottom: 10,
         );
-        expect(956.0 - androidWideCapped.bottom, closeTo(22.0 + 6.0, 0.5));
+        expect(956.0 - androidWideCapped.bottom, closeTo(22.0, 0.5));
 
-        // Android wide (440pt, dockedInsetX=30, safeBottom=24 > cap 22): never dips below safeBottom (24 + 6).
+        // Android wide (440pt, dockedInsetX=30, safeBottom=24 > cap 22): never dips below safeBottom (24).
         final androidWideSafe = await pumpDocked(
           size: const Size(440, 956),
           platform: TargetPlatform.android,
           safeBottom: 24,
         );
-        expect(956.0 - androidWideSafe.bottom, closeTo(24.0 + 6.0, 0.5));
+        expect(956.0 - androidWideSafe.bottom, closeTo(24.0, 0.5));
 
-        // Android 3-button opaque nav (safeBottom=48 > 36): full 12 + 48 + 6 clearance.
+        // Android 3-button opaque nav (safeBottom=48 > 36): full 12 + 48 clearance.
         final android3Btn = await pumpDocked(
           size: const Size(390, 844),
           platform: TargetPlatform.android,
           safeBottom: 48,
         );
-        expect(844.0 - android3Btn.bottom, closeTo(12.0 + 48.0 + 6.0, 0.5));
+        expect(844.0 - android3Btn.bottom, closeTo(12.0 + 48.0, 0.5));
       },
     );
 

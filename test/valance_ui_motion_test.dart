@@ -648,12 +648,15 @@ void main() {
     await tester.pumpAndSettle();
 
     // Downward rubber-band past docked floor should not overflow
-    await tester.drag(find.text('Log Dose'), const Offset(0, 80));
+    await tester.drag(
+      find.byKey(const ValueKey('vl-dock-trigger-btn')),
+      const Offset(0, 80),
+    );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    // Tap to cycle docked -> half -> full -> docked
-    await tester.tap(find.text('Log Dose'));
+    // Tap detached trigger to open half, then cycle half -> full -> docked
+    await tester.tap(find.byKey(const ValueKey('vl-dock-trigger-btn')));
     await tester.pump(const Duration(milliseconds: 120));
     await tester.pumpAndSettle();
     expect(detent, VlDockDetent.half);
@@ -1131,11 +1134,13 @@ void main() {
       await tester.pumpAndSettle();
 
       // Floating (docked): total bottomOffset = max(12, 24) = 24 (no excessive 12+24 gap).
-      // Card bottom = 844 - 24 = 820; VlBottomDock bottom = 820 - navFramePad(6) = 814.
-      final floatingDockBottom = tester.getRect(find.byType(VlBottomDock)).bottom;
-      expect(floatingDockBottom, closeTo(814.0, 0.5));
-      final cardTop = tester.getTopLeft(find.text('DOSE')).dy - 14.0;
-      expect(VlDockSheet.dockedClearance(sheetCtx), greaterThan(844.0 - cardTop));
+      // Split nav pill & `+` circle both rest directly at bottom = 844 - 24 = 820.
+      final floatingDockRect = tester.getRect(find.byType(VlBottomDock));
+      expect(floatingDockRect.bottom, closeTo(820.0, 0.5));
+      expect(
+        VlDockSheet.dockedClearance(sheetCtx),
+        greaterThan(844.0 - floatingDockRect.top),
+      );
 
       // Fixed/expanded (half): VlBottomDock stays lifted above the 24dp gesture bar.
       detent = VlDockDetent.half;
@@ -1248,8 +1253,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       final dock3BtnBottom = tester.getRect(find.byType(VlBottomDock)).bottom;
-      expect(dock3BtnBottom, closeTo(844.0 - 12.0 - 48.0 - 6.0, 0.5));
-      expect(VlDockSheet.dockedClearance(sheetCtx), greaterThan(170.0));
+      expect(dock3BtnBottom, closeTo(844.0 - 12.0 - 48.0, 0.5));
+      expect(VlDockSheet.dockedClearance(sheetCtx), greaterThan(130.0));
       expect(tester.takeException(), isNull);
     },
   );
@@ -1647,12 +1652,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(pageOpen, isFalse);
 
-      // 2. Flush VlBottomDock spans 100% viewport width flush at bottom (844)
-      //    with the 3px primary top accent bar and drag tab switching.
+      // 2. Flush single-row split bar spans 100% viewport width edge-to-edge
+      //    at bottom (844): flush VlBottomDock on left + flush `+` tile on right.
       final dockRect = tester.getRect(find.byType(VlBottomDock));
+      final triggerRect = tester.getRect(
+        find.byKey(const ValueKey('vl-dock-trigger-btn')),
+      );
       expect(dockRect.left, closeTo(0.0, 0.5));
-      expect(dockRect.right, closeTo(390.0, 0.5));
+      expect(triggerRect.left, closeTo(dockRect.right, 0.5));
+      expect(triggerRect.right, closeTo(390.0, 0.5));
       expect(dockRect.bottom, closeTo(844.0, 0.5));
+      expect(triggerRect.bottom, closeTo(844.0, 0.5));
       expect(
         find.byKey(const ValueKey('vl-bottom-dock-flush-accent-bar')),
         findsOneWidget,
@@ -1662,15 +1672,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(activeId, 'about');
 
-      // 3. Flush VlDockSheet header spans full width with 0px inset & expands cleanly.
+      // 3. Tapping the flush `+` tile morphs smoothly into a full-width 0px-corner sheet.
+      await tester.tap(find.byKey(const ValueKey('vl-dock-trigger-btn')));
+      await tester.pumpAndSettle();
+      expect(detent, VlDockDetent.half);
       final headerRect = tester.getRect(
         find.byKey(const ValueKey('vl-dock-sheet-header')),
       );
       expect(headerRect.left, closeTo(0.0, 0.5));
       expect(headerRect.right, closeTo(390.0, 0.5));
-      await tester.tap(find.byKey(const ValueKey('vl-dock-detent-btn')));
-      await tester.pumpAndSettle();
-      expect(detent, VlDockDetent.half);
       expect(tester.takeException(), isNull);
     },
   );

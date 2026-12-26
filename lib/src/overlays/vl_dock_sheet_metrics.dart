@@ -41,6 +41,11 @@ class VlDockSheetMetrics {
     required this.dockedInsetX,
     required this.dockedBottomOffset,
     required this.dockedHeight,
+    required this.splitGap,
+    required this.actionTriggerSize,
+    required this.dockedNavWidth,
+    required this.dockedActionLeft,
+    required this.dockedActionRight,
     required this.maxAllowedHeight,
     required this.halfHeight,
     required this.fullHeight,
@@ -64,52 +69,53 @@ class VlDockSheetMetrics {
   static const double navFramePad = 6.0;
   static const double navFallbackPad = 12.0;
   static const double outerBorderWidth = 1.0;
+  static const double defaultSplitGap = 12.0;
+  static const double compactSplitGap = 10.0;
+  static const double standaloneTriggerSize = 56.0;
 
-  /// Computes concentric header geometry for the docked capsule so that the
-  /// left/right circular header buttons (`dockedButtonSize`) share the exact
-  /// center of the capsule's top corners (`pad + btnSize / 2 == dockRadius - border`).
+  /// Horizontal gap between the left floating navigation capsule and the
+  /// detached right circular action trigger in floating split-dock mode.
+  static double splitGapForWidth(double hostW) =>
+      hostW < 360.0 ? compactSplitGap : defaultSplitGap;
+
+  /// Computes docked single-row split-bar geometry for floating and flush
+  /// modes.
   static ({
     double dockRadius,
+    double dockedHeight,
+    double actionTriggerSize,
     double buttonSize,
     double pad,
     double padTop,
     double padBottom,
-    double headerHeight,
   })
-  _computeDockedHeaderGeometry({
+  _computeDockedSplitGeometry({
     required bool hasNav,
     required double navHeight,
     VlDockStyle style = VlDockStyle.floating,
   }) {
+    final rowH = hasNav ? navHeight : standaloneTriggerSize;
     if (style == VlDockStyle.flush) {
-      const buttonSize = flushButtonSize;
-      const pad = 16.0;
-      const padTop = 14.0;
-      const padBottom = 10.0;
+      final actionSize = rowH.clamp(standaloneTriggerSize, 72.0).toDouble();
       return (
         dockRadius: 0.0,
-        buttonSize: buttonSize,
-        pad: pad,
-        padTop: padTop,
-        padBottom: padBottom,
-        headerHeight: padTop + buttonSize + padBottom,
+        dockedHeight: rowH,
+        actionTriggerSize: actionSize,
+        buttonSize: flushButtonSize,
+        pad: 16.0,
+        padTop: 14.0,
+        padBottom: 10.0,
       );
     }
-    final dockRadius = hasNav
-        ? navHeight / 2 + navFramePad + outerBorderWidth
-        : 28.0;
-    const buttonSize = defaultDockedButtonSize;
-    final innerRadius = math.max(0.0, dockRadius - outerBorderWidth);
-    final pad = (innerRadius - buttonSize / 2).clamp(12.0, 22.0).toDouble();
-    final padBottom = hasNav ? 0.0 : pad;
-    final headerHeight = pad + buttonSize + padBottom;
+    final dockRadius = rowH / 2.0;
     return (
       dockRadius: dockRadius,
-      buttonSize: buttonSize,
-      pad: pad,
-      padTop: pad,
-      padBottom: padBottom,
-      headerHeight: headerHeight,
+      dockedHeight: rowH,
+      actionTriggerSize: rowH,
+      buttonSize: defaultDockedButtonSize,
+      pad: 16.0,
+      padTop: 16.0,
+      padBottom: 8.0,
     );
   }
 
@@ -189,6 +195,11 @@ class VlDockSheetMetrics {
   final double dockedInsetX;
   final double dockedBottomOffset;
   final double dockedHeight;
+  final double splitGap;
+  final double actionTriggerSize;
+  final double dockedNavWidth;
+  final double dockedActionLeft;
+  final double dockedActionRight;
   final double maxAllowedHeight;
   final double halfHeight;
   final double fullHeight;
@@ -305,19 +316,14 @@ class VlDockSheetMetrics {
       imeBottom: imeBottom,
     );
     final navH = hasNav ? dockCapsuleHeight : 0.0;
-    final dockedHeader = _computeDockedHeaderGeometry(
+    final docked = _computeDockedSplitGeometry(
       hasNav: hasNav,
       navHeight: navH,
       style: style,
     );
     if (style == VlDockStyle.flush) {
-      final dockedH = dockedHeader.headerHeight + navH + outerBorderWidth;
-      return dockedH + safeBottom + extraGap;
+      return docked.dockedHeight + safeBottom + extraGap;
     }
-    final dockedH =
-        dockedHeader.headerHeight +
-        (hasNav ? navH + navFramePad * 2 : 0.0) +
-        outerBorderWidth * 2;
     final dockedInsetX = dockedInsetXForWidth(
       viewportWidth,
       platform: platform,
@@ -329,7 +335,7 @@ class VlDockSheetMetrics {
       safeBottom: safeBottom,
       iosMajorVersion: iosMajorVersion,
     );
-    return dockedH + bottomOffset + extraGap;
+    return docked.dockedHeight + bottomOffset + extraGap;
   }
 
   /// Computes complete detent & inset geometry for a layout pass.
@@ -387,7 +393,7 @@ class VlDockSheetMetrics {
             iosMajorVersion: iosMajorVersion,
           );
 
-    final dockedHeader = _computeDockedHeaderGeometry(
+    final docked = _computeDockedSplitGeometry(
       hasNav: hasNav,
       navHeight: navH,
       style: style,
@@ -402,11 +408,23 @@ class VlDockSheetMetrics {
               .clamp(0.0, 200.0)
               .toDouble();
 
-    final dockedH = isFlush
-        ? dockedHeader.headerHeight + navH + outerBorderWidth
-        : dockedHeader.headerHeight +
-              (hasNav ? navH + navFramePad * 2 : 0.0) +
-              outerBorderWidth * 2;
+    final dockedH = docked.dockedHeight;
+    final actionSize = docked.actionTriggerSize;
+    final splitGap = (!isFlush && hasNav) ? splitGapForWidth(hostWidth) : 0.0;
+    final totalBarW = isFlush
+        ? hostWidth
+        : math.max(actionSize, hostWidth - dockedInsetX * 2.0);
+    final dockedNavWidth = hasNav
+        ? math.max(0.0, totalBarW - actionSize - splitGap)
+        : 0.0;
+    final dockedActionLeft = hasNav
+        ? (isFlush ? dockedNavWidth : dockedInsetX + dockedNavWidth + splitGap)
+        : (isFlush ? 0.0 : (hostWidth - actionSize) / 2.0);
+    final dockedActionRight = hasNav
+        ? (isFlush ? 0.0 : dockedInsetX)
+        : (isFlush
+              ? 0.0
+              : math.max(0.0, hostWidth - dockedActionLeft - actionSize));
     final maxAllowedH = math.max(dockedH, hostHeight - safeBottom - safeTop);
     final baseHalfH = math
         .max(dockedH + 120.0, (hostHeight * halfRatio).roundToDouble())
@@ -430,7 +448,7 @@ class VlDockSheetMetrics {
     final halfH = imeBottom > 0
         ? (baseHalfH + imeBottom).clamp(baseHalfH, halfCap).toDouble()
         : baseHalfH;
-    final dockRadius = dockedHeader.dockRadius;
+    final dockRadius = docked.dockRadius;
 
     return VlDockSheetMetrics(
       style: style,
@@ -447,17 +465,22 @@ class VlDockSheetMetrics {
       dockedInsetX: dockedInsetX,
       dockedBottomOffset: dockedBottomOffset,
       dockedHeight: dockedH,
+      splitGap: splitGap,
+      actionTriggerSize: actionSize,
+      dockedNavWidth: dockedNavWidth,
+      dockedActionLeft: dockedActionLeft,
+      dockedActionRight: dockedActionRight,
       maxAllowedHeight: maxAllowedH,
       halfHeight: halfH,
       fullHeight: fullH,
       dockRadius: dockRadius,
       expandedTopRadius: resolvedExpandedTopR,
       expandedBottomRadius: resolvedExpandedBottomR,
-      dockedButtonSize: dockedHeader.buttonSize,
+      dockedButtonSize: docked.buttonSize,
       expandedButtonSize: expandedHeader.buttonSize,
-      dockedHeaderPad: dockedHeader.pad,
-      dockedHeaderPadTop: dockedHeader.padTop,
-      dockedHeaderPadBottom: dockedHeader.padBottom,
+      dockedHeaderPad: docked.pad,
+      dockedHeaderPadTop: docked.padTop,
+      dockedHeaderPadBottom: docked.padBottom,
       expandedHeaderPad: expandedHeader.pad,
       expandedHeaderPadBottom: expandedHeader.padBottom,
     );
@@ -482,11 +505,15 @@ class VlDockSheetMetrics {
     final expandRatio = ((boxH - dockedHeight) / span).clamp(0.0, 1.0);
     final morphFactor = (expandRatio / 0.35).clamp(0.0, 1.0);
 
-    final navFade = (1.0 - morphFactor * 1.15).clamp(0.0, 1.0);
+    final navFade = (1.0 - morphFactor * 1.45).clamp(0.0, 1.0);
+    final triggerFade = (1.0 - morphFactor * 2.8).clamp(0.0, 1.0);
+    final headerFade = ((morphFactor - 0.22) / 0.55).clamp(0.0, 1.0);
     final bodyFade = ((morphFactor - 0.45) / 0.55).clamp(0.0, 1.0);
     final navShrinkScale = isFlush ? 1.0 : (1.0 - 0.08 * morphFactor);
 
     final insetX = isFlush ? 0.0 : (1.0 - morphFactor) * dockedInsetX;
+    final sheetLeft = (1.0 - morphFactor) * dockedActionLeft;
+    final sheetRight = isFlush ? 0.0 : (1.0 - morphFactor) * dockedActionRight;
     final bottomOffset = isFlush
         ? 0.0
         : (1.0 - morphFactor) * dockedBottomOffset;
@@ -504,39 +531,18 @@ class VlDockSheetMetrics {
             0.0,
             morphFactor * navSafeBottom - outerBorderWidth * morphFactor,
           );
-    final navPadX = isFlush
-        ? 0.0
-        : (hasNav ? navFramePad + morphFactor * dockedInsetX : 0.0);
-    final fallbackPad =
-        navFramePad + morphFactor * (navFallbackPad - navFramePad);
-    final navPadTop = isFlush
-        ? 0.0
-        : (hasNav
-              ? (hasGestureBar
-                    ? navFramePad + morphFactor * (safeBottom / 2 - navFramePad)
-                    : fallbackPad)
-              : 0.0);
-    final navPadBottom = isFlush
-        ? 0.0
-        : (hasNav
-              ? (hasGestureBar ? navFramePad * (1.0 - morphFactor) : fallbackPad)
-              : 0.0);
+    final navPadX = 0.0;
+    final navPadTop = 0.0;
+    final navPadBottom = 0.0;
 
-    // The expanded body extends down to `bottomOffset` (the nav bar is an
-    // overlaid Stack sibling that fades out when expanded), so the body must
-    // clear the full keyboard height above `bottomOffset`.
+    // The expanded body extends down to `bottomOffset`, so the body must clear
+    // the full keyboard height above `bottomOffset`.
     final bodyKeyboardInset = math.max(0.0, imeBottom - bottomOffset);
 
-    final headerButtonSize =
-        dockedButtonSize + (expandedButtonSize - dockedButtonSize) * morphFactor;
-    final headerPadX =
-        dockedHeaderPad + (expandedHeaderPad - dockedHeaderPad) * morphFactor;
-    final baseDockedPadTop = dockedHeaderPadTop ?? dockedHeaderPad;
-    final headerPadTop =
-        baseDockedPadTop + (expandedHeaderPad - baseDockedPadTop) * morphFactor;
-    final headerPadBottom =
-        dockedHeaderPadBottom +
-        (expandedHeaderPadBottom - dockedHeaderPadBottom) * morphFactor;
+    final headerButtonSize = expandedButtonSize;
+    final headerPadX = expandedHeaderPad;
+    final headerPadTop = expandedHeaderPad;
+    final headerPadBottom = expandedHeaderPadBottom;
     final headerH = headerPadTop + headerButtonSize + headerPadBottom;
     final positionedHeight = boxH + safePadBottom;
     final bodyAvailH = math.max(0.0, positionedHeight - headerH);
@@ -551,9 +557,13 @@ class VlDockSheetMetrics {
       expandRatio: expandRatio,
       morphFactor: morphFactor,
       navFade: navFade,
+      triggerFade: triggerFade,
+      headerFade: headerFade,
       bodyFade: bodyFade,
       navShrinkScale: navShrinkScale,
       insetX: insetX,
+      sheetLeft: sheetLeft,
+      sheetRight: sheetRight,
       bottomOffset: bottomOffset,
       topRadius: topRadius,
       bottomRadius: bottomRadius,
@@ -605,9 +615,13 @@ class VlDockSheetFrame {
     required this.expandRatio,
     required this.morphFactor,
     required this.navFade,
+    this.triggerFade = 1.0,
+    this.headerFade = 0.0,
     this.bodyFade = 1.0,
     required this.navShrinkScale,
     required this.insetX,
+    this.sheetLeft = 0.0,
+    this.sheetRight = 0.0,
     required this.bottomOffset,
     required this.topRadius,
     required this.bottomRadius,
@@ -617,7 +631,7 @@ class VlDockSheetFrame {
     required this.navPadBottom,
     required this.bodyKeyboardInset,
     required this.headerHeight,
-    this.headerButtonSize = VlDockSheetMetrics.defaultDockedButtonSize,
+    this.headerButtonSize = VlDockSheetMetrics.defaultExpandedButtonSize,
     required this.headerPadX,
     required this.headerPadTop,
     required this.headerPadBottom,
@@ -633,9 +647,13 @@ class VlDockSheetFrame {
   final double expandRatio;
   final double morphFactor;
   final double navFade;
+  final double triggerFade;
+  final double headerFade;
   final double bodyFade;
   final double navShrinkScale;
   final double insetX;
+  final double sheetLeft;
+  final double sheetRight;
   final double bottomOffset;
   final double topRadius;
   final double bottomRadius;

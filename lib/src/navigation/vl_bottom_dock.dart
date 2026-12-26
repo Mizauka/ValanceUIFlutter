@@ -1013,6 +1013,7 @@ class _VlBottomDockState extends State<VlBottomDock>
               )
             : inlineLayers;
 
+        final isSplitCapsule = _bridge?.splitCapsule ?? false;
         final capsule = VlGestureIgnoreZone(
           child: RepaintBoundary(
             child: Listener(
@@ -1035,7 +1036,7 @@ class _VlBottomDockState extends State<VlBottomDock>
                       : t.bgActivity,
                   borderRadius: BorderRadius.circular(h / 2),
                   border: Border.all(
-                    color: widget.embedded
+                    color: (widget.embedded && !isSplitCapsule)
                         ? (t.isDark
                               ? Color.lerp(
                                   t.dividerHairline,
@@ -1053,7 +1054,7 @@ class _VlBottomDockState extends State<VlBottomDock>
           ),
         );
 
-        if (widget.embedded) {
+        if (widget.embedded && !isSplitCapsule) {
           return Center(child: capsule);
         }
 

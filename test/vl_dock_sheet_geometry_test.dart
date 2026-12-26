@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:valance_ui/valance_ui.dart';
 
 class _DeviceProfile {
@@ -393,16 +393,30 @@ void main() {
           // Tightened bottom header padding keeps expanded body close to header
           expect(expanded.headerPadBottom, closeTo(8.0, 0.01));
 
-          // Docked floating capsule still enforces exact concentric top corners
+          // Docked floating split bar places a detached 1:1 circular `+` trigger
+          // of exact `dockCapsuleHeight` beside the left floating nav capsule.
           final docked = metrics.frameForHeight(metrics.dockedHeight);
-          expect(docked.headerPadX, closeTo(docked.headerPadTop, 0.01));
+          expect(metrics.dockedHeight, closeTo(60.0, 0.01));
+          expect(metrics.actionTriggerSize, closeTo(60.0, 0.01));
+          expect(metrics.dockRadius, closeTo(30.0, 0.01));
+          expect(docked.topRadius, closeTo(30.0, 0.01));
+          expect(docked.bottomRadius, closeTo(30.0, 0.01));
+          expect(docked.sheetLeft, closeTo(metrics.dockedActionLeft, 0.01));
+          expect(docked.sheetRight, closeTo(metrics.dockedActionRight, 0.01));
           expect(
-            docked.headerPadX + docked.headerButtonSize / 2.0,
-            closeTo(
-              metrics.dockRadius - VlDockSheetMetrics.outerBorderWidth,
-              0.01,
-            ),
+            metrics.hostWidth - docked.sheetLeft - docked.sheetRight,
+            closeTo(metrics.actionTriggerSize, 0.01),
           );
+          expect(
+            metrics.dockedInsetX +
+                metrics.dockedNavWidth +
+                metrics.splitGap +
+                metrics.actionTriggerSize +
+                metrics.dockedInsetX,
+            closeTo(metrics.hostWidth, 0.01),
+          );
+          expect(expanded.sheetLeft, closeTo(0.0, 0.01));
+          expect(expanded.sheetRight, closeTo(0.0, 0.01));
         }
       },
     );
@@ -507,6 +521,157 @@ void main() {
           flushZeroGapClearance,
           closeTo(flushMetrics.dockedHeight + 24.0, 0.01),
         );
+      },
+    );
+  });
+
+  group('VlDockSheet split dock-to-sheet widget interaction', () {
+    Widget buildHarness({
+      required VlDockDetent detent,
+      required ValueChanged<VlDockDetent> onDetentChanged,
+      required VlDockStyle style,
+    }) {
+      final ctrl = VlThemeController(defaultTheme: VlThemePreference.light);
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: ctrl.materialTheme,
+        home: VlScaleScope(
+          scale: VlScaleMetrics.fromWidth(390),
+          child: Scaffold(
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                const ColoredBox(color: Color(0xFFFDFCF9)),
+                VlDockSheet(
+                  detent: detent,
+                  style: style,
+                  onDetentChanged: onDetentChanged,
+                  title: '记录',
+                  navBar: VlBottomDock(
+                    embedded: true,
+                    style: style,
+                    items: const [
+                      VlDockItem(id: 'curve', icon: 'curve', label: '曲线'),
+                      VlDockItem(id: 'records', icon: 'clock', label: '记录'),
+                      VlDockItem(id: 'lab', icon: 'sparkles', label: '洞察'),
+                      VlDockItem(id: 'plan', icon: 'calendar', label: '规划'),
+                    ],
+                    activeId: 'curve',
+                    onSelect: (_) {},
+                  ),
+                  child: const Center(child: Text('Sheet Body')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets(
+      'floating split dock renders separate nav pill + circular + trigger and morphs cleanly into sheet on tap and vertical drag',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+
+        var detent = VlDockDetent.docked;
+        late StateSetter setHostState;
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) {
+              setHostState = setState;
+              return buildHarness(
+                detent: detent,
+                style: VlDockStyle.floating,
+                onDetentChanged: (next) => setState(() => detent = next),
+              );
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final navRect = tester.getRect(find.byType(VlBottomDock));
+        final triggerRect = tester.getRect(
+          find.byKey(const ValueKey('vl-dock-trigger-btn')),
+        );
+        // Same single-row height, perfect 1:1 circle on right, clear horizontal gap
+        expect(triggerRect.width, closeTo(triggerRect.height, 0.5));
+        expect(triggerRect.height, closeTo(navRect.height, 0.5));
+        expect(triggerRect.top, closeTo(navRect.top, 0.5));
+        expect(triggerRect.left - navRect.right, closeTo(12.0, 0.5));
+
+        // Tap the circular `+` trigger -> morphs smoothly to half sheet with zero overflow
+        await tester.tap(find.byKey(const ValueKey('vl-dock-trigger-btn')));
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.pumpAndSettle();
+        expect(detent, VlDockDetent.half);
+        expect(find.text('Sheet Body'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Collapse via detent cycle half -> full -> docked
+        await tester.tap(find.byKey(const ValueKey('vl-dock-detent-btn')));
+        await tester.pumpAndSettle();
+        expect(detent, VlDockDetent.full);
+
+        await tester.tap(find.byKey(const ValueKey('vl-dock-detent-btn')));
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.pumpAndSettle();
+        expect(detent, VlDockDetent.docked);
+        expect(tester.takeException(), isNull);
+
+        // Drag upward directly from circular `+` trigger -> expands to half/full
+        await tester.drag(
+          find.byKey(const ValueKey('vl-dock-trigger-btn')),
+          const Offset(0, -260),
+        );
+        await tester.pumpAndSettle();
+        expect(detent, isNot(VlDockDetent.docked));
+        expect(tester.takeException(), isNull);
+
+        setHostState(() => detent = VlDockDetent.docked);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'flush single-row dock renders edge-to-edge nav + flush right + trigger with zero gap',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.padding = const FakeViewPadding(bottom: 24);
+        tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+        addTearDown(tester.view.reset);
+
+        var detent = VlDockDetent.docked;
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) => buildHarness(
+              detent: detent,
+              style: VlDockStyle.flush,
+              onDetentChanged: (next) => setState(() => detent = next),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final navRect = tester.getRect(find.byType(VlBottomDock));
+        final triggerRect = tester.getRect(
+          find.byKey(const ValueKey('vl-dock-trigger-btn')),
+        );
+        expect(navRect.left, closeTo(0.0, 0.5));
+        expect(triggerRect.left, closeTo(navRect.right, 0.5));
+        expect(triggerRect.right, closeTo(390.0, 0.5));
+        expect(navRect.top, closeTo(triggerRect.top, 0.5));
+        expect(navRect.bottom, closeTo(844.0, 0.5));
+        expect(triggerRect.bottom, closeTo(844.0, 0.5));
+
+        await tester.tap(find.byKey(const ValueKey('vl-dock-trigger-btn')));
+        await tester.pumpAndSettle();
+        expect(detent, VlDockDetent.half);
+        expect(tester.takeException(), isNull);
       },
     );
   });
