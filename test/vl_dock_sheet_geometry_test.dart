@@ -1241,5 +1241,180 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'Android predictive back at asymptotic max progress (0.94..1.0) returns container-morph + button 100% flush with resting dock and commits/cancels cleanly',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(412, 915);
+        addTearDown(tester.view.reset);
+
+        for (final style in const [VlDockStyle.floating, VlDockStyle.flush]) {
+          var pageOpen = false;
+          var closedCount = 0;
+          VlDockTriggerLaunch? activeLaunch;
+          final backProgress = ValueNotifier<double>(0.0);
+          final pageVisibility = ValueNotifier<double>(0.0);
+          addTearDown(() {
+            backProgress.dispose();
+            pageVisibility.dispose();
+          });
+
+          late StateSetter setHostState;
+          final ctrl = VlThemeController(defaultTheme: VlThemePreference.light);
+          await tester.pumpWidget(
+            StatefulBuilder(
+              builder: (context, setState) {
+                setHostState = setState;
+                return MaterialApp(
+                  debugShowCheckedModeBanner: false,
+                  theme: ctrl.materialTheme.copyWith(
+                    platform: TargetPlatform.android,
+                  ),
+                  home: VlScaleScope(
+                    scale: VlScaleMetrics.fromWidth(412),
+                    child: Scaffold(
+                      body: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          const ColoredBox(color: Color(0xFFFDFCF9)),
+                          VlDockSheet(
+                            detent: VlDockDetent.docked,
+                            style: style,
+                            onDetentChanged: (_) {},
+                            hideTriggerProgress: pageVisibility,
+                            onActionTrigger: (launch) {
+                              setState(() {
+                                activeLaunch = launch;
+                                pageOpen = true;
+                              });
+                            },
+                            title: '记录',
+                            navBar: VlBottomDock(
+                              embedded: true,
+                              style: style,
+                              items: const [
+                                VlDockItem(
+                                  id: 'curve',
+                                  icon: 'curve',
+                                  label: '曲线',
+                                ),
+                                VlDockItem(
+                                  id: 'records',
+                                  icon: 'clock',
+                                  label: '记录',
+                                ),
+                              ],
+                              activeId: 'curve',
+                              onSelect: (_) {},
+                            ),
+                          ),
+                          VlPushPage(
+                            open: pageOpen,
+                            title: '记录',
+                            backProgress: backProgress,
+                            sourceRect: activeLaunch?.liveRect,
+                            closeSourceRect: activeLaunch?.restRect,
+                            sourceRadius: activeLaunch?.liveRadius,
+                            closeSourceRadius: activeLaunch?.restRadius,
+                            sourceColor: activeLaunch?.surfaceColor,
+                            sourceBorderColor: activeLaunch?.borderColor,
+                            sourceIcon: activeLaunch?.icon,
+                            sourceIconColor: activeLaunch?.iconColor,
+                            sourceIconSize: activeLaunch?.iconSize ?? 22.0,
+                            visibilityNotifier: pageVisibility,
+                            onClose: () => setState(() => pageOpen = false),
+                            onClosed: () => setState(() => closedCount++),
+                            child: const Center(
+                              child: Text('Android Morph Page'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final restTriggerRect = tester.getRect(
+            find.byKey(const ValueKey('vl-dock-trigger-btn')),
+          );
+
+          // Open page via tap.
+          await tester.tap(find.byKey(const ValueKey('vl-dock-trigger-btn')));
+          await tester.pumpAndSettle();
+          expect(pageOpen, isTrue);
+          expect(pageVisibility.value, closeTo(1.0, 0.01));
+
+          // Mid predictive back (0.46 -> ~50% shrunk): morph card active,
+          // docked trigger hidden.
+          backProgress.value = 0.46;
+          await tester.pump();
+          expect(pageVisibility.value, closeTo(0.5, 0.02));
+          expect(
+            find.byKey(const ValueKey('vl-push-page-morph-card')),
+            findsOneWidget,
+          );
+
+          // Asymptotic Android max predictive back (0.94 and 0.989):
+          // morph reaches exact z = 0.0 (100% returned state), morph card
+          // fades to 0.0, and the resting docked + button is visible at 1.0
+          // with exact resting geometry (zero vertical offset / oversize).
+          for (final maxP in const [0.94, 0.989, 1.0]) {
+            backProgress.value = maxP;
+            await tester.pump();
+            expect(
+              pageVisibility.value,
+              closeTo(0.0, 1e-4),
+              reason: '$style at Android back progress $maxP must hit exact z=0',
+            );
+            final morphCardOpacity = tester.widget<Opacity>(
+              find.descendant(
+                of: find.byKey(const ValueKey('vl-push-page-morph-card')),
+                matching: find.byType(Opacity),
+              ),
+            );
+            expect(morphCardOpacity.opacity, 0.0);
+            final currentTriggerRect = tester.getRect(
+              find.byKey(const ValueKey('vl-dock-trigger-btn')),
+            );
+            expect(currentTriggerRect.top, closeTo(restTriggerRect.top, 0.5));
+            expect(
+              currentTriggerRect.height,
+              closeTo(restTriggerRect.height, 0.5),
+            );
+            expect(
+              currentTriggerRect.width,
+              closeTo(restTriggerRect.width, 0.5),
+            );
+          }
+
+          // Cancel predictive back from 0.989 -> 0.0 returns cleanly to open!
+          backProgress.value = 0.5;
+          await tester.pump();
+          expect(pageVisibility.value, greaterThan(0.4));
+          backProgress.value = 0.0;
+          await tester.pumpAndSettle();
+          expect(pageVisibility.value, closeTo(1.0, 0.01));
+          expect(closedCount, 0);
+
+          // Commit predictive back while already at 100% returned (0.95):
+          // invokes parent setState inside onClosed WITHOUT throwing
+          // "setState() called during build"!
+          backProgress.value = 0.95;
+          await tester.pump();
+          expect(pageVisibility.value, closeTo(0.0, 1e-4));
+          setHostState(() => pageOpen = false);
+          await tester.pumpAndSettle();
+          expect(closedCount, 1);
+          expect(pageVisibility.value, closeTo(0.0, 1e-4));
+          expect(find.text('Android Morph Page'), findsNothing);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 }

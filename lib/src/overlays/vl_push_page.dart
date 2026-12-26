@@ -405,7 +405,17 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
     }
     final base = _backBaseX ?? 0.0;
     final target = _lastW;
-    _x.value = (base + (target - base) * progress).clamp(0.0, target);
+    // Android's EdgeBackGestureHandler / BackProgressAnimator asymptotically
+    // plateaus BackEvent.progress around 0.92-0.99 even at maximum edge-to-edge
+    // drag (never reaching literal 1.000 before release). On tall viewports,
+    // even z = 0.01 leaves a circular container-morph trigger ~10dp taller and
+    // shifted above the dock row. Completing container-morph shrink at
+    // progress >= 0.92 guarantees an exact 100% resting button handoff while
+    // keeping standard slide-push predictive back strictly linear.
+    final effectiveProgress = _cachedSourceRect != null
+        ? (progress / 0.92).clamp(0.0, 1.0)
+        : progress;
+    _x.value = (base + (target - base) * effectiveProgress).clamp(0.0, target);
   }
 
   void _stopSpring() {
@@ -486,13 +496,28 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
       _writeProgress(_visibility, 0.0);
       _writeProgress(widget.visibilityNotifier, 0.0);
       _writeProgress(widget.progressNotifier, 0.0);
+      final inBuild =
+          SchedulerBinding.instance.schedulerPhase ==
+          SchedulerPhase.persistentCallbacks;
       if (mounted) {
-        setState(() => _mountedPage = false);
+        if (inBuild) {
+          _mountedPage = false;
+        } else {
+          setState(() => _mountedPage = false);
+        }
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && !widget.open) _focusMemory.restore();
         });
       }
-      widget.onClosed?.call();
+      if (inBuild) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !widget.open && !_mountedPage) {
+            widget.onClosed?.call();
+          }
+        });
+      } else {
+        widget.onClosed?.call();
+      }
     }
   }
 
@@ -899,7 +924,8 @@ class _VlPushPageState extends State<VlPushPage> with TickerProviderStateMixin {
                     if (visibility > _maxOpenVisibility) {
                       _maxOpenVisibility = visibility;
                     }
-                    final anchorBlend = (_hasSettledOpen || _closing)
+                    final anchorBlend =
+                        (_hasSettledOpen || _closing || _backDriving)
                         ? 1.0
                         : (_maxOpenVisibility / 0.34).clamp(0.0, 1.0);
                     final activeLocalSourceRect = Rect.lerp(
